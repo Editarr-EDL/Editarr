@@ -20,12 +20,14 @@
 .sharing-preview h3 { margin: 0; }
 .sharing-preview ul { margin-block: 0; padding-inline-start: 20px; }
 .sharing-totals { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); background: #242b38; border-radius: 8px; padding: 8px 2px; margin: 0; text-align: center; }
+.sharing-totals:has(> :only-child) { grid-template-columns: minmax(0, 1fr); }
 .sharing-totals > div { padding: 0 3px; }
 .sharing-totals > div + div { border-inline-start: 1px solid #46516a; }
 .sharing-totals dt { color: #c0cada; font-size: 0.77rem; line-height: 1.3; }
 .sharing-totals dd { font-weight: 650; margin: 3px 0 0; font-variant-numeric: tabular-nums; }
 .sharing-category-table { border-collapse: collapse; width: 100%; table-layout: fixed; font-size: 0.875rem; }
 .sharing-category-table col:first-child { width: 38%; }
+.sharing-category-table col:first-child:nth-last-child(2) { width: 80%; }
 .sharing-category-table col:nth-child(3) { width: 18%; }
 .sharing-category-table :is(th, td) { text-align: end; padding: 6px 4px; border: 0; font-variant-numeric: tabular-nums; }
 .sharing-category-table th { font-size: inherit; text-transform: none; letter-spacing: normal; }

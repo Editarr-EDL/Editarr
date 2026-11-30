@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { CommunityApiError, completeCommunityEnrollment, fetchCommunityConnection, fetchLocalCommunityConnection,
-  renameCommunityProfile, startCommunityEnrollment, rotateCommunityKey, reconcileCommunityKey, retryCommunityKey } from "./api-community";
+import { cancelCommunityReconnect, CommunityApiError, completeCommunityEnrollment, completeCommunityReconnect,
+  fetchCommunityConnection, fetchLocalCommunityConnection, renameCommunityProfile, startCommunityEnrollment,
+  startCommunityReconnect, rotateCommunityKey, reconcileCommunityKey, retryCommunityKey } from "./api-community";
 import { setCsrfToken } from "./api-transport";
 import { resetRuntimeUrlsForTests } from "../shared/runtime-urls";
 
@@ -86,5 +87,30 @@ it("sends explicit local rotation commands without any key material", async () =
   for (const [, init] of fetch.mock.calls) {
     expect(new Headers(init.headers).get("X-CSRF-Token")).toBe("csrf-test");
     expect(init.credentials).toBe("same-origin");
+  }
+});
+
+it("uses the local named-account reconnect routes with confirmation and CSRF", async () => {
+  const fetch = vi.fn().mockImplementation(() => Promise.resolve(Response.json({
+    configured: true, connected: true, profile: null, pending: null,
+  })));
+  vi.stubGlobal("fetch", fetch);
+  setCsrfToken("csrf-test");
+  const options = { userId: 17, signal: new AbortController().signal };
+  await startCommunityReconnect(options);
+  await completeCommunityReconnect("b".repeat(64), options);
+  await cancelCommunityReconnect(options);
+  expect(fetch.mock.calls.map(([url, init]) => [url, init.method])).toEqual([
+    ["/api/users/17/community/reconnect/start", "POST"],
+    ["/api/users/17/community/reconnect/complete", "POST"],
+    ["/api/users/17/community/reconnect", "DELETE"],
+  ]);
+  expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({ confirmed: true });
+  expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({ confirmed: true, state_id: "b".repeat(64) });
+  expect(fetch.mock.calls[2][1].body).toBeUndefined();
+  for (const [, init] of fetch.mock.calls) {
+    expect(new Headers(init.headers).get("X-CSRF-Token")).toBe("csrf-test");
+    expect(init.credentials).toBe("same-origin");
+    expect(init.signal).toBe(options.signal);
   }
 });

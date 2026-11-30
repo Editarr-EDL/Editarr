@@ -46,7 +46,7 @@ from tests.community_identity_migration_support import no_network as no_network
 from tests.explicit_filter_modes_support import (
     FILTER_MODE_TABLES,
     drop_filter_migration_additions,
-    legacy_instance_severities,
+    instance_severities_at_source,
 )
 from tests.test_account_migration import _cookie, _sign_in, _snapshot
 from tests.test_account_migration import http as http
@@ -78,6 +78,7 @@ LATER = [
     "0038_retire_receipt_capabilities",
     "0039_review_community_sources",
     "0040_review_community_filters",
+    "0041_mcf_1_1_1",
 ]
 SOURCES = [*PROFILE_SOURCES, *LATER]
 ACCOUNTS = "0010_user_accounts"
@@ -88,7 +89,7 @@ _TIME = "%Y-%m-%d %H:%M:%S.%f"
 def test_the_matrix_covers_every_revision_below_head():
     versions = Path(adoption.__file__).parent / "versions"
     chain = [None, *(path.stem for path in sorted(versions.glob("0*.py")))]
-    assert chain[-1] == adoption.HEAD_REVISION == "0041_mcf_1_1_1"
+    assert chain[-1] == adoption.HEAD_REVISION == "0042_review_audio_padding"
     assert SOURCES == chain[:-1]
 
 
@@ -213,7 +214,9 @@ def test_every_source_revision_upgrades_with_activity_credentials_and_backup(
     assert {name: after.get(name) for name in before} == before
     content = state.content(path)
     columns, rows = content["mcf_severity_defaults"]
-    content["mcf_severity_defaults"] = (columns, legacy_instance_severities(rows))
+    content["mcf_severity_defaults"] = (
+        columns, instance_severities_at_source(rows, source["mcf_severity_defaults"][1]),
+    )
     changed = state.unchanged(source, content)
     assert set(changed) <= set(FILTER_MODE_TABLES)
     kept = state.expected(revision, upgraded=True)

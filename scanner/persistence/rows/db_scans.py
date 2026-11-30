@@ -125,6 +125,8 @@ class ScanRow(Base):
     initiator_permission_revision = Column(Integer, nullable=True)
     worker_elapsed_seconds = Column(Float, nullable=True)
     worker_attempt_started_at = Column(DateTime, nullable=True)
+    # True when stored audio findings can receive review padding without doubling it.
+    audio_findings_unpadded = Column(Boolean, nullable=True)
 
     media_item = relationship("MediaItemRow")
     media_version_pin = relationship("ScanMediaVersionRow", uselist=False, viewonly=True)

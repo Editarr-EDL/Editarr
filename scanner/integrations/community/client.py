@@ -1,14 +1,11 @@
 """Durable enrollment and current-profile workflows using only backend signing keys."""
 
-import base64
 import copy
-import hashlib
 import json
 import re
 import secrets
 import time
 from pathlib import Path
-from urllib.parse import urlencode
 
 from sqlalchemy.orm import Session
 
@@ -18,8 +15,11 @@ from scanner.persistence.repository.repository_community import (
     set_connection,
 )
 from scanner.security.community_client_state import update_client_state, validate_profile
+from scanner.security.community_identity_binding import previous_reconnect_binding
 from scanner.security.private_identity_files import IdentityHome, IdentityUnavailable
 
+from .enrollment import enrollment_authorization, signed_enrollment_body
+from .reconnect import public_reconnect, reconnect_lock
 from .transport import CommunityFailure, CommunityTransport
 
 
@@ -34,6 +34,7 @@ def absent_status(service_url: str) -> dict:
         "pending": None,
         "pendingRename": None,
         "pendingRecovery": False,
+        "pendingReconnect": None,
         "pendingRotation": None,
         "rotationCompleted": None,
     }
@@ -55,6 +56,7 @@ class CommunityClient:
         self.transport = copy.copy(transport)
         self.transport.before_send = self._before_send
         self.clock = clock
+        self._active_installation = None
 
     @property
     def data_dir(self) -> Path:
@@ -80,16 +82,25 @@ class CommunityClient:
             row = identity_connection(db, self.home.credential_ref, self.transport.endpoint.url)
             if row is not None and row.contributor_id is None and row.key_id is not None:
                 raise CommunityFailure("not_connected")
+            identity = load_local_identity(db, self.home, recovery=True)
+            if identity.reconnect is not None or (
+                self._active_installation not in {None, identity.installation_id}
+            ):
+                raise CommunityFailure("reconnect_pending")
 
-    def _identity(self, *, allow_recovery=False, allow_disconnected=False):
+    def _identity(self, *, allow_recovery=False, allow_disconnected=False, allow_reconnect=False):
         try:
             identity = load_local_identity(self.db, self.home)
         except IdentityUnavailable as error:
-            if not allow_recovery or error.status != "incomplete":
+            if not (allow_recovery or allow_reconnect) or error.status != "incomplete":
                 raise
             identity = load_local_identity(self.db, self.home, recovery=True)
-            if not identity.recovery or identity.recovery["state"] != "pending":
+            if not (identity.reconnect or (
+                identity.recovery and identity.recovery["state"] == "pending"
+            )):
                 raise error
+        if identity.reconnect is not None and not allow_reconnect:
+            raise CommunityFailure("reconnect_pending")
         if identity.recovery and identity.recovery["state"] == "pending" and not allow_recovery:
             raise CommunityFailure("recovery_pending")
         if identity.service_url not in {None, self.transport.endpoint.url}:
@@ -98,11 +109,23 @@ class CommunityClient:
             raise CommunityFailure("not_connected")
         if identity.client_state and identity.client_state["profile"]:
             self._project(identity)
+        self._active_installation = identity.installation_id
         return identity
 
     def _project(self, identity):
         """Repair an interrupted database projection from the atomic private registration."""
         row = identity_connection(self.db, self.home.credential_ref, identity.service_url)
+        if row is not None and previous_reconnect_binding(
+            identity, installation_id=row.installation_id, contributor_id=row.contributor_id,
+            service_url=row.service_url, key_id=row.key_id,
+        ):
+            set_connection(
+                self.db, credential_ref=self.home.credential_ref, service_url=identity.service_url,
+                contributor_id=identity.contributor_id, installation_id=identity.installation_id,
+                key_id=identity.key_id,
+            )
+            self.db.commit()
+            return
         if row is not None and row.contributor_id is None and row.key_id is not None:
             return
         if row is not None and (row.contributor_id, row.installation_id, row.key_id) == (
@@ -155,9 +178,13 @@ class CommunityClient:
 
     def status(self) -> dict:
         """Expose safe status only; the journal and its confirmation secret remain private."""
-        identity = self._identity(allow_recovery=True, allow_disconnected=True)
+        identity = self._identity(
+            allow_recovery=True, allow_disconnected=True, allow_reconnect=True,
+        )
         disconnected = self.disconnected()
-        if not disconnected and not (identity.recovery and identity.recovery["state"] == "pending"):
+        if not disconnected and not (
+            identity.reconnect or (identity.recovery and identity.recovery["state"] == "pending")
+        ):
             identity = self._expire(identity)
         state = self._state(identity)
         pending = state["pending"]
@@ -180,6 +207,7 @@ class CommunityClient:
             },
             "pendingRename": state["rename"],
             "pendingRecovery": bool(identity.recovery and identity.recovery["state"] == "pending"),
+            "pendingReconnect": public_reconnect(identity, int(self.clock())),
             "pendingRotation": None
             if identity.pending_replacement is None
             else {
@@ -227,38 +255,31 @@ class CommunityClient:
             raise CommunityFailure("wrong_service")
         if pending["state_id"] is not None:
             return self.status()
-        parameters = {
-            "installationId": identity.installation_id,
-            "keyId": identity.key_id,
-            "publicKey": base64.b64encode(identity.public_key).decode("ascii"),
-            "confirmationHash": hashlib.sha256(
-                ("editarr-enrollment-confirmation-v1:" + pending["secret"]).encode("ascii")
-            ).hexdigest(),
-        }
         return {
             **self.status(),
-            "authorizationUrl": self.transport.endpoint.url
-            + "/v1/discord/start?"
-            + urlencode(parameters),
+            "authorizationUrl": enrollment_authorization(
+                self.transport.endpoint, identity, pending["secret"]
+            ),
         }
 
     def disconnect(self) -> dict:
         """Detach locally, retaining signing material, consent, and pending operations."""
-        identity = self._identity(allow_recovery=True, allow_disconnected=True)
-        row = self.connection()
-        if row is None:
-            set_connection(
-                self.db,
-                credential_ref=self.home.credential_ref,
-                service_url=self.transport.endpoint.url,
-                contributor_id=None,
-                installation_id=identity.installation_id,
-                key_id=identity.key_id,
-            )
-        else:
-            row.contributor_id = None
-        self.db.commit()
-        return self.status()
+        with reconnect_lock(self.home):
+            identity = self._identity(allow_recovery=True, allow_disconnected=True)
+            row = self.connection()
+            if row is None:
+                set_connection(
+                    self.db,
+                    credential_ref=self.home.credential_ref,
+                    service_url=self.transport.endpoint.url,
+                    contributor_id=None,
+                    installation_id=identity.installation_id,
+                    key_id=identity.key_id,
+                )
+            else:
+                row.contributor_id = None
+            self.db.commit()
+            return self.status()
 
     def cancel(self) -> dict:
         identity = self._identity()
@@ -284,15 +305,7 @@ class CommunityClient:
             pending["state_id"] = state_id
             pending["expires_at"] = min(pending["expires_at"], int(self.clock()) + 600)
             identity = update_client_state(self.home, expected=identity.client_state, state=state)
-        body = json.dumps(
-            {
-                "version": 1,
-                "stateId": state_id,
-                "installationId": identity.installation_id,
-                "confirmationSecret": pending["secret"],
-            },
-            separators=(",", ":"),
-        ).encode()
+        body = signed_enrollment_body(identity, state_id, pending["secret"])
         response = await self.transport.request(
             "POST", "/v1/enrollments/complete", identity=identity, body=body, operation_id=state_id
         )

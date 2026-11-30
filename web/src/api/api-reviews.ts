@@ -65,6 +65,10 @@ export function fetchSavedReviews(
   return jsonApi(`${runtimeApiBasePath()}/library-items/${encodeURIComponent(itemId)}/reviews${reviewQuery(params)}`, {}, "Unable to load saved reviews");
 }
 
+export function fetchReviewAudioPaddingDefault(signal: AbortSignal): Promise<{ audio_padding_seconds: number }> {
+  return jsonApi(`${runtimeApiBasePath()}/review-defaults/audio-padding`, { signal }, "Unable to load default Review audio padding");
+}
+
 export function createSavedReview(target: ReviewTargetRequest, data: ReviewCreate): Promise<SavedReview> {
   const path = `${runtimeApiBasePath()}/library-items/${encodeURIComponent(target.item_id)}/reviews`;
   const body = { ...data, media_source_id: target.media_source_id ?? null,
@@ -133,6 +137,7 @@ export interface DraftFilterPreview {
   community_filter_id?: string;
   source: "audio" | "visual";
   edit_action: "mute" | "skip";
+  audio_padding_seconds?: number;
   start_seconds: number;
   end_seconds: number | null;
 }

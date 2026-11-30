@@ -118,7 +118,11 @@ def prepare_retained_export(db, row, snapshot):
     ):
         raise ReviewPolicyConflict("Retained source has no immutable policy binding")
     prepared = PreparedReviewPolicy(
-        row.policy_owner_id, policy.policy_revision, base, tuple(effective), frozenset(required_ids)
+        row.policy_owner_id, policy, base, tuple(effective), frozenset(required_ids),
+        audio_padding_seconds=review.audio_padding_seconds,
+        audio_padding_filter_ids=frozenset(
+            value.id for value in review.base_filters if value.audio_padding_eligible
+        ),
     )
     duration = min(
         (scan.duration_seconds for scan in scans.values() if scan.duration_seconds is not None),

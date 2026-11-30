@@ -35,6 +35,18 @@ def load_model_scan_settings(data_dir: Path, *, default_audio_padding: float) ->
         raise ModelScanSettingsError("Scan settings are invalid") from error
 
 
+def default_review_audio_padding() -> float:
+    """Use the instance's existing padding preference as the seed for new reviews."""
+    from .config import settings
+
+    fallback = settings.profanity_pad_seconds
+    try:
+        preferences = load_model_scan_settings(settings.data_dir, default_audio_padding=fallback)
+    except ModelScanSettingsError:
+        return fallback
+    return preferences.audio_padding_seconds
+
+
 def save_model_scan_settings(data_dir: Path, settings: ModelScanSettings) -> None:
     """Atomically replace the preference while excluding backup and restore."""
     try:

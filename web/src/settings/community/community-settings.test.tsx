@@ -7,6 +7,7 @@ import { handoffState } from "./community-state";
 vi.mock("../../api/api-community", async (original) => ({
   ...await original<typeof api>(), fetchCommunityConnection: vi.fn(), fetchLocalCommunityConnection: vi.fn(),
   startCommunityEnrollment: vi.fn(), completeCommunityEnrollment: vi.fn(),
+  startCommunityReconnect: vi.fn(), completeCommunityReconnect: vi.fn(), cancelCommunityReconnect: vi.fn(),
   cancelCommunityEnrollment: vi.fn(), renameCommunityProfile: vi.fn(), cancelCommunityProfileUpdate: vi.fn(),
   rotateCommunityKey: vi.fn(), reconcileCommunityKey: vi.fn(), retryCommunityKey: vi.fn(),
 }));
@@ -30,6 +31,10 @@ const connected: api.CommunityConnection = { ...disconnected, connected: true,
   profile: { contributorId: "contributor-001", shortId: "contribu", installationId: "installation-1",
     keyId: disconnected.identity!.keyId, keyState: "active", displayName: "Cedar Frost Grove",
     profileRevision: 1, policyVersion: "test", protocolVersion: 1, allowedOperations: ["identity:read", "identity:rename"]} };
+const pendingReconnect: NonNullable<api.CommunityConnection["pendingReconnect"]> = {
+  installationId: "reconnect-installation", keyId: `sha256:${"c".repeat(64)}`, stateId: null, expiresAt: 1900000000,
+};
+const reconnectLink = "https://community.test/v1/discord/start?confirmationHash=public";
 beforeEach(() => {
   vi.mocked(api.fetchLocalCommunityConnection).mockResolvedValue(disconnected);
   vi.mocked(api.fetchCommunityConnection).mockResolvedValue(connected);
@@ -218,4 +223,125 @@ it("reloads pending rotation without sending and retries only the saved operatio
   expect(await screen.findByRole("alert")).toHaveTextContent("key is no longer active");
   expect(screen.getByRole("button", { name: "Check rotation" })).toBeEnabled();
   expect(screen.getByText("rotation-1")).toBeVisible();
+});
+
+it("requires approval before preparation and final confirmation after a hosted Discord handoff", async () => {
+  vi.mocked(api.fetchLocalCommunityConnection).mockResolvedValue(connected);
+  vi.mocked(api.fetchCommunityConnection).mockRejectedValue(new api.CommunityApiError("key_inactive", false, 409));
+  vi.mocked(api.startCommunityReconnect).mockResolvedValue({ ...connected, pendingReconnect, authorizationUrl: reconnectLink });
+  vi.mocked(api.completeCommunityReconnect).mockResolvedValue({ ...connected,
+    identity: { ...connected.identity!, installationId: pendingReconnect.installationId, keyId: pendingReconnect.keyId },
+    profile: { ...connected.profile!, displayName: "New Community profile", installationId: pendingReconnect.installationId,
+      keyId: pendingReconnect.keyId }, pendingReconnect: null });
+  render(<CommunitySettings />);
+  fireEvent.click(await screen.findByRole("button", { name: "Reconnect with Discord" }));
+  expect(screen.getByRole("dialog")).toHaveTextContent("keeps your existing connection");
+  expect(api.startCommunityReconnect).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Back" }));
+  expect(api.startCommunityReconnect).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Reconnect with Discord" }));
+  fireEvent.click(screen.getByRole("button", { name: "Prepare reconnection" }));
+  const link = await screen.findByRole("link", { name: "Authorize reconnect with Discord" });
+  expect(link).toHaveAttribute("href", reconnectLink);
+  expect(link).toHaveAttribute("rel", "noopener noreferrer");
+  expect(screen.queryByRole("button", { name: "Rotate key" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Disconnect community" })).not.toBeInTheDocument();
+  const input = screen.getByLabelText("Discord reconnection URL or reference");
+  const review = screen.getByRole("button", { name: "Review reconnection" });
+  const state = "b".repeat(64);
+  fireEvent.change(input, { target: { value: `https://other.test/v1/discord/confirm?state=${state}` } });
+  expect(review).toBeDisabled();
+  fireEvent.change(input, { target: { value: `https://community.test/v1/discord/callback?state=${state}&code=provider-code` } });
+  expect(input).toHaveValue(state);
+  fireEvent.click(review);
+  expect(api.completeCommunityReconnect).not.toHaveBeenCalled();
+  expect(screen.getByRole("dialog")).toHaveTextContent("Existing shares retain their original attribution");
+  fireEvent.click(screen.getByRole("button", { name: "Confirm reconnection" }));
+  await screen.findByText("Connected", { exact: true });
+  expect(api.completeCommunityReconnect).toHaveBeenCalledWith(state, expect.objectContaining({ signal: expect.any(AbortSignal) }));
+  expect(screen.queryByRole("heading", { name: "Reconnect Community" })).not.toBeInTheDocument();
+});
+
+it("offers a fresh reconnection alongside an old pending key recovery, with resume and cancel", async () => {
+  const old = { ...connected, pendingRecovery: true };
+  vi.mocked(api.fetchLocalCommunityConnection).mockResolvedValue({ ...old, pendingReconnect });
+  vi.mocked(api.startCommunityReconnect).mockResolvedValue({ ...old, pendingReconnect, authorizationUrl: reconnectLink });
+  vi.mocked(api.cancelCommunityReconnect).mockResolvedValue({ ...old, pendingReconnect: null });
+  render(<CommunitySettings />);
+  const resume = await screen.findByRole("button", { name: "Resume Discord authorization" });
+  await waitFor(() => expect(resume).toBeEnabled());
+  expect(api.startCommunityReconnect).not.toHaveBeenCalled();
+  expect(api.fetchCommunityConnection).not.toHaveBeenCalled();
+  fireEvent.click(resume);
+  await screen.findByRole("link", { name: "Authorize reconnect with Discord" });
+  vi.mocked(api.fetchLocalCommunityConnection).mockResolvedValue(old);
+  fireEvent.click(screen.getByRole("button", { name: "Cancel reconnection" }));
+  await screen.findByRole("button", { name: "Reconnect with Discord" });
+  expect(api.cancelCommunityReconnect).toHaveBeenCalledTimes(1);
+  expect(api.completeCommunityReconnect).not.toHaveBeenCalled();
+});
+
+it("uses normal enrollment after an explicit disconnect even if the old key was inactive", async () => {
+  vi.mocked(api.fetchLocalCommunityConnection).mockResolvedValue({ ...disconnected,
+    identity: { ...connected.identity!, lastKnownKeyState: "revoked" }, pendingRecovery: true });
+  render(<CommunitySettings />);
+  expect(await screen.findByRole("button", { name: "Connect with Discord" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Reconnect with Discord" })).not.toBeInTheDocument();
+  expect(api.fetchCommunityConnection).not.toHaveBeenCalled();
+});
+
+it("rechecks a cancelled reconnection and leaves the original key error actionable", async () => {
+  vi.mocked(api.fetchLocalCommunityConnection).mockResolvedValueOnce({ ...connected, pendingReconnect })
+    .mockResolvedValue(connected);
+  vi.mocked(api.fetchCommunityConnection).mockRejectedValue(new api.CommunityApiError("key_inactive", false, 409));
+  vi.mocked(api.cancelCommunityReconnect).mockResolvedValue(connected);
+  render(<CommunitySettings />);
+  const cancel = await screen.findByRole("button", { name: "Cancel reconnection" });
+  await waitFor(() => expect(cancel).toBeEnabled());
+  fireEvent.click(cancel);
+  expect(await screen.findByRole("alert")).toHaveTextContent("signing key is no longer active");
+  expect(screen.getByRole("button", { name: "Reconnect with Discord" })).toBeEnabled();
+});
+
+it("retains the same submitted reference after a lost response and requires confirmation before retry", async () => {
+  const state = "b".repeat(64);
+  const waiting = { ...connected, pendingReconnect: { ...pendingReconnect, stateId: state } };
+  vi.mocked(api.fetchLocalCommunityConnection).mockResolvedValue(waiting);
+  vi.mocked(api.completeCommunityReconnect).mockRejectedValue(new api.CommunityApiError("network_unavailable", true, 503));
+  render(<CommunitySettings />);
+  const retry = await screen.findByRole("button", { name: "Retry reconnection" });
+  await waitFor(() => expect(retry).toBeEnabled());
+  expect(api.completeCommunityReconnect).not.toHaveBeenCalled();
+  expect(screen.queryByRole("button", { name: "Cancel reconnection" })).not.toBeInTheDocument();
+  fireEvent.click(retry);
+  fireEvent.click(screen.getByRole("button", { name: "Confirm reconnection" }));
+  await screen.findByRole("alert");
+  expect(screen.getByText(state)).toBeVisible();
+  expect(screen.getByRole("button", { name: "Retry reconnection" })).toBeEnabled();
+  expect(api.completeCommunityReconnect).toHaveBeenCalledWith(state, expect.anything());
+  expect(api.fetchLocalCommunityConnection).toHaveBeenCalledTimes(2);
+  expect(api.startCommunityReconnect).not.toHaveBeenCalled();
+});
+
+it("makes expired authorization replaceable while keeping the saved reference available for retry", async () => {
+  const savedReference = "d".repeat(64);
+  const newReference = "e".repeat(64);
+  const waiting = { ...connected, pendingReconnect: { ...pendingReconnect, stateId: savedReference, canReauthorize: true } };
+  vi.mocked(api.fetchLocalCommunityConnection).mockResolvedValue(waiting);
+  vi.mocked(api.startCommunityReconnect).mockResolvedValue({ ...waiting, authorizationUrl: reconnectLink });
+  vi.mocked(api.completeCommunityReconnect).mockResolvedValue({ ...connected, pendingReconnect: null });
+  render(<CommunitySettings />);
+  const resume = await screen.findByRole("button", { name: "Resume Discord authorization" });
+  await waitFor(() => expect(resume).toBeEnabled());
+  expect(screen.getByText(savedReference)).toBeVisible();
+  expect(screen.getByRole("button", { name: "Retry reconnection" })).toBeEnabled();
+  expect(screen.queryByRole("button", { name: "Cancel reconnection" })).not.toBeInTheDocument();
+  fireEvent.click(resume);
+  await screen.findByRole("link", { name: "Authorize reconnect with Discord" });
+  fireEvent.change(screen.getByLabelText("Discord reconnection URL or reference"), { target: { value: newReference } });
+  fireEvent.click(screen.getByRole("button", { name: "Review reconnection" }));
+  expect(api.completeCommunityReconnect).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Confirm reconnection" }));
+  await screen.findByText("Connected", { exact: true });
+  expect(api.completeCommunityReconnect).toHaveBeenCalledWith(newReference, expect.anything());
 });

@@ -46,6 +46,8 @@ from .model_scans import (
 )
 from .model_videoskip import VideoSkipAttribution, VideoSkipImportIssue
 
+ReviewAudioPadding = Annotated[float, Field(ge=0, allow_inf_nan=False, strict=True)]
+
 
 class ReviewScanMembership(ReviewWriteModel):
     scan_id: str
@@ -58,6 +60,7 @@ class ReviewScanReference(BaseModel):
 
 
 class SavedReview(SavedReviewSummary):
+    audio_padding_seconds: ReviewAudioPadding = 0.0
     memberships: list[ReviewScanMembership]
     scans: list[ReviewScanReference]
     filters: list[SavedReviewFilter]
@@ -215,6 +218,7 @@ class McfMetadataSeedCandidate(ReviewWriteModel):
 
 class ReviewCreate(ReviewWriteModel):
     name: ReviewName
+    audio_padding_seconds: ReviewAudioPadding | None = None
     memberships: list[ReviewScanMembership] = Field(default_factory=list)
     filters: list[ReviewFilterInput] | None = None
     new_manual_filters: list[NewManualReviewFilter] = Field(default_factory=list)
@@ -228,6 +232,7 @@ class ReviewCreate(ReviewWriteModel):
 class ReviewSave(ReviewPolicyToken):
     revision: ReviewRevision
     name: ReviewName
+    audio_padding_seconds: ReviewAudioPadding | None = None
     memberships: list[ReviewScanMembership]
     filters: list[ReviewFilterInput]
     filter_basis: Literal["base", "effective"] = "effective"

@@ -13,9 +13,11 @@ import type {
 } from "../api/api-review-types";
 import type { CreditsAcceptanceResult } from "../api/api-credits-types";
 import type { ManualFilterDraft } from "./review-manual-draft";
+import { FALLBACK_REVIEW_AUDIO_PADDING_SECONDS } from "./review-audio-padding";
 
 interface ReviewContent {
   name: string;
+  audioPaddingSeconds: number;
   memberships: ReviewScanMembership[];
   filters: ReviewFilter[];
   filterBases: Record<string, { base: ReviewFilter; effective: ReviewFilter }>;
@@ -48,13 +50,14 @@ function clone<T>(value: T): T {
 }
 
 /** Drop derived, read-only provenance so it never marks a draft dirty. */
-function comparableFilter({ label_edited: _derived, community: _community, ...filter }: ReviewFilter): Omit<ReviewFilter, "label_edited" | "community"> {
+function comparableFilter({ label_edited: _derived, community: _community, audio_padding_eligible: _eligible, ...filter }: ReviewFilter): ReviewFilter {
   return filter;
 }
 
 function contentState(draft: ReviewContent): string {
   return JSON.stringify({
     name: draft.name,
+    audioPaddingSeconds: draft.audioPaddingSeconds,
     memberships: draft.memberships,
     filters: draft.filters.map(comparableFilter),
     filterBases: Object.fromEntries(Object.entries(draft.filterBases).map(([id, pair]) => [
@@ -93,11 +96,10 @@ export function reviewDraftFilters(draft: ReviewDraft): ReviewFilter[] {
 }
 
 /**
- * Clone server filters, keeping read-only `label_edited` from the matching previous filter.
- * Write responses (defaults, retime, credits) omit the flag; it carries over only while the
- * label is unchanged, and a value the response does include wins.
+ * Clone server filters and carry over read-only provenance omitted by write responses.
+ * A returned value wins, and label provenance only carries over while the label is unchanged.
  */
-function withLabelProvenance(next: ReviewFilter[], previous: ReviewFilter[]): ReviewFilter[] {
+function withFilterProvenance(next: ReviewFilter[], previous: ReviewFilter[]): ReviewFilter[] {
   const previousById = new Map(previous.map((filter) => [filter.id, filter]));
   return clone(next).map((filter) => {
     const prior = previousById.get(filter.id);
@@ -107,7 +109,10 @@ function withLabelProvenance(next: ReviewFilter[], previous: ReviewFilter[]): Re
     const community = !("community" in filter) && prior.community
       && prior.community_source_id === filter.community_source_id && prior.community_filter_id === filter.community_filter_id
       ? { community: prior.community } : {};
-    return { ...filter, ...label, ...community };
+    const padding = !("audio_padding_eligible" in filter) && "audio_padding_eligible" in prior
+      && prior.source === filter.source && prior.source_scan_id === filter.source_scan_id && prior.source_finding_id === filter.source_finding_id
+      ? { audio_padding_eligible: prior.audio_padding_eligible } : {};
+    return { ...filter, ...label, ...community, ...padding };
   });
 }
 
@@ -115,10 +120,10 @@ function previousBases(draft: ReviewDraft): ReviewFilter[] {
   return Object.values(draft.filterBases).map((pair) => pair.base);
 }
 
-/** Adopt server-adjusted filters and bases, preserving their label provenance. */
+/** Adopt server-adjusted filters and bases, preserving their read-only provenance. */
 export function applyReviewFilterResult(draft: ReviewDraft, result: { filters: ReviewFilter[]; base_filters?: ReviewFilter[] }): ReviewDraft {
-  const filters = withLabelProvenance(result.filters, draft.filters);
-  const bases = result.base_filters && withLabelProvenance(result.base_filters, previousBases(draft));
+  const filters = withFilterProvenance(result.filters, draft.filters);
+  const bases = result.base_filters && withFilterProvenance(result.base_filters, previousBases(draft));
   return { ...draft, filters, filterBases: filterBases(filters, bases) };
 }
 
@@ -126,11 +131,13 @@ export function applyReviewFilterResult(draft: ReviewDraft, result: { filters: R
  * @param review Saved review to edit, or null for a new draft.
  * @param name Initial name for a new draft.
  * @param initialMcfDocument Catalog metadata to seed a new draft.
+ * @param defaultAudioPaddingSeconds Configured default for a new review.
  */
 export function createReviewDraft(
   review: SavedReview | null,
   name = "",
   initialMcfDocument?: ReviewMcfDocument,
+  defaultAudioPaddingSeconds = FALLBACK_REVIEW_AUDIO_PADDING_SECONDS,
 ): ReviewDraft {
   const emptyDocument: ReviewMcfDocument = {
     title: null, year: null, work_type: null, season: null, episode: null,
@@ -144,6 +151,7 @@ export function createReviewDraft(
     : defaultStart + 1;
   const content: ReviewContent = {
     name: review?.name ?? "",
+    audioPaddingSeconds: review ? review.audio_padding_seconds ?? 0 : defaultAudioPaddingSeconds,
     memberships: review?.memberships ?? [],
     filters: review?.filters ?? [],
     filterBases: filterBases(review?.filters ?? [], review?.base_filters),
@@ -172,6 +180,18 @@ export function createReviewDraft(
     baselineState: clone(content),
     removedSnapshots: {},
     communityDraftTokens: {},
+  };
+}
+
+/** Adopt a late default for an unsaved review while preserving any explicit edit. */
+export function seedReviewDraftAudioPadding(draft: ReviewDraft, seconds: number): ReviewDraft {
+  if (draft.baselineState.name || draft.baselineState.audioPaddingSeconds === seconds) return draft;
+  const baselineState = { ...draft.baselineState, audioPaddingSeconds: seconds };
+  return {
+    ...draft,
+    audioPaddingSeconds: draft.audioPaddingSeconds === draft.baselineState.audioPaddingSeconds ? seconds : draft.audioPaddingSeconds,
+    baselineState,
+    baseline: contentState(baselineState),
   };
 }
 
@@ -369,8 +389,8 @@ export function applyCreditsAcceptance(draft: ReviewDraft, result: CreditsAccept
     filter.source_scan_id === result.filter.source_scan_id
     && filter.source_finding_id === result.filter.source_finding_id
   ));
-  const [acceptedFilter] = withLabelProvenance([result.filter], withMembership.filters);
-  const acceptedBase = result.base_filter ? withLabelProvenance([result.base_filter], previousBases(withMembership)) : undefined;
+  const [acceptedFilter] = withFilterProvenance([result.filter], withMembership.filters);
+  const acceptedBase = result.base_filter ? withFilterProvenance([result.base_filter], previousBases(withMembership)) : undefined;
   return {
     ...withMembership,
     filterBases: { ...withMembership.filterBases, ...filterBases([acceptedFilter], acceptedBase) },
@@ -403,7 +423,7 @@ export function forgetRemovedSnapshots(draft: ReviewDraft): ReviewDraft {
 
 export function duplicateReviewDraft(draft: ReviewDraft, name: string): ReviewDraft {
   const duplicate = {
-    ...createReviewDraft(null, name),
+    ...createReviewDraft(null, name, undefined, draft.audioPaddingSeconds),
     memberships: clone(draft.memberships),
     // Community filters belong to the saved review's snapshots; a new review includes them again by link.
     filters: draft.filters.filter((filter) => !filter.community_source_id).map((filter) => ({ ...clone(filter), id: stableId() })),

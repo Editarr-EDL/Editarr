@@ -19,6 +19,7 @@ from scanner.db import (
     ScanRow,
 )
 from scanner.modeling.model_core import MAX_PERSISTED_INTEGER, ReviewWriteModel
+from scanner.modeling.model_reviews import ReviewAudioPadding
 from scanner.models import EditAction, ReviewTargetRequest
 from scanner.persistence.repository.community_import_targets import (
     matches_target,
@@ -31,7 +32,8 @@ from scanner.persistence.repository.media_identity_store import (
     get_version,
     review_version_id,
 )
-from scanner.persistence.repository.review_access import PREVIEW, ReviewAccess, not_found
+from scanner.persistence.repository.review_access import PREVIEW, TIMING, ReviewAccess, not_found
+from scanner.persistence.repository.review_audio_padding import padded_audio_interval
 from scanner.persistence.repository.review_version_evidence import (
     ReviewMediaProof,
     capture_media_proof,
@@ -45,8 +47,10 @@ from scanner.security.access.authorization import require
 from scanner.security.access.capability_ids import Capability as C
 from scanner.security.access.decisions import AccessDenied
 from scanner.security.access.targets import ActionPair, ResourceRef
+from scanner.settings.model_scan_settings import default_review_audio_padding
 
 from .review_access import review_caller
+from .review_preview_padding import draft_padding
 from .review_targets import ReviewTarget, capture_target
 from .stable_media_capture import require_media_generation
 
@@ -68,6 +72,7 @@ class DraftFilterPreview(ReviewWriteModel):
     edit_action: EditAction
     start_seconds: float = Field(ge=0, allow_inf_nan=False)
     end_seconds: float | None = Field(allow_inf_nan=False)
+    audio_padding_seconds: ReviewAudioPadding | None = None
 
     @model_validator(mode="after")
     def validate_clip(self):
@@ -203,6 +208,10 @@ def _authorize_saved_draft(
 ) -> None:
     """Allow saved evidence with the review's preview grant; other clips need cue editing."""
     _saved_preview_media(caller.db, request.review_id, target)
+    if request.audio_padding_seconds is not None:
+        saved = caller.db.get(SavedReviewRow, request.review_id)
+        if request.audio_padding_seconds != saved.audio_padding_seconds:
+            require(caller.access, TIMING, resource)
     if request.community_link_id is not None:
         _, original = _draft_community(caller, target, request)
         if not original:
@@ -267,6 +276,7 @@ def _preview_clip(
     duration = source.duration_seconds
     edited = not original_community_clip
     generation = None
+    padding = 0.0
     if request.source_scan_id is not None:
         scan = db.get(ScanRow, request.source_scan_id)
         if (
@@ -296,6 +306,8 @@ def _preview_clip(
             if finding is None or finding.scan_id != scan.id or finding.source != request.source:
                 raise not_found()
             edited = not _matches_finding(finding, request)
+            if request.audio_padding_seconds is not None:
+                padding = draft_padding(db, review_id, scan, finding, request.audio_padding_seconds)
         source_duration = review_duration(scan, media.id, source.media_source_id)
         if source_duration is not None:
             duration = min(duration, source_duration) if duration is not None else source_duration
@@ -305,14 +317,25 @@ def _preview_clip(
     # apply the same rule in _authorize_saved_draft.
     if review_id is None and edited and C.REVIEWS_CUES_EDIT_OWN not in caller.access.capabilities:
         raise AccessDenied(AccessErrorCode.CAPABILITY_DENIED)
+    if (
+        review_id is None
+        and request.audio_padding_seconds is not None
+        and request.audio_padding_seconds != default_review_audio_padding()
+        and C.REVIEWS_TIMING_EDIT_OWN not in caller.access.capabilities
+    ):
+        raise AccessDenied(AccessErrorCode.CAPABILITY_DENIED)
 
-    end = request.end_seconds if request.end_seconds is not None else request.start_seconds + 1.0
+    start, end = padded_audio_interval(
+        request.start_seconds, request.end_seconds, padding, duration_seconds=duration
+    )
+    if end is None:
+        end = start + 1.0
     if duration is not None:
         end = min(end, duration)
-    if end <= request.start_seconds:
+    if end <= start:
         raise ValueError("The filter does not have a range within the media")
     return PreviewClip(
-        path, source.path, request.start_seconds, end, tuple(sorted(versions)), generation
+        path, source.path, start, end, tuple(sorted(versions)), generation
     )
 
 

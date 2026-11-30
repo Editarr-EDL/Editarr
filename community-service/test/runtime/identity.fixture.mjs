@@ -15,7 +15,7 @@ async function protectedRequests(key, time = timestamp()) {
 }
 
 export async function exercise(database, runtime) {
-  await journey(database, async ({ enroll, read, send, post, authorize, provider, env }) => {
+  await journey(database, async ({ enroll, read, send, post, authorize, provider, env, admin }) => {
     const alice = await enroll('1554889314549243999');
     const bob = await enroll('1554889314549243988');
     const sibling = await enroll(alice.subject);
@@ -131,6 +131,23 @@ export async function exercise(database, runtime) {
     expectStatus(await read(bob, '/v1/identity'));
     const tampered = await signedPost(candidate, '/v1/keys/revoke', JSON.stringify(revoke), crypto.randomUUID(), timestamp());
     expectStatus(await send(new Request(tampered.url, { method: 'POST', headers: tampered.headers, body: '{}' })), 401);
+
+    // A new installation authorized by the same Discord account cannot bypass a suspension.
+    const target = `/admin/v1/moderation/contributor/${alice.contributorId}`;
+    const beforeSuspension = expectStatus(await admin(target));
+    expectStatus(await admin('/admin/v1/moderation', {
+      version: 1, actionId: crypto.randomUUID(), command: 'suspend', resource: 'contributor',
+      targetId: alice.contributorId, expectedRevision: beforeSuspension.revision,
+      reason: 'Synthetic suspension before fresh Discord enrollment',
+    }));
+    const reconnected = await signingKey(), reenrollment = await authorize(reconnected, alice.subject);
+    const refused = expectStatus(await post(reconnected, '/v1/enrollments/complete',
+      reenrollment.body, reenrollment.operation), 403);
+    assert.equal(refused.error.code, 'membership_ineligible');
+    const staged = await database.prepare('SELECT COUNT(*) AS count FROM installations WHERE installation_id = ?')
+      .bind(reenrollment.installationId).first('count');
+    assert.equal(staged, 0);
+    expectStatus(await read(reconnected, '/v1/identity'), 401);
     const counts = await database.prepare('SELECT COUNT(*) AS count FROM contributors').first('count');
     assert.equal(counts, 2);
   }, runtime);

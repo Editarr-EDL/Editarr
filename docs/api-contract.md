@@ -185,6 +185,10 @@ require the existing same-origin and CSRF checks; header keys follow the policy 
 | `POST /api/community/enrollment/start` | Persist confirmation secret privately and return safe hosted browser `authorizationUrl`. |
 | `POST /api/community/enrollment/complete` | `{ "state_id": "<64 hex>", "confirmed": true }`; explicit administrator approval, signed backend completion. |
 | `DELETE /api/community/enrollment` | Clear the local pending enrollment, without changing signing keys. |
+| `GET /api/community/reconnect` | Read saved reconnect progress without contacting the service. |
+| `POST /api/community/reconnect/start` | `{ "confirmed": true }` prepares or resumes a separate installation and returns its Discord authorization URL. |
+| `POST /api/community/reconnect/complete` | `{ "state_id": "<64 hex>", "confirmed": true }` enrolls the staged identity and verifies its profile before activating it locally. |
+| `DELETE /api/community/reconnect` | Cancel a reconnect before its enrollment has been submitted. |
 | `GET /api/community/profile` | Refresh current signed identity/profile. |
 | `PATCH /api/community/profile` | `{ "display_name": "...", "operation_id": "..." }`; persist exact rename intent for retries. |
 | `DELETE /api/community/profile` | Clear local rename intent only; cannot undo a hosted rename. |
@@ -198,6 +202,11 @@ Responses are no-store and contain `configured`, `connected`, nullable public
 ID/name), and configured public `serviceUrl`/`identity` (`installationId`, `keyId`,
 `lastKnownKeyState`). Start may add `authorizationUrl`. No private key, confirmation secret,
 Discord ID or provider token appears. Names are untrusted text, not credentials.
+Reconnect uses the same account-scoped endpoints under `/api/users/{user_id}/community`.
+Changing reconnect state requires both identity enrollment and key management permissions
+for the target account. Local status includes `pendingReconnect` with the candidate's
+`installationId`, `keyId`, nullable `stateId`, Unix-second `expiresAt`, and
+`canReauthorize` for an expired reference.
 Errors contain `code`/`retryable` (409 for nonretryable conflicts, 503 for
 retryable/unconfigured errors; existing auth policy retains 401/403).
 Network/membership failures never become an empty lookup result.
@@ -312,14 +321,18 @@ same-origin/CSRF and all responses are no-store.
 
 | Method and route | Request / behavior |
 | --- | --- |
-| `GET /api/community/sharing/sources/{kind}/{source_id}` | Public source choices, confirmed typed media association, applicable source terms, current signed access check and up to 50 recent durable jobs. No enrollment or upload. |
+| `GET /api/community/sharing/sources/{kind}/{source_id}` | Public source choices, a confirmed or Jellyfin-suggested media association when available, applicable source terms, current signed access check and up to 50 recent durable jobs. No enrollment or upload. |
 | `POST /api/community/sharing/sources/{kind}/{source_id}/preview` | Explicit public `name`, strict `identity_confirmed: true`, optional `media` override and `audio_source_scan_id`; locally freezes exact artifact/manifest/public preview. No signing, consent enablement, outbox job or upload. |
 | `POST /api/community/sharing/previews/{preview_id}/approve` | Strict `{ "confirmed": true }`; same authenticated session/root/service, unexpired preview, fresh source/file/key and original source permission checks, and current signed access. Queues exact approved bytes and records standing permission in one transaction. Never uploads. Repeated approval returns the same queued job. |
 | `DELETE /api/community/sharing/previews/{preview_id}` | Discards only the same session's private in-memory preview; cannot cancel or remove a durable publication. |
 
 Source context includes `sourceOwnerId` (the saved-review owner, or null for a
-scan). Its jobs are filtered through each operation's check authority, media,
-and original contributor; another user's hidden operation is omitted. The
+scan) and `mediaIdentitySource` (`confirmed`, `jellyfin`, or null). Editarr
+prefers a usable saved association, then looks up the source's exact Jellyfin
+item on the configured server. A Jellyfin suggestion can supply both TMDB and
+TVDB IDs and includes aired numbering for an episode. Suggestions exist only
+for the sharing draft. The job list is filtered through each operation's check
+authority, media, and original contributor; another user's hidden operation is omitted. The
 read accepts an applicable publish or publication-check capability and requires
 source-view authority. It remains usable when new-publication permission is
 removed. Preparing and approving a new preview still require publication
@@ -329,12 +342,13 @@ facts; managing an old job never substitutes the current actor's contributor.
 `kind` is `scan` or `review`. A `media` override contains `provider` (`tmdb` or
 `tvdb`), `entity_type`, supported ID-bearing `reference` URL or positive typed ID,
 and optional `series_reference` / typed `episode_numbers`. URL and ID normalize
-identically; conflicting URL/explicit episode context is rejected. No provider
-lookup, IMDb-only association, media-path request or file-identity proof is used.
-Existing confirmed associations and numbering/spans remain typed. Only actually
+identically; conflicting URL/explicit episode context is rejected. An explicit
+override takes precedence. A null `media` uses the saved or suggested
+association. Existing confirmed associations and numbering/spans remain typed.
+The media path and fingerprint evidence come from the local source. Only actually
 analyzed eligible source tracks are selectable; imported/historical unknown tracks
-remain unknown. Preparation uses the mixed-track exclusions without editing
-the review. Private captures and consent tokens never cross the browser boundary.
+remain unknown. Preparation uses the mixed-track exclusions without editing the
+review. Private captures and consent tokens never cross the browser boundary.
 
 `EDITARR_COMMUNITY_PREVIEW_BOUNDS` defaults to `{"compressed_bytes":1000000,
 "expanded_bytes":4000000,"events":4000,"text":4096,"depth":24}`.

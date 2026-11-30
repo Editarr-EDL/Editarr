@@ -24,6 +24,7 @@ from scanner.modeling.community_work_identity import (
 )
 from scanner.modeling.media_identity import MediaIdentity
 from scanner.modeling.model_audio_tracks import AudioSelection
+from scanner.modeling.model_catalog import JellyfinMediaItem
 from scanner.pipeline.audio_tracks import AudioSelectionError, _file_state, probe_audio_tracks
 from scanner.pipeline.frames import probe_video_duration
 from scanner.repository import get_jellyfin_credentials, resolve_local_path
@@ -132,8 +133,8 @@ def resolve_find_target(db: Session, target: FindTarget, *, authorize=None) -> R
     return ResolvedTarget(path, media, item.name, item.year, item.duration_seconds)
 
 
-def item_title(db: Session, server_id: str, item_id: str) -> tuple[str, int | None] | None:
-    """The Jellyfin title and year Find uses for an item, for sharing the same work.
+def bound_jellyfin_item(db: Session, server_id: str, item_id: str) -> JellyfinMediaItem | None:
+    """Look up the exact item of an authorized, persisted source on configured Jellyfin.
 
     None when Jellyfin is not configured or the item belongs to another server; a
     provider failure is `target_unavailable` and an absent item `invalid_target`.
@@ -146,9 +147,11 @@ def item_title(db: Session, server_id: str, item_id: str) -> tuple[str, int | No
             item = client.item(item_id)
     except JellyfinNotFound as error:
         raise MissingTarget() from error
-    except JellyfinError as error:
+    except (JellyfinError, ValueError) as error:
         raise CommunityFailure("target_unavailable", retryable=True) from error
-    return item.name, item.year
+    if item.id != item_id:
+        raise MissingTarget()
+    return item
 
 
 def _runtime_ms(path: Path, fallback: float | None, should_cancel, warnings: list[str]):

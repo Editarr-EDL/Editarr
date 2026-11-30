@@ -1,8 +1,8 @@
 import { chooseWorkflowStep } from "./workflow-actions";
 import { expect, test } from "@playwright/test";
 import { expectNoAccessibilityViolations, expectNoHorizontalPageOverflow, json, mockApi, mockReview } from "./app-fixtures";
-import { pendingPublication, sharingContextFixture, sharingPreviewFixture } from "../src/scans/sharing-test-fixtures";
-import type { PublicationJob } from "../src/api/api-sharing";
+import { pendingPublication, planesTmdbUrl, sharingContextFixture, sharingPreviewFixture, submissionPreviewFixture } from "../src/scans/sharing-test-fixtures";
+import type { PublicationJob, SharingContext, SharingDraft, SubmissionWork } from "../src/api/api-sharing";
 import type { Locator, Page } from "@playwright/test";
 
 /** Serve master-set routes the page uses on load; registered after the community catch-all so they take priority. */
@@ -23,7 +23,91 @@ const completedScan = {
   created_at: "2026-08-19T00:00:00Z", updated_at: "2026-08-19T00:00:00Z",
 };
 
+type MediaIdentity = NonNullable<SharingContext["mediaIdentity"]>;
+
+async function mockLibraryAssociation(page: Page, identity: MediaIdentity, work: SubmissionWork) {
+  const posts: { path: string; draft: SharingDraft }[] = [];
+  await page.route(/\/api\/community\/(sharing|publications)\//, async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (request.method() === "DELETE") return json(route, { discarded: true });
+    if (request.method() === "GET") return json(route, {
+      ...sharingContextFixture(), mediaIdentity: identity, mediaIdentitySource: "jellyfin",
+    });
+    const draft = request.postDataJSON() as SharingDraft;
+    posts.push({ path, draft });
+    if (!path.endsWith("/preview")) return json(route, { code: "unexpected_publication" }, 409);
+    const fixture = submissionPreviewFixture();
+    const publicWork = draft.media?.entity_type === "movie" && draft.media.provider === "tmdb"
+      ? { ...work, tmdb: draft.media.reference, tvdb: null }
+      : work;
+    return json(route, {
+      ...fixture, previewId: `auto-id-preview-${posts.length}`, work: publicWork,
+      preview: { ...fixture.preview, artifact: { ...fixture.preview.artifact, work: publicWork } },
+    });
+  });
+  return posts;
+}
+
+const movieWork: SubmissionWork = {
+  kind: "movie", tmdb: "2609", tvdb: "4182", title: "Planes, Trains and Automobiles", year: 1987,
+  season: null, episode: null, lastEpisode: null,
+};
+
+function libraryIdentity(work: SubmissionWork): MediaIdentity {
+  const movie = work.kind === "movie";
+  const identifiers = (["tmdb", "tvdb"] as const).flatMap((provider) => work[provider] === null ? [] : [{
+    provider, entity_type: movie ? "movie" as const : "series" as const, value: work[provider],
+    provenance: movie ? "jellyfin.item" : "jellyfin.series",
+  }]);
+  return {
+    entity_type: work.kind, identifiers: movie ? identifiers : [], series_identifiers: movie ? [] : identifiers,
+    episode_numbers: work.episode !== null ? [{ scheme: "aired", season: work.season, number: work.episode }] : [],
+    episode_span: [], input_requirement: null, release: sharingContextFixture().mediaIdentity!.release,
+  };
+}
+
 for (const width of [320, 1440]) {
+  test(`${width}px auto-fills both film IDs and previews a manual override without publishing`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await mockApi(page);
+    await page.route("**/api/scans/history", (route) => json(route, [completedScan]));
+    const posts = await mockLibraryAssociation(page, libraryIdentity(movieWork), movieWork);
+    await mockAliases(page);
+
+    await page.goto("/#/library/movies/item/movie-1");
+    await chooseWorkflowStep(page, "Scans");
+    await page.getByRole("button", { name: /^Share Audio test scan/ }).click();
+    const dialog = page.getByRole("dialog", { name: "Share scan" });
+    const share = dialog.getByRole("button", { name: "Share contribution" });
+    await expect(dialog.getByText("TMDB movie 2609 · TVDB movie 4182")).toBeVisible();
+    await expect(dialog.getByText(/Media IDs from Jellyfin/i)).toBeVisible();
+    await expect(share).toBeDisabled();
+    expect(posts).toEqual([]);
+    await chooseVersion(dialog);
+    const summary = dialog.getByRole("region", { name: "Filter summary" });
+    await expect(summary).toBeVisible();
+    expect(posts[0]?.draft).toMatchObject({ media: null, identity_confirmed: true });
+    await expect(dialog.getByText("TMDB movie 2609 · TVDB movie 4182")).toBeVisible();
+
+    await dialog.getByRole("button", { name: "Edit details" }).click();
+    await dialog.getByRole("button", { name: "Use another media ID" }).click();
+    const reference = dialog.getByLabel("TMDB/TVDB ID or URL");
+    await expect(reference).toHaveValue("2609");
+    await reference.fill("2610");
+    await expect(dialog.getByText("TMDB movie 2610", { exact: true })).toBeVisible();
+    expect(posts.at(-1)?.draft.media).toEqual({ provider: "tmdb", entity_type: "movie", reference: "2610" });
+
+    await dialog.getByRole("button", { name: "Use library media IDs" }).click();
+    await expect(reference).toHaveCount(0);
+    await expect(dialog.getByText("TMDB movie 2609 · TVDB movie 4182")).toBeVisible();
+    await expect(share).toBeEnabled();
+    expect(posts.at(-1)?.draft.media).toBeNull();
+    expect(posts.every(({ path }) => path.endsWith("/preview"))).toBe(true);
+    await expectNoAccessibilityViolations(page);
+    await expectNoHorizontalPageOverflow(page);
+  });
+
   test(`${width}px exact preview, focus, stale revision, saved retry and cancellation`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await mockApi(page);
@@ -164,6 +248,8 @@ for (const width of [320, 1440]) {
 
   test(`${width}px typed association and unknown public preview for a Jellyfin item without file identity`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
+    const pageErrors: Error[] = [];
+    page.on("pageerror", (error) => pageErrors.push(error));
     await mockApi(page);
     const privatePath = "/media/movies/example.mkv";
     await page.route("**/api/scans/history", (route) => json(route, [{ ...completedScan, name: "Manual evidence", origin: "manual" }]));
@@ -174,6 +260,8 @@ for (const width of [320, 1440]) {
         const body = route.request().postDataJSON();
         requests.push(body);
         if (body.media.reference.includes("imdb")) return json(route, { code: "invalid_media_reference", retryable: false }, 409);
+        if (body.media.reference === planesTmdbUrl) return json(route, submissionPreviewFixture());
+        if (body.media.reference === "malformed") return json(route, { previewId: "incomplete" });
         return json(route, sharingPreviewFixture("manual"));
       }
       return json(route, { ...sharingContextFixture("manual"), mediaIdentity: null, audioSources: [{ scanId: "scan-previous", track: null }] });
@@ -190,6 +278,14 @@ for (const width of [320, 1440]) {
     await dialog.getByLabel("TMDB/TVDB ID or URL").fill("https://www.themoviedb.org/movie/123");
     await expect(dialog.getByText("Audio track unknown. Review required.")).toBeVisible();
     await expect(dialog.getByText("TMDB movie 123", { exact: true })).toBeVisible();
+    await dialog.getByLabel("TMDB/TVDB ID or URL").fill("malformed");
+    await expect(dialog.getByRole("alert")).toContainText("The sharing preview couldn’t be read");
+    await expect(dialog.getByRole("button", { name: "Share contribution" })).toBeDisabled();
+    await dialog.getByLabel("TMDB/TVDB ID or URL").fill(planesTmdbUrl);
+    await expect(dialog.getByText("Planes, Trains and Automobiles (1987) · Theatrical")).toBeVisible();
+    await expect(dialog.getByText("TMDB movie 2609", { exact: true })).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Share contribution" })).toBeEnabled();
+    expect(pageErrors).toEqual([]);
     expect(JSON.stringify(requests)).not.toContain(privatePath);
     expect(JSON.stringify(requests)).not.toContain("video_path");
     expect(await dialog.textContent()).not.toContain(privatePath);
@@ -198,3 +294,35 @@ for (const width of [320, 1440]) {
     await page.screenshot({ path: `test-results/css46-typed-${width}.png` });
   });
 }
+
+test("auto-fills a TVDB-only episode using the series ID and aired numbering", async ({ page }) => {
+  const work: SubmissionWork = {
+    kind: "episode", title: "Example Series", year: 2025, tmdb: null, tvdb: "531", season: 0, episode: 2, lastEpisode: null,
+  };
+  const scan = { ...completedScan, jellyfin_item_id: "episode-1", item_name: "Episode 1", item_type: "Episode" };
+  await mockApi(page);
+  await page.route("**/api/scans/history", (route) => json(route, [scan]));
+  await page.route(/\/api\/library-items\/episode-1\/scans(?:\?.*)?$/, (route) => json(route, [scan]));
+  const posts = await mockLibraryAssociation(page, libraryIdentity(work), work);
+  await mockAliases(page);
+
+  await page.goto("/#/library/movies/item/episode-1");
+  await chooseWorkflowStep(page, "Scans");
+  await page.getByRole("button", { name: /^Share Audio test scan/ }).click();
+  const dialog = page.getByRole("dialog", { name: "Share scan" });
+  await expect(dialog.getByText("TVDB series 531 · S00E02")).toBeVisible();
+  await chooseVersion(dialog);
+  await expect(dialog.getByRole("region", { name: "Filter summary" })).toBeVisible();
+  await expect(dialog.getByText("TVDB series 531 · S00E02")).toBeVisible();
+  expect(posts.map(({ draft }) => draft.media)).toEqual([null]);
+  await dialog.getByRole("button", { name: "Edit details" }).click();
+  await dialog.getByRole("button", { name: "Use another media ID" }).click();
+  await expect(dialog.getByLabel("Provider")).toHaveValue("tvdb");
+  await expect(dialog.getByLabel("Entity")).toHaveValue("episode");
+  await expect(dialog.getByLabel("TVDB series ID")).toHaveValue("531");
+  await expect(dialog.getByLabel("Aired season")).toHaveValue("0");
+  await expect(dialog.getByLabel("Aired episode")).toHaveValue("2");
+  await expect(dialog.getByLabel("TMDB/TVDB ID or URL")).toBeEmpty();
+  await expect(dialog.getByRole("button", { name: "Share contribution" })).toBeDisabled();
+  expect(posts.every(({ path }) => path.endsWith("/preview"))).toBe(true);
+});

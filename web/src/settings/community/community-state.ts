@@ -24,7 +24,7 @@ export function failureMessage(code: string): string {
     invalid_signature: "The request signature was rejected. Check the installation clock before retrying.",
     invalid_enrollment_proof: "The Discord handoff could not be verified. Check its reference or cancel enrollment.",
     enrollment_expired: "The enrollment has expired. Start a new Discord authorization.",
-    handoff_conflict: "A different Discord handoff is already pending for this installation.",
+    handoff_conflict: "A different Discord handoff is pending for this installation. Retry the saved reference.",
     display_name_taken: "That contributor name is already in use.",
     invalid_display_name: "Use 3-40 characters without control characters for your contributor name.",
     operation_conflict: "A different name change is pending. Retry or discard the saved change first.",
@@ -48,6 +48,9 @@ export function failureMessage(code: string): string {
     recovery_ownership_required: "Authorize with the original Discord account that owns this installation.",
     invalid_recovery: "The recovery handoff could not be verified. The saved replacement is retained.",
     recovery_not_pending: "No confirmed Discord recovery handoff is saved.",
+    reconnect_pending: "A Community reconnection is pending. Finish or cancel it before changing this connection.",
+    reconnect_not_pending: "No Community reconnection is pending. Refresh the connection before continuing.",
+    reconnect_confirmation_pending: "Confirmation has already been submitted. Retry the saved Discord reference to check its result.",
   };
   return messages[code] ?? "The community request could not be completed. Saved operations are retained.";
 }
@@ -101,7 +104,7 @@ export function useCommunityConnection(enabled: boolean, userId?: number) {
     const local = await fetchLocalCommunityConnection(signal, options());
     if (!current() || signal?.aborted) return;
     accept(local, false);
-    if (local.connected && !local.pendingRotation && !local.pendingRecovery) {
+    if (local.connected && !local.pendingRotation && !local.pendingRecovery && !local.pendingReconnect) {
       const value = await fetchCommunityConnection(signal, options());
       if (current() && !signal?.aborted) accept(value, true);
     }
@@ -122,11 +125,14 @@ export function useCommunityConnection(enabled: boolean, userId?: number) {
     return () => { active.current = false; controller.abort(); };
   }, [enabled, userId]);
 
-  async function run(operation: (options?: CommunityRequest) => Promise<CommunityConnection>, verified = false) {
+  async function run(operation: (options?: CommunityRequest) => Promise<CommunityConnection>, verified: boolean | "refresh" = false) {
     if (!enabled || !current() || running.current) return;
     running.current = true;
     setBusy(true); setError(null);
-    try { accept(await operation(options()), verified); }
+    try {
+      accept(await operation(options()), verified === true);
+      if (verified === "refresh" && current()) await reload(lifetime.signal());
+    }
     catch (reason) {
       const failure = refuse(reason);
       if (!failure || [403, 404].includes(failure.status)) return;

@@ -159,7 +159,8 @@ def label_edits(review, findings: dict[int, ScanFindingRow]) -> dict[str, bool]:
 
 
 def with_label_provenance(
-    filters, edits: dict[str, bool], community: dict | None = None
+    filters, edits: dict[str, bool], community: dict | None = None,
+    audio_padding_filter_ids: frozenset[str] = frozenset(),
 ) -> list[SavedReviewFilter]:
     """Attach precomputed label provenance (see :func:`label_edits`) and, for community
     filters, their community provenance to response filters."""
@@ -168,6 +169,7 @@ def with_label_provenance(
         SavedReviewFilter(
             **value.model_dump(exclude={"label_edited", "community"}),
             label_edited=edits.get(value.id, False),
+            audio_padding_eligible=value.id in audio_padding_filter_ids,
             community=community.get(value.id),
         )
         for value in filters

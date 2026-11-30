@@ -91,6 +91,7 @@ class SavedReviewFilter(ReviewFilter):
     # source finding is unavailable (provenance unknown). A hand-added filter's label is
     # its source finding's, so it is False there too; its scan origin is "manual".
     label_edited: bool = False
+    audio_padding_eligible: bool = False
     # Set for a filter from a community snapshot.
     community: ReviewFilterCommunity | None = None
 
@@ -102,10 +103,9 @@ class ReviewFilterInput(ReviewFilter, ReviewWriteModel):
     @classmethod
     def ignore_read_only_provenance(cls, value):
         """Accept and drop SavedReviewFilter's read-only fields when a client echoes them."""
-        if isinstance(value, dict) and value.keys() & {"label_edited", "community"}:
-            value = {
-                key: item for key, item in value.items() if key not in {"label_edited", "community"}
-            }
+        read_only = {"label_edited", "community", "audio_padding_eligible"}
+        if isinstance(value, dict) and value.keys() & read_only:
+            value = {key: item for key, item in value.items() if key not in read_only}
         return value
 
     start_seconds: float = Field(ge=0, allow_inf_nan=False)

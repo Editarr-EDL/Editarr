@@ -24,9 +24,16 @@ def drop_filter_migration_additions(upgraded: dict, original: dict) -> None:
         assert set(original.get(table, [])) <= set(upgraded[table])
     for table in FILTER_MODE_TABLES:
         upgraded[table] = original.get(table, [])
-    upgraded["mcf_severity_defaults"] = legacy_instance_severities(
-        upgraded["mcf_severity_defaults"]
+    upgraded["mcf_severity_defaults"] = instance_severities_at_source(
+        upgraded["mcf_severity_defaults"], original["mcf_severity_defaults"],
     )
+
+
+def instance_severities_at_source(rows: list[tuple], source: list[tuple]) -> list[tuple]:
+    """Keep the full taxonomy if the source already had the MCF 1.1.1 additions."""
+    if any(row[1] in MCF_1_1_1_CATEGORIES for row in source):
+        return rows
+    return legacy_instance_severities(rows)
 
 
 def legacy_instance_severities(rows: list[tuple]) -> list[tuple]:

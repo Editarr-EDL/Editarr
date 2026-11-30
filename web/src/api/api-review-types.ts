@@ -118,6 +118,8 @@ export interface ReviewFilter {
   selected: boolean;
   /** Read-only: the label differs from the source scan finding's. Absent in older responses; saves may echo it. */
   label_edited?: boolean;
+  /** Read-only: the source scan stored unpadded audio and this cue can use the review's padding. */
+  audio_padding_eligible?: boolean;
 }
 
 export interface McfMetadata {
@@ -164,6 +166,7 @@ export interface ReviewPolicyToken {
 }
 
 export interface SavedReview extends SavedReviewSummary, ReviewPolicyToken {
+  audio_padding_seconds?: number;
   owner_id?: number | null;
   original_author_id?: number | null;
   policy_required_filter_ids?: string[];
@@ -181,6 +184,7 @@ export interface SavedReview extends SavedReviewSummary, ReviewPolicyToken {
 
 export interface ReviewCreate {
   name: string;
+  audio_padding_seconds?: number;
   memberships?: ReviewScanMembership[];
   community_memberships?: ReviewCommunityMembership[];
   community_drafts?: ReviewCommunityDraft[];
@@ -219,6 +223,7 @@ export interface ReviewSave extends ReviewPolicyToken {
   filter_basis?: "base" | "effective";
   revision: number;
   name: string;
+  audio_padding_seconds?: number;
   memberships: ReviewScanMembership[];
   filters: ReviewFilterInput[];
   mcf_document: ReviewMcfDocument;

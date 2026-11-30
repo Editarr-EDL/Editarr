@@ -114,7 +114,14 @@ def _fixture(path):
 
 
 def _rows(db):
-    return {table: db.execute(f"SELECT * FROM {table}").fetchall() for table in _PRESERVED_TABLES}
+    values = {}
+    for table in _PRESERVED_TABLES:
+        columns = ", ".join(
+            row[1] for row in db.execute(f"PRAGMA table_info({table})")
+            if row[1] != "audio_padding_eligible"
+        )
+        values[table] = db.execute(f"SELECT {columns} FROM {table}").fetchall()
+    return values
 
 
 def _indexes(db):

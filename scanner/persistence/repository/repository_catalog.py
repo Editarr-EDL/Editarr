@@ -381,9 +381,7 @@ def get_scan_findings(db: Session, scan_id: str) -> ScanFindings | None:
     )
     return ScanFindings(
         revision=scan.selection_revision,
-        findings=[
-            _scan_finding_from_row(row, duration_seconds=scan.duration_seconds) for row in rows
-        ],
+        findings=[_scan_finding_from_row(row, scan=scan) for row in rows],
     )
 
 

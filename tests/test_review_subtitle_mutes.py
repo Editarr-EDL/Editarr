@@ -1,13 +1,13 @@
 """Subtitle redaction applies one rule to every audio language filter, whatever its origin."""
 
-from types import SimpleNamespace
-
 import pytest
 
 import scanner.api  # noqa: F401 - load the application before repository modules
 from scanner.formats.subtitle_redaction import SubtitleMute
 from scanner.modeling.model_review_filters import ReviewFilter
+from scanner.persistence.repository.review_policy import PreparedReviewPolicy
 from scanner.persistence.repository.review_subtitles import subtitle_mutes
+from scanner.settings.filter_defaults import EnforcedFilterPolicy
 
 ORIGINS = {
     "scan": {"source_scan_id": "scan-1", "source_finding_id": 1},
@@ -35,7 +35,29 @@ def language_filter(origin, **changes):
 
 
 def mutes(*filters):
-    return subtitle_mutes(SimpleNamespace(filters=list(filters), required_ids=set()), 120)
+    policy = PreparedReviewPolicy(None, EnforcedFilterPolicy(0), filters, filters)
+    return subtitle_mutes(policy, 120)
+
+
+def test_review_padding_uses_the_same_interval_for_subtitle_redaction():
+    audio = language_filter("scan")
+    policy = PreparedReviewPolicy(
+        None, EnforcedFilterPolicy(0), (audio,), (audio,),
+        audio_padding_seconds=0.1, audio_padding_filter_ids=frozenset({audio.id}),
+    )
+    assert subtitle_mutes(policy, 120) == (SubtitleMute(9.9, 12.1, "damn"),)
+
+
+def test_policy_required_padding_encloses_raw_timing_without_double_rounding():
+    audio = language_filter("scan", start_seconds=0.1004, end_seconds=0.2006)
+    policy = PreparedReviewPolicy(
+        None, EnforcedFilterPolicy(0), (audio,), (audio,),
+        required_ids=frozenset({audio.id}),
+        audio_padding_seconds=0.1, audio_padding_filter_ids=frozenset({audio.id}),
+    )
+    (mute,) = subtitle_mutes(policy, 120)
+    assert mute.start == pytest.approx(0.0004)
+    assert mute.end == pytest.approx(0.3006)
 
 
 @pytest.mark.parametrize("origin", sorted(ORIGINS))

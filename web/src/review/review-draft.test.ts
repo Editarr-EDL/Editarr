@@ -13,6 +13,7 @@ import {
   removeReviewMembership,
   replaceReviewDraftAfterSave,
   restoreReviewMembership,
+  seedReviewDraftAudioPadding,
   snapshotReviewFilters,
   stageManualReviewFilter,
   updateReviewFilter,
@@ -66,6 +67,22 @@ describe("review draft state", () => {
     const discarded = discardReviewDraft(first);
     expect(discarded.name).toBe("");
     expect(isReviewDraftDirty(discarded)).toBe(false);
+  });
+
+  it("seeds late Review defaults without dirtying a draft or replacing an explicit value", () => {
+    const initial = createReviewDraft(null);
+    const seeded = seedReviewDraftAudioPadding(initial, 0.45);
+    expect(seeded.audioPaddingSeconds).toBe(0.45);
+    expect(isReviewDraftDirty(seeded)).toBe(false);
+
+    const edited = seedReviewDraftAudioPadding({ ...initial, audioPaddingSeconds: 0 }, 0.45);
+    expect(edited.audioPaddingSeconds).toBe(0);
+    expect(isReviewDraftContentDirty(edited)).toBe(true);
+    expect(discardReviewDraft(edited).audioPaddingSeconds).toBe(0.45);
+
+    const legacy = createReviewDraft(review);
+    expect(seedReviewDraftAudioPadding(legacy, 0.45)).toBe(legacy);
+    expect(legacy.audioPaddingSeconds).toBe(0);
   });
 
   it("marks only direct value edits of a community filter as the user's, never toggles or bulk results", () => {

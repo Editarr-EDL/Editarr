@@ -278,6 +278,7 @@ class ScanFinding(BaseModel):
     source: str
     selected: bool
     edit_action: EditAction
+    audio_padding_eligible: bool = False
 
     @field_validator("mcf_comment")
     @classmethod

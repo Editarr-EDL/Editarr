@@ -63,7 +63,7 @@ def test_previous_revision_upgrades_with_every_row_kept_and_an_empty_table(tmp_p
     generation = adoption.upgrade_existing_database(path, path.parent)
     assert generation.is_dir()
     assert adoption._inspect_database(path) == adoption.HEAD_REVISION
-    assert adoption.HEAD_REVISION == "0041_mcf_1_1_1"
+    assert adoption.HEAD_REVISION == "0042_review_audio_padding"
     upgraded, _ = _snapshot(path)
     drop_filter_migration_additions(upgraded, original)
     assert upgraded.pop("account_dispositions") == []
