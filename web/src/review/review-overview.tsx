@@ -5,6 +5,7 @@ import type { SavedReview } from "../api/api-review-types";
 import { formatTime } from "../shared/display";
 import { communityResultCount } from "./review-community-badges";
 import { ReviewFilterRow, type ReviewFilterRowContext } from "./review-filter-row";
+import { isAudioPaddingEligible, reviewAudioPaddedRange, reviewAudioResultTiming } from "./review-audio-padding";
 import { mergeReviewRanges, savedReviewTimelineRanges, censorAudioWord, filterSourceOrigin, isNoObjectionableContentFilter, reviewFilterGroupPath, mergeSavedReviewFilters, sortSavedReviewResults, buildReviewHierarchy, sortTieredReviewResults, sortTieredReviewGroups, uniqueTieredFilters, type ReviewTableSortKey, type ReviewTableSortDirection, type SavedReviewResult, type TieredReviewResult } from "./review-results";
 
 type Filter = SavedReview["filters"][number];
@@ -14,6 +15,8 @@ export function SavedReviewOverview({
   filters,
   memberships,
   scans,
+  audioPaddingSeconds = 0,
+  targetDurationSeconds,
   busy,
   onToggleFilters,
   onChangeFilter,
@@ -39,6 +42,8 @@ export function SavedReviewOverview({
   filters: SavedReview["filters"];
   memberships: SavedReview["memberships"];
   scans: Scan[];
+  audioPaddingSeconds?: number;
+  targetDurationSeconds?: number | null;
   busy: boolean;
   onToggleFilters: (filterIds: string[], selected: boolean) => void;
   onChangeFilter: (filterId: string, patch: Partial<SavedReview["filters"][number]>) => void;
@@ -99,8 +104,15 @@ export function SavedReviewOverview({
     setEditor(null);
   };
   const requiredIds = new Set(requiredFilterIds);
+  const paddedAudioRanges = new Map(filters.filter(isAudioPaddingEligible).map((filter) => {
+    const scanDuration = scanById.get(filter.source_scan_id ?? "")?.duration_seconds;
+    const duration = scanDuration && targetDurationSeconds
+      ? Math.min(scanDuration, targetDurationSeconds) : scanDuration ?? targetDurationSeconds;
+    return [filter.id, reviewAudioPaddedRange(filter, audioPaddingSeconds, duration)] as const;
+  }));
   const videoResults = sortSavedReviewResults(mergeSavedReviewFilters(filters.filter((filter) => filter.source === "visual"), scanById), "alphabetical");
-  const audioResults = sortSavedReviewResults(mergeSavedReviewFilters(filters.filter((filter) => filter.source === "audio"), scanById), "alphabetical");
+  const audioResults = sortSavedReviewResults(mergeSavedReviewFilters(filters.filter((filter) => filter.source === "audio"), scanById)
+    .map((result) => reviewAudioResultTiming(result, paddedAudioRanges)), "alphabetical");
   const visibleVideoResults = showNoObjectionableContent
     ? videoResults
     : videoResults.filter((result) => !result.filters.every((filter) => isNoObjectionableContentFilter(filter, filterSourceOrigin(filter, scanById))));
@@ -120,7 +132,7 @@ export function SavedReviewOverview({
       onFocusFilterComplete?.();
     });
   }, [filters, focusFilterId, onFocusFilterComplete, registry]);
-  const timelineFilters = filters;
+  const timelineFilters = filters.map((filter) => ({ ...filter, ...paddedAudioRanges.get(filter.id) }));
   const selectedResultCount = visibleResults.filter((result) => result.filters.every((filter) => filter.selected)).length;
   const resultCount = visibleResults.length;
   const communityCount = communityResultCount(filters);

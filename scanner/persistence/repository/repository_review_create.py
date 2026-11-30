@@ -25,6 +25,7 @@ from scanner.models import (
 from scanner.repository import (
     ReviewMembershipError,
 )
+from scanner.settings.model_scan_settings import default_review_audio_padding
 
 from .activity_ownership import new_review_owner_columns, new_scan_initiator_columns
 from .filter_preferences import base_filter_settings
@@ -185,6 +186,10 @@ def _create_saved_review(
         media_item_id=media_item_id,
         media_source_id=version,
         name=data.name,
+        audio_padding_seconds=(
+            default_review_audio_padding()
+            if data.audio_padding_seconds is None else data.audio_padding_seconds
+        ),
         **new_review_owner_columns(db),
     )
     row.memberships = list(membership_rows.values())

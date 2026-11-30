@@ -3,7 +3,7 @@
  * wrap and their actions move under the row on phones) and the Sources popover all fit, and pass axe.
  */
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { expectNoAccessibilityViolations, expectNoHorizontalPageOverflow, json, mockApi } from "./app-fixtures";
+import { expectNoAccessibilityViolations, expectNoHorizontalPageOverflow, json, mockApi, mockReview, type MockReviewFilter } from "./app-fixtures";
 import { mockCommunityMasters } from "./community-masters-mock";
 import { mockCommunityReview } from "./community-review-mock";
 import { chooseWorkflowStep, openReviewSources, setReviewSource } from "./workflow-actions";
@@ -84,6 +84,31 @@ test("the item workflow tabs fit their labels from phone to desktop widths", asy
     if (tabs.length) clipped.push(`${width}: ${tabs.join(", ")}`);
   }
   expect(clipped).toEqual([]);
+});
+
+test("Review audio padding and millisecond cue ranges fit on phone and desktop", async ({ page }) => {
+  await mockApi(page);
+  const filter: MockReviewFilter & { audio_padding_eligible: boolean } = {
+    id: "audio-cue", source_scan_id: "scan-five", source_finding_id: 11, source: "audio",
+    category: "language", subcategory: "swearing", severity: "medium", mcf_channel: "audio", mcf_comment: null,
+    label: "Spoken word", details: null, group_key: null, start_seconds: 244.22, end_seconds: 244.58,
+    confidence: 0.9, edit_action: "mute", selected: true, audio_padding_eligible: true,
+  };
+  const review = { ...mockReview("padding-review", "Review with audio padding", "source-1", [filter]), audio_padding_seconds: 0.1 };
+  await page.route("**/api/library-items/movie-1/reviews?*", (route) => json(route, [review]));
+  await page.route("**/api/reviews/padding-review", (route) => json(route, review));
+  await page.goto("/#/library/movies/item/movie-1");
+  await chooseWorkflowStep(page, "Review");
+  const field = page.getByRole("spinbutton", { name: "Milliseconds per side" });
+  await expect(field).toHaveValue("100");
+  await field.fill("250");
+  await expect(page.getByText("Review mute 00:04:03.970–00:04:04.830")).toBeVisible();
+  await expect(page.getByText("Detected cue 00:04:04.220–00:04:04.580")).toBeVisible();
+
+  for (const width of [320, 1100]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expectFits(page);
+  }
 });
 
 test("a filter row's menus close once the row scrolls out of the filter list", async ({ page }) => {

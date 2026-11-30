@@ -1,0 +1,229 @@
+"""Review audio padding through authenticated preview, save and download routes."""
+
+import pytest
+
+from scanner import repository
+from scanner.db import ScanFindingRow, ScanRow
+from scanner.formats.videoskip import parse_videoskip
+from scanner.mcf import parse_mcf_content
+from scanner.models import JellyfinMediaItem
+from scanner.security.access.capability_ids import Capability as C
+from scanner.security.access.overrides import OverrideEffect
+from tests.multi_user_access_support import USER
+from tests.test_review_access_http import app as app
+
+
+def _create_review(app, *, raw: bool):
+    """Create a public-route review with audio cues near both playback boundaries."""
+    scan_id, _ = app.seed_scan(USER, "padding-review", status="complete")
+    with app.accounts.factory() as db:
+        scan = db.get(ScanRow, scan_id)
+        scan.scan_audio = True
+        scan.audio_findings_unpadded = raw
+        scan.duration_seconds = 60
+        item = scan.media_item
+        item_id = item.jellyfin_id
+        app.items[item_id] = JellyfinMediaItem(
+            id=item_id,
+            library_id=item.library_id,
+            name=item.name,
+            item_type="Movie",
+            path=scan.source_path,
+            duration_seconds=60,
+        )
+        for start, end, source, edited in (
+            (0.05, 0.2, "audio", False),
+            (10, 11, "visual", False),
+            (20, 20.5, "audio", True),
+            (59.8, 59.85, "audio", False),
+        ):
+            audio = source == "audio"
+            db.add(
+                ScanFindingRow(
+                    scan_id=scan_id,
+                    source=source,
+                    start_seconds=start,
+                    end_seconds=end,
+                    category="language" if audio else "violence",
+                    subcategory="swearing" if audio else "violence",
+                    severity="medium",
+                    edit_action="mute" if audio else "skip",
+                    manually_edited=edited,
+                    selected=True,
+                )
+            )
+        db.commit()
+    target = f"/api/library-items/{item_id}/reviews"
+    response = app.send(
+        "POST",
+        target,
+        app.accounts.unsafe_cookie(USER),
+        {
+            "name": "Padding Review",
+            "memberships": [{"scan_id": scan_id, "role": "both"}],
+            "audio_padding_seconds": 0.1,
+        },
+    )
+    assert response.status_code == 201, response.text
+    return target, scan_id, response.json()
+
+
+def _save_body(review):
+    """Build the save request from the stored unpadded review draft."""
+    fields = ("revision", "name", "memberships", "mcf_document", "synchronization")
+    return {key: review[key] for key in fields} | {
+        "filters": review["base_filters"],
+        "filter_basis": "base",
+    }
+
+
+def _draft_preview(review, cue, padding):
+    fields = (
+        "source_scan_id",
+        "source_finding_id",
+        "source",
+        "edit_action",
+        "start_seconds",
+        "end_seconds",
+    )
+    return {key: cue[key] for key in fields} | {
+        "review_id": review["id"],
+        "audio_padding_seconds": padding,
+    }
+
+
+@pytest.fixture
+def mute_renders(monkeypatch):
+    """Record the range received by the renderer behind the preview endpoints."""
+    rendered = []
+
+    def render(_media, start, end, **_options):
+        rendered.append((start, end))
+        return b"audio"
+
+    monkeypatch.setattr(repository, "render_mute_preview", render)
+    return rendered
+
+
+def test_padding_clamps_audio_preview_and_export_at_the_same_bounds(app, mute_renders):
+    from scanner.http import review_export_api
+
+    app.client.app.include_router(review_export_api.router)
+    target, scan_id, review = _create_review(app, raw=True)
+    route = f"/api/reviews/{review['id']}"
+    headers = app.accounts.unsafe_cookie(USER)
+    assert [cue["audio_padding_eligible"] for cue in review["base_filters"]] == [
+        True,
+        False,
+        False,
+        True,
+    ]
+    unchanged = [(cue["start_seconds"], cue["end_seconds"]) for cue in review["base_filters"]]
+    assert unchanged == [(0.05, 0.2), (10, 11), (20, 20.5), (59.8, 59.85)]
+
+    for padding, expected in (
+        (0.45, [(0, 0.65), (10, 11), (20, 20.5), (59.35, 60)]),
+        (0, unchanged),
+    ):
+        early, late = review["base_filters"][0], review["base_filters"][-1]
+        for cue, interval in ((early, expected[0]), (late, expected[-1])):
+            draft = app.send(
+                "POST", target + "/preview", headers, _draft_preview(review, cue, padding)
+            )
+            assert draft.status_code == 200, draft.text
+            assert mute_renders[-1] == pytest.approx(interval)
+        previous = review
+        save = _save_body(review)
+        save["mcf_document"] = review["mcf_document"] | {"material_end_seconds": 60}
+        saved = app.send("PUT", route, headers, save | {"audio_padding_seconds": padding})
+        assert saved.status_code == 200, saved.text
+        review = saved.json()
+        assert review["audio_padding_seconds"] == padding
+        for key in ("revision", "edl_content_revision", "mcf_content_revision"):
+            assert review[key] == previous[key] + 1
+        assert [
+            (cue["start_seconds"], cue["end_seconds"]) for cue in review["base_filters"]
+        ] == unchanged
+
+        for cue, interval in ((early, expected[0]), (late, expected[-1])):
+            preview = app.send("GET", route + f"/filters/{cue['id']}/mute-preview", headers)
+            assert preview.status_code == 200, preview.text
+            assert mute_renders[-1] == pytest.approx(interval)
+
+        edl = app.send(
+            "POST", route + "/exports/edl/download", headers, {"revision": review["revision"]}
+        )
+        assert edl.status_code == 200, edl.text
+        assert [line for line in edl.text.splitlines() if not line.startswith("#")] == [
+            f"{start:.3f} {end:.3f} {action}"
+            for (start, end), action in zip(expected, [1, 3, 1, 1], strict=True)
+        ]
+        for kind, parse in (("mcf", parse_mcf_content), ("videoskip", parse_videoskip)):
+            response = app.send(
+                "POST",
+                route + f"/exports/{kind}/download",
+                headers,
+                {"revision": review["revision"]},
+            )
+            assert response.status_code == 200, response.text
+            document = parse(response.content)
+            cues = document.entries if kind == "mcf" else document.cues
+            assert [(cue.start_seconds, cue.end_seconds) for cue in cues] == expected
+
+    scan = app.send("GET", f"/api/scans/{scan_id}/findings", headers)
+    assert scan.status_code == 200, scan.text
+    assert [
+        (cue["start_seconds"], cue["end_seconds"]) for cue in scan.json()["findings"]
+    ] == unchanged
+
+
+def test_padding_edits_require_timing_permission(app, mute_renders):
+    target, _scan_id, review = _create_review(app, raw=True)
+    route = f"/api/reviews/{review['id']}"
+    for capability in (C.REVIEWS_TIMING_EDIT_OWN, C.REVIEWS_FILTERS_EDIT_OWN):
+        app.accounts.set_override(USER, capability, OverrideEffect.DENY)
+    headers = app.accounts.unsafe_cookie(USER)
+    cue = review["base_filters"][0]
+
+    preview = app.send("POST", target + "/preview", headers, _draft_preview(review, cue, 0.1))
+    assert preview.status_code == 200, preview.text
+    assert mute_renders == [pytest.approx((0, 0.3))]
+    preview_edit = app.send("POST", target + "/preview", headers, _draft_preview(review, cue, 0.45))
+    assert preview_edit.status_code == 403, preview_edit.text
+    assert len(mute_renders) == 1
+
+    unchanged = app.send("PUT", route, headers, _save_body(review))
+    assert unchanged.status_code == 200, unchanged.text
+    assert unchanged.json()["revision"] == review["revision"]
+    change = app.send("PUT", route, headers, _save_body(review) | {"audio_padding_seconds": 0})
+    assert change.status_code == 403, change.text
+    assert app.send("GET", route, headers).json()["audio_padding_seconds"] == 0.1
+
+    defaults = app.send("GET", "/api/review-defaults/audio-padding", headers)
+    assert defaults.status_code == 200, defaults.text
+    default_padding = defaults.json()["audio_padding_seconds"]
+    explicit = app.send(
+        "POST", target, headers, {"name": "Custom", "audio_padding_seconds": default_padding + 1}
+    )
+    assert explicit.status_code == 403, explicit.text
+    inherited = app.send("POST", target, headers, {"name": "Inherited"})
+    assert inherited.status_code == 201, inherited.text
+    assert inherited.json()["audio_padding_seconds"] == default_padding
+
+
+def test_legacy_review_keeps_its_copied_timing_basis(app, mute_renders):
+    target, scan_id, review = _create_review(app, raw=False)
+    with app.accounts.factory() as db:
+        db.get(ScanRow, scan_id).audio_findings_unpadded = True
+        db.commit()
+    route = f"/api/reviews/{review['id']}"
+    headers = app.accounts.unsafe_cookie(USER)
+    cue = review["base_filters"][0]
+    assert not cue["audio_padding_eligible"]
+    for method, path, payload in (
+        ("GET", route + f"/filters/{cue['id']}/mute-preview", None),
+        ("POST", target + "/preview", _draft_preview(review, cue, 0.45)),
+    ):
+        result = app.send(method, path, headers, payload)
+        assert result.status_code == 200, result.text
+        assert mute_renders[-1] == (0.05, 0.2)

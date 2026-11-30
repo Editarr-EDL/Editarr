@@ -2,13 +2,14 @@ import { useEffect, useId, useMemo, useRef, useState, type RefObject } from "rea
 import {
   approveSharingPreview, cancelPublication, checkPublication, discardSharingPreview,
   fetchSharingContext, retryPublication,
-  type PublicationJob, type SharingContext, type SharingDraft, type SharingSource,
+  type PublicationJob, type SharingContext, type SharingDraft, type SharingSource, type SubmissionWork,
 } from "../api/api-community-sharing";
-import type { EntityType, IdentityProvider, MediaIdentity } from "../api/api-media-identity";
+import type { IdentityProvider, MediaIdentity } from "../api/api-media-identity";
 import { ModalDialog } from "../ui/ModalDialog";
 import { failureMessage } from "../settings/community/community-state";
 import { audioTrackLabel } from "./audio-track-field";
 import { SharingPreviewDetails } from "./sharing-preview";
+import { explicitMediaReference, fieldsFromMediaIdentity, SharingMediaFields, type MediaReferenceFields } from "./sharing-media-fields";
 import { sharingAccessLost, sharingErrorCode, useSharingSummary } from "./use-sharing-summary";
 import { useCan, useOptionalAuthenticationGate, usePrincipal } from "../auth/auth-gate";
 import { useCommunityLifetime } from "../settings/community/community-access";
@@ -25,6 +26,7 @@ const messages: Record<string, string> = {
   media_identity_required: "Enter a supported TMDB/TVDB association with the matching episode details.",
   publication_author_mismatch: "The signing identity changed. Review the updated summary before sharing.",
   preview_invalid: "This selection cannot be shared. Check the classification, timing and audio source.",
+  invalid_response: "The sharing preview couldn’t be read. Try preparing the summary again.",
   source_unavailable: "This source is unavailable or still running. Refresh after it settles.",
   source_duration_unknown: "Source duration is unknown. Complete its timing metadata before sharing.",
   invalid_media_reference: "Enter a supported TMDB/TVDB ID or URL with matching episode context.",
@@ -52,6 +54,17 @@ function associationLabel(identity: MediaIdentity) {
   return identifiers.join(" · ");
 }
 
+function submissionAssociation(work: SubmissionWork) {
+  const entity = work.kind === "episode" ? "series" : "movie";
+  const ids = [work.tmdb && `TMDB ${entity} ${work.tmdb}`, work.tvdb && `TVDB ${entity} ${work.tvdb}`];
+  if (work.season != null && work.episode != null) {
+    const episode = (number: number) => `E${String(number).padStart(2, "0")}`;
+    const end = work.lastEpisode != null && work.lastEpisode > work.episode ? `–${episode(work.lastEpisode)}` : "";
+    ids.push(`S${String(work.season).padStart(2, "0")}${episode(work.episode)}${end}`);
+  }
+  return ids.filter(Boolean).join(" · ");
+}
+
 function SharingDialog({ source, initialName, onClose, returnFocusRef }: {
   source: SharingSource; initialName: string; onClose: () => void; returnFocusRef: RefObject<HTMLButtonElement | null>;
 }) {
@@ -67,13 +80,10 @@ function SharingDialog({ source, initialName, onClose, returnFocusRef }: {
   const retryOther = useCan("community.publications.retry.other");
   const [context, setContext] = useState<SharingContext | null>(null);
   const [name, setName] = useState(initialName);
-  const [provider, setProvider] = useState<IdentityProvider>("tmdb");
-  const [entity, setEntity] = useState<EntityType>("movie");
-  const [reference, setReference] = useState("");
-  const [series, setSeries] = useState("");
-  const [season, setSeason] = useState("");
-  const [episode, setEpisode] = useState("");
-  const [useSaved, setUseSaved] = useState(true);
+  const [providerChoice, setProviderChoice] = useState<IdentityProvider>();
+  const [libraryOverride, setLibraryOverride] = useState<MediaIdentity | null>(null);
+  const [mediaEdits, setMediaEdits] = useState<Partial<Record<IdentityProvider, MediaReferenceFields>>>({});
+  const [useDefaultMedia, setUseDefaultMedia] = useState(true);
   const [editing, setEditing] = useState(false);
   const [audioSource, setAudioSource] = useState("");
   const [version, setVersion] = useState<PickerValue>({ selection: "", otherText: "" });
@@ -121,7 +131,10 @@ function SharingDialog({ source, initialName, onClose, returnFocusRef }: {
     setContext(null);
     setJob(null);
     setName("");
-    setReference("");
+    setProviderChoice(undefined);
+    setLibraryOverride(null);
+    setMediaEdits({});
+    setUseDefaultMedia(true);
     gate?.refreshAuthenticationStatus?.();
   }
   async function run(action: () => Promise<void>, label = "Updating contribution...") {
@@ -144,30 +157,57 @@ function SharingDialog({ source, initialName, onClose, returnFocusRef }: {
     } finally { running.current = false; if (current()) setBusy(false); }
   }
 
-  const savedMedia = context?.mediaIdentity && !context.mediaIdentity.input_requirement ? context.mediaIdentity : null;
-  const usingSaved = !!savedMedia && useSaved;
+  const defaultMedia = context?.mediaIdentity && !context.mediaIdentity.input_requirement ? context.mediaIdentity : null;
+  const libraryMedia = context?.mediaIdentitySource === "jellyfin";
+  const usingDefaultMedia = !!defaultMedia && useDefaultMedia;
+  const mediaFields = useMemo(() => {
+    const fields = fieldsFromMediaIdentity(libraryOverride, providerChoice);
+    return mediaEdits[fields.provider] ?? fields;
+  }, [libraryOverride, providerChoice, mediaEdits]);
+  const manualMedia = useMemo(() => explicitMediaReference(mediaFields), [mediaFields]);
   const chosenAudio = context?.audioSources.find((item) => item.scanId === audioSource);
   const choice = useMemo(() => versionChoice(version), [version]);
   const draft = useMemo<SharingDraft | null>(() => {
     if (!context?.accessVerified || !mayPublish || job || !name.trim() || !choice ||
-      (!usingSaved && !reference.trim()) || (context.audioSources.length > 0 && !chosenAudio)) return null;
-    const airedEpisode = !usingSaved && entity === "episode" && (season !== "" || episode !== "");
-    if (airedEpisode && ![season, episode].every((number) => /^[0-9]+$/.test(number) && Number.isSafeInteger(Number(number)))) return null;
+      (!usingDefaultMedia && !manualMedia) || (context.audioSources.length > 0 && !chosenAudio)) return null;
     return {
       // This normalizes a candidate association for a private summary. Share approves the displayed artifact.
       name: name.trim(), identity_confirmed: true, audio_source_scan_id: chosenAudio?.scanId ?? null,
-      link_id: null, version_choice: choice,
-      media: usingSaved ? null : {
-        provider, entity_type: entity, reference: reference.trim(),
-        ...(series.trim() ? { series_reference: series.trim() } : {}),
-        ...(airedEpisode ? { episode_numbers: [{ scheme: "aired", season: Number(season), number: Number(episode) }] } : {}),
-      },
+      link_id: null, version_choice: choice, media: usingDefaultMedia ? null : manualMedia,
     };
-  }, [context, mayPublish, job, name, choice, usingSaved, reference, chosenAudio, entity, season, episode, provider, series]);
+  }, [context, mayPublish, job, name, choice, usingDefaultMedia, manualMedia, chosenAudio]);
   const { preview, error: summaryError, loading: loadingSummary, retry: retrySummary } =
     useSharingSummary(source, draft, accessLost, clearPrivate);
   const error = errorCode || summaryError || context?.accessError;
-  const displayMedia = preview?.preview.artifact.matching?.media ?? (usingSaved ? savedMedia : null);
+  const artifact = preview?.preview.artifact;
+  const submission = artifact?.schemaVersion === "community-artifact-3" ? artifact : null;
+  const displayMedia = artifact?.schemaVersion !== "community-artifact-3" ? artifact?.matching?.media ?? (usingDefaultMedia ? defaultMedia : null) : null;
+  const mediaLabel = submission ? submissionAssociation(submission.work) : displayMedia && associationLabel(displayMedia);
+  const contributor = artifact?.schemaVersion === "community-artifact-3" ? artifact.author.contributorId : artifact?.author.contributor_id;
+
+  function toggleMediaReference() {
+    if (usingDefaultMedia && libraryMedia && !libraryOverride && !providerChoice && !Object.keys(mediaEdits).length) {
+      setLibraryOverride(defaultMedia);
+    }
+    setUseDefaultMedia(!usingDefaultMedia);
+  }
+  function editMediaReference(change: Partial<MediaReferenceFields>) {
+    const provider = mediaFields.provider;
+    setUseDefaultMedia(false);
+    setMediaEdits((previous) => {
+      const fields = previous[provider] ?? mediaFields;
+      const changingEntity = change.entity && change.entity !== fields.entity;
+      const seeded = libraryOverride && fields.reference === fieldsFromMediaIdentity(libraryOverride, provider).reference;
+      return { ...previous, [provider]: { ...fields, ...(changingEntity && seeded ? { reference: "" } : {}), ...change } };
+    });
+  }
+  function selectMediaProvider(provider: IdentityProvider) {
+    setUseDefaultMedia(false);
+    // Preserve typed references when choosing a provider for a manually entered association.
+    // A numeric library suggestion belongs only to its provider.
+    if (!libraryOverride) setMediaEdits((previous) => ({ ...previous, [provider]: previous[provider] ?? { ...mediaFields, provider } }));
+    setProviderChoice(provider);
+  }
 
   async function share() {
     if (!mayPublish || !current() || !preview || !context?.accessVerified) return;
@@ -209,32 +249,24 @@ function SharingDialog({ source, initialName, onClose, returnFocusRef }: {
       <div className="button-row"><button type="button" className="btn-secondary" onClick={() => void run(() => reload())}>Refresh source</button></div>}
     {mayPublish && context && !job && <>
       <div className="sharing-description">
-        <div><p className="sharing-name">{preview?.preview.artifact.name ?? name}</p>
-          {displayMedia && <p className="muted-copy">{associationLabel(displayMedia)}</p>}
+        <div><p className="sharing-name">{artifact?.schemaVersion === "community-artifact-3" ? name : artifact?.name ?? name}</p>
+          {mediaLabel && <p className="muted-copy">{mediaLabel}</p>}
+          {usingDefaultMedia && libraryMedia && <p className="muted-copy">Media IDs from Jellyfin</p>}
           {context.audioSources.length === 1 && chosenAudio?.track && <p className="muted-copy">
             {[chosenAudio.track.title || chosenAudio.track.language, chosenAudio.track.codec?.toUpperCase()].filter(Boolean).join(" · ")
               || "Audio stream " + chosenAudio.track.stream_index}
           </p>}
           {source.kind === "review" && context.sourceOwnerId !== principal?.userId && preview &&
-            <p className="muted-copy">Sharing as {preview.preview.artifact.author.contributor_id}</p>}
+            <p className="muted-copy">Sharing as {contributor}</p>}
         </div>
         <button type="button" className="btn-secondary compact-button" aria-expanded={editing} disabled={busy}
           onClick={() => setEditing(!editing)}>{editing ? "Done editing" : "Edit details"}</button>
       </div>
       {editing && <label className="field"><span>Contribution name</span><input value={name} maxLength={128} disabled={busy}
         onChange={(event) => setName(event.target.value)} /></label>}
-      {editing && savedMedia && <div className="button-row"><button type="button" className="btn-secondary" disabled={busy}
-        onClick={() => setUseSaved(!usingSaved)}>{usingSaved ? "Use another media ID" : "Use saved media ID"}</button></div>}
-      {!usingSaved && <div className="sharing-fields">
-        <label className="field"><span>Provider</span><select value={provider} disabled={busy} onChange={(event) => setProvider(event.target.value as IdentityProvider)}><option value="tmdb">TMDB</option><option value="tvdb">TVDB</option></select></label>
-        <label className="field"><span>Entity</span><select value={entity} disabled={busy} onChange={(event) => { setEntity(event.target.value as EntityType); setSeries(""); setSeason(""); setEpisode(""); }}><option value="movie">Movie</option><option value="series">Series</option><option value="episode">Episode</option></select></label>
-        <label className="field sharing-wide"><span>TMDB/TVDB ID or URL</span><input value={reference} disabled={busy} maxLength={2048} onChange={(event) => setReference(event.target.value)} /></label>
-        {entity === "episode" && <>
-          <label className="field sharing-wide"><span>{provider === "tvdb" ? "TVDB series ID" : "Series ID or URL"}</span><input value={series} disabled={busy} maxLength={2048} onChange={(event) => setSeries(event.target.value)} /></label>
-          <label className="field"><span>Aired season</span><input type="number" min={0} value={season} disabled={busy} onChange={(event) => setSeason(event.target.value)} /></label>
-          <label className="field"><span>Aired episode</span><input type="number" min={0} value={episode} disabled={busy} onChange={(event) => setEpisode(event.target.value)} /></label>
-        </>}
-      </div>}
+      {editing && defaultMedia && <div className="button-row"><button type="button" className="btn-secondary" disabled={busy}
+        onClick={toggleMediaReference}>{usingDefaultMedia ? "Use another media ID" : libraryMedia ? "Use library media IDs" : "Use saved media ID"}</button></div>}
+      {!usingDefaultMedia && <SharingMediaFields value={mediaFields} disabled={busy} onChange={editMediaReference} onProviderChange={selectMediaProvider} />}
       <VersionPicker value={version} onChange={setVersion} disabled={busy} required label="Which version is this?" />
       {context.audioSources.length > 1 && <label className="field"><span>Contribution audio source</span>
         <select value={audioSource} disabled={busy} onChange={(event) => setAudioSource(event.target.value)}>

@@ -14,6 +14,8 @@ import { manualDraftRows } from "./review-manual-draft";
 import { hasExportEvidence } from "./review-community";
 import { useReviewCommunity } from "./use-review-community";
 import { useReviewCommunityVotes } from "./use-review-community-votes";
+import { ReviewAudioPaddingField } from "./review-audio-padding-field";
+import { isAudioPaddingEligible } from "./review-audio-padding";
 import {
   isReviewDraftDirty, isReviewDraftContentDirty, updateReviewFilter,
   deleteReviewFilter, discardReviewDraft, stageManualReviewFilter,
@@ -35,20 +37,20 @@ export function ReviewWorkspaceEditor({ workspace, guided = false }: { workspace
   const {
     scans, selected, draft, busy, preview, editingReviewName, reviewNameBeforeEdit,
     showManualFilter, preflightFocusFilterId, draftNameValidation,
-    invalidDraftClassification, invalidManualFilters, metadataSourceRequired, invalidMcfDocument,
+    invalidDraftClassification, invalidManualFilters, invalidAudioPadding, metadataSourceRequired, invalidMcfDocument,
     availableScans, setName, setError, setDraft, setMetadataCandidates,
     setApplyStatus, setShowDuplicateReview, setEditingReviewName,
-    setReviewNameBeforeEdit, setShowManualFilter, setPreflightFocusFilterId,
+    setReviewNameBeforeEdit, setShowManualFilter, setPreflightFocusFilterId, setInvalidAudioPadding,
     renameReview, applyFilterDefaults, previewFilter, clearPreview, save, reviews, exports,
     toggleScanMembership, changeScanMembership, access, conflict,
   } = workspace;
   if (!draft) return null;
   const exportable = !guided && selected !== null && (publishDestinations(selected.owner_id, me, access.allowed).length > 0 || canDownload(selected.owner_id, me, access.allowed));
 
-  const saveDisabled = busy || workspace.communityLoading || Boolean(conflict) || !access.save || invalidMcfDocument || invalidDraftClassification || invalidManualFilters || invalidTiming
+  const saveDisabled = busy || workspace.communityLoading || Boolean(conflict) || !access.save || invalidMcfDocument || invalidDraftClassification || invalidManualFilters || invalidTiming || invalidAudioPadding
     || metadataSourceRequired || Boolean(draftNameValidation?.error)
     || !draftNameValidation?.normalized || Boolean(selected && !isReviewDraftDirty(draft));
-  const renameDisabled = busy || Boolean(conflict) || !access.rename || !draftNameValidation?.normalized || invalidTiming
+  const renameDisabled = busy || Boolean(conflict) || !access.rename || !draftNameValidation?.normalized || invalidTiming || invalidAudioPadding
     || Boolean(draftNameValidation.error)
     || Boolean(selected && (
       isReviewDraftContentDirty(draft)
@@ -60,6 +62,8 @@ export function ReviewWorkspaceEditor({ workspace, guided = false }: { workspace
     votesFailed={votes.loadFailed} onRetryVotes={votes.retry} />;
   const pending = community.entries.flatMap(({ included, source, link }) =>
     included && !source && link && !draft.communityDraftTokens[link.linkId] ? [link] : []);
+  const duration = workspace.item.versions?.find((version) => version.id === workspace.mediaSourceId)?.duration_seconds
+    ?? workspace.item.duration_seconds;
 
   const overview = <SavedReviewOverview
       requiredFilterIds={selected?.policy_required_filter_ids}
@@ -67,6 +71,8 @@ export function ReviewWorkspaceEditor({ workspace, guided = false }: { workspace
       filters={[...draft.filters, ...manualDraftRows(draft.newManualFilters)]}
       memberships={draft.memberships}
       scans={[...(selected?.scans ?? []).map((reference) => reference.scan), ...scans]}
+      audioPaddingSeconds={draft.audioPaddingSeconds}
+      targetDurationSeconds={duration}
       defaultSort={guided ? "time" : "category"}
       busy={busy || Boolean(conflict)}
       filtersEditable={access.field("filters")}
@@ -80,7 +86,7 @@ export function ReviewWorkspaceEditor({ workspace, guided = false }: { workspace
       onApplyDefaults={() => void applyFilterDefaults()}
       onPreviewFilter={(filter) => void previewFilter(filter)}
       preview={preview}
-      previewDisabled={!access.preview || invalidTiming}
+      previewDisabled={!access.preview || invalidTiming || invalidAudioPadding}
       onInvalidTiming={setInvalidTiming}
       resetTiming={resetTiming}
       focusFilterId={preflightFocusFilterId}
@@ -104,11 +110,11 @@ export function ReviewWorkspaceEditor({ workspace, guided = false }: { workspace
             setApplyStatus(null);
             setEditingReviewName(false);
           }}
-          disabled={busy || (!invalidTiming && !isReviewDraftDirty(draft))}
+          disabled={busy || (!invalidTiming && !invalidAudioPadding && !isReviewDraftDirty(draft))}
         >Discard</button>
         {exportable && <button type="button" className="btn-secondary compact-button" aria-haspopup="dialog"
-          disabled={busy || Boolean(conflict) || isReviewDraftDirty(draft)}
-          title={busy ? "Wait for the current review action to finish" : isReviewDraftDirty(draft) ? "Save or discard review changes before exporting" : undefined}
+          disabled={busy || Boolean(conflict) || invalidAudioPadding || isReviewDraftDirty(draft)}
+          title={busy ? "Wait for the current review action to finish" : invalidAudioPadding || isReviewDraftDirty(draft) ? "Save or discard review changes before exporting" : undefined}
           onClick={() => { setError(null); setDialog("export"); }}>Export</button>}
       </div>;
 
@@ -175,6 +181,12 @@ export function ReviewWorkspaceEditor({ workspace, guided = false }: { workspace
       {draftNameValidation.error}
     </span>}
     {invalidManualFilters && <p className="form-error" role="alert">Manual filters need a category, subcategory, and an end time after the start time.</p>}
+    <ReviewAudioPaddingField key={`${draft.id}:${resetTiming}`} seconds={draft.audioPaddingSeconds}
+      eligibleCount={draft.filters.filter(isAudioPaddingEligible).length}
+      disabled={busy || Boolean(conflict) || !access.field("timing") || Boolean(selected?.repair)}
+      onInvalidChange={setInvalidAudioPadding}
+      onChange={(seconds) => setDraft((current) => current && current.audioPaddingSeconds !== seconds
+        ? { ...current, audioPaddingSeconds: seconds } : current)} />
     {overview}
     <div className="button-row">
       <button

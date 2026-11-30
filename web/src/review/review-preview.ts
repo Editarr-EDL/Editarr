@@ -4,9 +4,10 @@ import { fetchDraftFilterPreview, fetchSavedReviewMutePreview, fetchSavedReviewV
 import type { ReviewFilter, ReviewTargetRequest, SavedReview } from "../api/api-review-types";
 import type { ReviewDraft } from "./review-draft";
 import { useReviewLifetime } from "./review-access";
+import { isAudioPaddingEligible } from "./review-audio-padding";
 
 export type PreviewFilter = Pick<ReviewFilter, "id" | "source" | "edit_action" | "start_seconds" | "end_seconds">
-  & Partial<Pick<ReviewFilter, "source_scan_id" | "source_finding_id" | "community_source_id" | "community_filter_id">>;
+  & Partial<Pick<ReviewFilter, "source_scan_id" | "source_finding_id" | "community_source_id" | "community_filter_id" | "audio_padding_eligible">>;
 
 /** The clip a filter previews follows its action, whatever its source: a mute renders the
  * muted audio, a skip the skipped video. */
@@ -17,9 +18,10 @@ export function previewsAudio(filter: Pick<ReviewFilter, "edit_action">): boolea
 /** Whether a saved filter's clip can be rendered from its saved values. Community filters have
  * no source scan, so they always preview from the review's own media file through the draft
  * endpoint; the server accepts an unchanged saved community clip with the preview grant alone. */
-function sameClip(saved: ReviewFilter, draft: PreviewFilter): boolean {
+function sameClip(saved: ReviewFilter, draft: PreviewFilter, savedPadding: number, draftPadding: number | undefined): boolean {
   return !!saved.source_scan_id && saved.source_scan_id === draft.source_scan_id && saved.source_finding_id === draft.source_finding_id
     && saved.source === draft.source && saved.edit_action === draft.edit_action
+    && (isAudioPaddingEligible(saved) ? savedPadding : undefined) === draftPadding
     && saved.start_seconds === draft.start_seconds && saved.end_seconds === draft.end_seconds;
 }
 
@@ -72,9 +74,10 @@ export function useReviewPreview({ target, selected, draft, setBusy, setError, d
     setBusy(true); setError(null);
     try {
       const saved = selected?.filters.find((candidate) => candidate.id === filter.id);
+      const padding = isAudioPaddingEligible(filter) ? draft.audioPaddingSeconds : undefined;
       const draftLink = filter.community_source_id && draft.communityDraftTokens[filter.community_source_id]
         ? filter.community_source_id : undefined;
-      const blob = selected && saved && sameClip(saved, filter)
+      const blob = selected && saved && sameClip(saved, filter, selected.audio_padding_seconds ?? 0, padding)
         ? await (previewsAudio(filter)
           ? fetchSavedReviewMutePreview(selected.id, filter.id)
           : fetchSavedReviewVideoPreview(selected.id, filter.id))
@@ -88,6 +91,7 @@ export function useReviewPreview({ target, selected, draft, setBusy, setError, d
           end_seconds: filter.end_seconds,
           edit_action: filter.edit_action,
           source: filter.source,
+          audio_padding_seconds: padding,
         });
       const url = URL.createObjectURL(blob);
       if (!stillRequested()) {

@@ -24,6 +24,24 @@ export async function exercise(database, runtime) {
           expectStatus(await send(new Request(url, { method: 'POST', headers: { cookie, origin } })), 303);
           expectStatus(await send(new Request(`${origin}/v1/discord/callback?state=${stateId}&code=synthetic`, { headers: { cookie } })));
           result = { stateId };
+        } else if (input.action === 'recovery-refusal') {
+          // Observe the old installation's refusal before any Discord handoff is issued.
+          result = expectStatus(await send(new Request(input.url)), 409);
+        } else if (input.action === 'forget-test-registration') {
+          // Model a lost registration for a synthetic contributor with no submissions.
+          const owner = input.contributorId, installation = input.installationId;
+          const current = await database.prepare('SELECT contributor_id FROM installations WHERE installation_id = ?')
+            .bind(installation).first('contributor_id');
+          assert.equal(current, owner);
+          await database.batch([
+            database.prepare('DELETE FROM request_nonces WHERE contributor_id = ?').bind(owner),
+            database.prepare('DELETE FROM usage_observations WHERE contributor_id = ?').bind(owner),
+            database.prepare('DELETE FROM discord_membership WHERE contributor_id = ?').bind(owner),
+            database.prepare('DELETE FROM installation_keys WHERE installation_id = ?').bind(installation),
+            database.prepare('DELETE FROM installations WHERE installation_id = ?').bind(installation),
+            database.prepare('DELETE FROM contributors WHERE contributor_id = ?').bind(owner),
+          ]);
+          result = { forgotten: true };
         } else if (input.action === 'state') {
           // Master-set state for the Python journey; raw submission bytes are base64 for byte-preservation checks.
           result = {};
@@ -84,7 +102,7 @@ export async function exercise(database, runtime) {
       try {
         const [code] = await once(child, 'exit');
         assert.equal(code, 0, errors + output);
-        assert.equal(JSON.parse(output).instances, 3);
+        assert.equal(JSON.parse(output).instances, 5);
         assert.equal(JSON.parse(output).backupRestores, 2);
       } finally { clearTimeout(timer); }
     } finally {

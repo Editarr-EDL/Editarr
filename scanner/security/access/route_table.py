@@ -37,6 +37,10 @@ _IDENTITY_VIEW = _gated(C.COMMUNITY_IDENTITY_VIEW_OWN, C.COMMUNITY_IDENTITY_VIEW
 _IDENTITY_ENROLL = _gated(C.COMMUNITY_IDENTITY_ENROLL_OWN, C.COMMUNITY_IDENTITY_ENROLL_OTHER)
 _IDENTITY_PROFILE = _gated(C.COMMUNITY_IDENTITY_PROFILE_OWN, C.COMMUNITY_IDENTITY_PROFILE_OTHER)
 _IDENTITY_KEYS = _gated(C.COMMUNITY_IDENTITY_KEYS_OWN, C.COMMUNITY_IDENTITY_KEYS_OTHER)
+_IDENTITY_RECONNECT = _gated(
+    C.COMMUNITY_IDENTITY_ENROLL_OWN, C.COMMUNITY_IDENTITY_ENROLL_OTHER,
+    C.COMMUNITY_IDENTITY_KEYS_OWN, C.COMMUNITY_IDENTITY_KEYS_OTHER,
+)
 _IDENTITY_DISCONNECT = _gated(
     C.COMMUNITY_IDENTITY_DISCONNECT_OWN, C.COMMUNITY_IDENTITY_DISCONNECT_OTHER
 )
@@ -252,7 +256,10 @@ _ENTRIES: tuple[tuple[str, RouteRule], ...] = (
     ("GET /api/library-items/{item_id}/exports", _gated(*_ITEM_EXPORTS)),
     ("DELETE /api/library-items/{item_id}/exports/{format}", _LEGACY_DELETE),
     ("GET /api/library-items/{item_id}/reviews", _gated(*_REVIEW_VIEW)),
-    ("POST /api/library-items/{item_id}/reviews", _gated(C.REVIEWS_CREATE_OWN)),
+    (
+        "POST /api/library-items/{item_id}/reviews",
+        _gated(C.REVIEWS_CREATE_OWN, C.REVIEWS_TIMING_EDIT_OWN),
+    ),
     ("GET /api/media/audio-tracks", _gated(C.SCANS_START)),
     ("POST /api/media/audio-tracks/selection", _gated(C.SCANS_START)),
     ("POST /api/filter-candidates", _FINDINGS),
@@ -300,6 +307,7 @@ _ENTRIES: tuple[tuple[str, RouteRule], ...] = (
         _gated(C.REVIEWS_CREDITS_EDIT_OWN, C.REVIEWS_CREDITS_EDIT_OTHER),
     ),
     ("GET /api/credits-detections/{scan_id}/clip", _PREVIEW),
+    ("GET /api/review-defaults/audio-padding", _REFERENCE),
     ("GET /api/reviews/{review_id}", _gated(*_REVIEW_VIEW)),
     ("PUT /api/reviews/{review_id}", _SAVE_REVIEW),
     ("PATCH /api/reviews/{review_id}", _gated(C.REVIEWS_RENAME_OWN, C.REVIEWS_EDIT_OTHER)),
@@ -324,7 +332,17 @@ _ENTRIES: tuple[tuple[str, RouteRule], ...] = (
         "POST /api/reviews/{review_id}/retime",
         _gated(C.REVIEWS_TIMING_EDIT_OWN, C.REVIEWS_TIMING_EDIT_OTHER),
     ),
-    ("POST /api/library-items/{item_id}/reviews/preview", _PREVIEW),
+    (
+        "POST /api/library-items/{item_id}/reviews/preview",
+        _gated(
+            C.REVIEWS_PREVIEW_OWN,
+            C.REVIEWS_PREVIEW_OTHER,
+            C.REVIEWS_CUES_EDIT_OWN,
+            C.REVIEWS_CUES_EDIT_OTHER,
+            C.REVIEWS_TIMING_EDIT_OWN,
+            C.REVIEWS_TIMING_EDIT_OTHER,
+        ),
+    ),
     ("GET /api/reviews/{review_id}/filters/{filter_id}/mute-preview", _PREVIEW),
     ("GET /api/reviews/{review_id}/filters/{filter_id}/video-preview", _PREVIEW),
     ("POST /api/reviews/{review_id}/edl", _PUBLISH_EXPORT),
@@ -387,6 +405,10 @@ _ENTRIES: tuple[tuple[str, RouteRule], ...] = (
     ("POST /api/community/enrollment/start", _IDENTITY_ENROLL),
     ("POST /api/community/enrollment/complete", _IDENTITY_ENROLL),
     ("DELETE /api/community/enrollment", _IDENTITY_ENROLL),
+    ("GET /api/community/reconnect", _IDENTITY_VIEW),
+    ("POST /api/community/reconnect/start", _IDENTITY_RECONNECT),
+    ("POST /api/community/reconnect/complete", _IDENTITY_RECONNECT),
+    ("DELETE /api/community/reconnect", _IDENTITY_RECONNECT),
     ("PATCH DELETE /api/community/profile", _IDENTITY_PROFILE),
     ("POST /api/community/keys/rotate", _IDENTITY_KEYS),
     ("POST /api/community/keys/rotation-status", _IDENTITY_KEYS),
@@ -402,6 +424,10 @@ _ENTRIES: tuple[tuple[str, RouteRule], ...] = (
     ("POST /api/users/{user_id}/community/enrollment/start", _IDENTITY_ENROLL),
     ("POST /api/users/{user_id}/community/enrollment/complete", _IDENTITY_ENROLL),
     ("DELETE /api/users/{user_id}/community/enrollment", _IDENTITY_ENROLL),
+    ("GET /api/users/{user_id}/community/reconnect", _IDENTITY_VIEW),
+    ("POST /api/users/{user_id}/community/reconnect/start", _IDENTITY_RECONNECT),
+    ("POST /api/users/{user_id}/community/reconnect/complete", _IDENTITY_RECONNECT),
+    ("DELETE /api/users/{user_id}/community/reconnect", _IDENTITY_RECONNECT),
     ("PATCH DELETE /api/users/{user_id}/community/profile", _IDENTITY_PROFILE),
     ("POST /api/users/{user_id}/community/keys/rotate", _IDENTITY_KEYS),
     ("POST /api/users/{user_id}/community/keys/rotation-status", _IDENTITY_KEYS),

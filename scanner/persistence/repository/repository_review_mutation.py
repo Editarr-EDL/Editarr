@@ -218,9 +218,18 @@ def _save_saved_review(
         inputs,
     )
     community_changed = plans is not None
-    content_changed = old_signatures[0] != new_signatures[0] or community_changed
-    edl_changed = old_signatures[1] != new_signatures[1] or community_changed
-    mcf_changed = old_signatures[2] != new_signatures[2] or community_changed
+    padding = (
+        row.audio_padding_seconds
+        if data.audio_padding_seconds is None else data.audio_padding_seconds
+    )
+    padding_changed = padding != row.audio_padding_seconds
+    # Policy can select eligible cues that are disabled in the draft.
+    formats_changed = community_changed or (
+        padding_changed and any(value.audio_padding_eligible for value in new_filters)
+    )
+    content_changed = old_signatures[0] != new_signatures[0] or community_changed or padding_changed
+    edl_changed = old_signatures[1] != new_signatures[1] or formats_changed
+    mcf_changed = old_signatures[2] != new_signatures[2] or formats_changed
     name_changed = old_name != data.name
     if not content_changed and not name_changed:
         _claim_review_revision(db, row.id, data.revision)
@@ -233,6 +242,7 @@ def _save_saved_review(
         data.revision,
         {
             "name": data.name,
+            "audio_padding_seconds": padding,
             "revision": data.revision + 1,
             "content_revision": row.content_revision + int(content_changed),
             "edl_content_revision": row.edl_content_revision + int(edl_changed),
@@ -329,6 +339,7 @@ def duplicate_saved_review(
         media_item_id=source.media_item_id,
         media_source_id=source.media_source_id,
         name=data.name,
+        audio_padding_seconds=source.audio_padding_seconds,
         owner_id=new_review_owner_columns(db)["owner_id"],
         original_author_id=source.original_author_id,
     )
@@ -350,6 +361,7 @@ def duplicate_saved_review(
             id=str(uuid.uuid4()),
             source_scan_id=review_filter.source_scan_id,
             source_finding_id=review_filter.source_finding_id,
+            audio_padding_eligible=review_filter.audio_padding_eligible,
             position=review_filter.position,
             source=review_filter.source,
             category=review_filter.category,

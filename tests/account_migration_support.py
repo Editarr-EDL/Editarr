@@ -7,6 +7,7 @@ from tests.community_master_migration_support import (
     legacy_rows,
     retire_publications,
 )
+from tests.explicit_filter_modes_support import instance_severities_at_source
 
 LEGACY_AUTH_TABLES = frozenset({"admin_users", "auth_sessions", "api_keys"})
 DROPPED_BY_ARCHIVE = {"arr_settings": frozenset({"api_key"})}
@@ -33,6 +34,9 @@ def assert_preserved_after_account_migration(path, original, columns):
             expected[name] = comparable(name, selected[name], rows)
             actual[name] = legacy_rows(database, name, selected[name])
         expected = retire_publications(expected, actual, selected)
+        actual["mcf_severity_defaults"] = instance_severities_at_source(
+            actual["mcf_severity_defaults"], expected["mcf_severity_defaults"],
+        )
         for name in kept:
             assert actual[name] == expected[name], name
         assert "admin_users" not in {

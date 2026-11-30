@@ -1,6 +1,6 @@
 import { OperatorAccessError } from "../settings/community-operator/runtime";
 import { aliasIdentifier, array, attestationIdentifier, fields, flag, fraction, identifier, integer, literal, nullable, number, oneOf,
-  text, type Check } from "./api-community-operator-checks";
+  signingKeyFingerprint, text, type Check } from "./api-community-operator-checks";
 
 export type OperatorRow = Record<string, string | number | null>;
 export interface OperatorPage { items: OperatorRow[]; nextCursor: string | null; observedAt: number; source: string }
@@ -18,7 +18,7 @@ export interface OperatorOverview { observedAt: number; period: string;
 interface Unavailable { source: "unavailable"; observedAt: null; value: null; providerVerified: false }
 const version = literal(1), no = literal(false), source = literal("service_database");
 const contributor = fields({ contributorId: identifier, displayName: text, state: oneOf("active", "suspended"), createdAt: number });
-const key = fields({ keyId: identifier, installationId: identifier, state: oneOf("active", "retired", "revoked"), createdAt: number, retiredAt: nullable(number) });
+const key = fields({ keyId: signingKeyFingerprint, installationId: identifier, state: oneOf("active", "retired", "revoked"), createdAt: number, retiredAt: nullable(number) });
 const operation = fields({ contributorId: identifier, kind: text, operationId: identifier, state: oneOf("pending", "completed", "failed"), createdAt: number, updatedAt: number });
 const auditFields = { actionId: identifier, actor: text, command: text, reason: text, outcome: oneOf("applied", "denied", "conflict"), expectedRevision: number, createdAt: number };
 const audit = fields({ ...auditFields, resource: text });

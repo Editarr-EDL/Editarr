@@ -46,7 +46,7 @@ router = APIRouter()
     dependencies=[Depends(operation(C.MODELS_INVENTORY_VIEW))],
 )
 def api_get_model_scan_settings() -> ModelScanSettings:
-    """Read the instance settings applied to future scans."""
+    """Read the instance's default audio padding for new reviews."""
     try:
         return load_model_scan_settings(
             settings.data_dir, default_audio_padding=settings.profanity_pad_seconds
@@ -60,7 +60,7 @@ def api_save_model_scan_settings(
     update: ModelScanSettings,
     caller: Operator = Depends(operation(C.DEPLOYMENT_EDIT, AuditAction.SCAN_SETTINGS_CHANGE)),
 ) -> ModelScanSettings:
-    """Save the instance's preferred settings for future scans."""
+    """Save the instance's default audio padding for new reviews."""
     try:
         save_model_scan_settings(settings.data_dir, update)
     except ModelScanSettingsError as error:

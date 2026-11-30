@@ -11,6 +11,7 @@ from scanner.formats.community.codec import ArtifactError, ResourceBounds, parse
 from scanner.modeling.media_identity import MediaIdentity
 
 from .donation_sources import SourceRef, capture_source
+from .sharing_media import suggested_association
 from .transport import CommunityFailure
 
 TERMS_VERSION = "community-reuse-1"
@@ -84,13 +85,11 @@ class SharingSource:
         """Describe a source only after its caller has checked current source authority."""
         captured = self.capture(source)
         data = captured.data()
-        identity = data["media"][0].get("confirmed_identity_json") if data["media"] else None
+        identity, identity_source = (
+            suggested_association(self.db, data["media"][0]) if data["media"] else (None, None)
+        )
         public_identity = (
-            TypeAdapter(MediaIdentity).dump_python(
-                TypeAdapter(MediaIdentity).validate_json(identity), mode="json"
-            )
-            if identity
-            else None
+            TypeAdapter(MediaIdentity).dump_python(identity, mode="json") if identity else None
         )
         tracks = []
         audio_sources = audio_source_ids(data, source)
@@ -112,6 +111,7 @@ class SharingSource:
         return {
             "name": data["root"].get("name") or "",
             "mediaIdentity": public_identity,
+            "mediaIdentitySource": identity_source,
             "durationSeconds": duration,
             "audioSources": tracks,
             "sourceTerms": self.terms(captured),

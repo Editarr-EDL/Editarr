@@ -29,6 +29,19 @@ REJECTED = {
 }
 
 
+def publication_available(operation, connection) -> bool:
+    """An unsent submission remains bound to the installation that approved it."""
+    return bool(
+        connection
+        and connection.contributor_id is not None
+        and connection.contributor_id == operation.contributor_id
+        and (
+            operation.kind != "submission"
+            or connection.installation_id == operation.installation_id
+        )
+    )
+
+
 def publication_status(operation, payload, *, available=True) -> dict:
     """Project authorized saved rows; disconnection holds unsent work without mutating it."""
     error_code = None if payload.error_code == "not_connected" else payload.error_code

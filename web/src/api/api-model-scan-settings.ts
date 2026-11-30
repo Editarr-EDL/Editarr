@@ -6,7 +6,7 @@ interface ModelScanSettings {
 }
 
 export function fetchModelScanSettings(signal: AbortSignal): Promise<ModelScanSettings> {
-  return jsonApi(`${runtimeApiBasePath()}/settings/models/scans`, { signal }, "Unable to load scan settings.");
+  return jsonApi(`${runtimeApiBasePath()}/settings/models/scans`, { signal }, "Unable to load review defaults.");
 }
 
 export function saveModelScanSettings(audioPaddingSeconds: number): Promise<ModelScanSettings> {
@@ -14,5 +14,5 @@ export function saveModelScanSettings(audioPaddingSeconds: number): Promise<Mode
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ audio_padding_seconds: audioPaddingSeconds }),
-  }, "Unable to save scan settings.");
+  }, "Unable to save review defaults.");
 }

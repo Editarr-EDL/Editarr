@@ -12,7 +12,10 @@ from scanner.db import CommunityOperationRow, CommunityPublicationRow, get_db
 from scanner.formats.community.codec import ResourceBounds
 from scanner.integrations.community.activity_access import PUBLISH_REVIEW, ActivityAccess
 from scanner.integrations.community.donation_sources import SourceRef
-from scanner.integrations.community.publication_status import publication_status
+from scanner.integrations.community.publication_status import (
+    publication_available,
+    publication_status,
+)
 from scanner.integrations.community.sharing import SharingService
 from scanner.integrations.community.sharing_context import SharingSource
 from scanner.integrations.community.transport import CommunityFailure
@@ -188,9 +191,7 @@ def source_publications(db, access, source):
             connection = (
                 identity_connection(db, reference, operation.service_url) if reference else None
             )
-            available = (
-                connection is not None and connection.contributor_id == operation.contributor_id
-            )
+            available = publication_available(operation, connection)
             return publication_status(operation, payload, available=available)
 
         try:
@@ -276,20 +277,8 @@ async def prepare_preview(
         sharing = sharing_service(db, access)
         source = SourceRef(kind, source_id)
         try:
-            if body.media:
-                media = body.media.identity()
-            else:
-                saved = sharing.confirmed_media(source)
-                media = normalize_manual(
-                    saved.entity_type,
-                    saved.identifiers,
-                    series_identifiers=saved.series_identifiers,
-                    episode_numbers=saved.episode_numbers,
-                    episode_span=saved.episode_span,
-                    release=saved.release,
-                    confirmed=True,
-                )
-            if media.input_requirement:
+            media = body.media.identity() if body.media else None
+            if media is not None and media.input_requirement:
                 raise CommunityFailure("media_identity_required")
         except ValueError as error:
             raise CommunityFailure("invalid_media_reference") from error

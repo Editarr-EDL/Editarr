@@ -9,6 +9,8 @@ from scanner.db import ReviewPolicyEvidenceRow, ScanFindingRow, ScanRow
 from scanner.mcf import TimingInterval
 from scanner.modeling.model_core import channel_for_source
 
+from .review_audio_padding import padded_audio_interval
+
 ACTION_COVERAGE = {"mute": frozenset({"mute"}), "skip": frozenset({"mute", "skip"})}
 CHANNEL_COVERAGE = {
     "audio": frozenset({"audio"}),
@@ -198,13 +200,22 @@ def covers_evidence(proposed, required, *, tolerance_seconds=0):
 
 
 def policy_export_filters(prepared, *, duration_seconds=None):
-    """Enclose required intervals on the EDL/MCF millisecond grid without mutating base rows."""
+    """Enclose required intervals and add review padding without mutating base rows."""
     filters = []
     for value in prepared.filters:
+        start, end = value.start_seconds, value.end_seconds
+        if value.id in prepared.audio_padding_filter_ids:
+            start, end = padded_audio_interval(
+                start, end, prepared.audio_padding_seconds, duration_seconds=duration_seconds
+            )
         if value.id in prepared.required_ids:
-            start, end = policy_export_interval(
+            floor_start, floor_end = policy_export_interval(
                 value.start_seconds, value.end_seconds, duration_seconds=duration_seconds
             )
+            start = min(start, floor_start)
+            if end is not None and floor_end is not None:
+                end = max(end, floor_end)
+        if (start, end) != (value.start_seconds, value.end_seconds):
             value = value.model_copy(
                 update={
                     "start_seconds": start,

@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { OperatorAccess } from "./operator-access";
 import { readOperatorOverview, readOperatorPage } from "../../api/api-community-operator";
-import { operatorFixture, contributorFixture, pageFixture, overviewFixture, operationFixture, versionRowFixture } from "./test-fixtures";
+import { operatorFixture, contributorFixture, keyFixture, pageFixture, overviewFixture, operationFixture, versionRowFixture } from "./test-fixtures";
 
 beforeEach(() => { window.history.replaceState(null, "", "/admin/#/overview"); });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
@@ -34,10 +34,25 @@ it("inspects escaped contributor state, historical keys and distinct daily activ
   await screen.findByRole("region", { name: "Contributor usage" });
   const inspection = screen.getByRole("region", { name: "Resource inspection" });
   expect(within(inspection).getByText(contributorFixture.displayName)).toBeInTheDocument();
+  expect(within(inspection).getByText(keyFixture.keyId)).toBeInTheDocument();
   expect(within(inspection).getByText("retired")).toBeInTheDocument();
   expect(within(inspection).getByText("Optimistic revision")).toBeInTheDocument();
   expect(inspection.querySelector("img")).toBeNull();
   expect(fetcher.mock.calls.every(([path]) => path.startsWith("/admin/v1/"))).toBe(true);
+});
+
+it("shows the contributor's signing keys from Resource Lookup", async () => {
+  installFetch(); navigate("inspect?selected=contributor-1&kind=contributor"); render(<OperatorAccess />);
+  const keys = await screen.findByRole("region", { name: "Key history" });
+  expect(within(keys).getByText(keyFixture.keyId)).toBeInTheDocument();
+  expect(within(keys).getByText("retired")).toBeInTheDocument();
+  expect(screen.queryByText("Service data unavailable")).not.toBeInTheDocument();
+});
+
+it("rejects malformed fingerprints in key history", async () => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json(pageFixture([{ ...keyFixture, keyId: "sha256:123" }]))));
+  await expect(readOperatorPage("keys", null, new AbortController().signal, "contributor-1"))
+    .rejects.toMatchObject({ status: 503 });
 });
 
 it("retains a selected route across expired sessions and hides protected data", async () => {

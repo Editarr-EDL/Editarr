@@ -17,7 +17,9 @@ from scanner.persistence.migrations.adoption import HEAD_REVISION, _inspect_data
 from scanner.runtime.maintenance import _lock, _unlock
 from scanner.runtime.runtime_paths import ensure_user_private_directory
 from scanner.security.community_identity import _load
+from scanner.security.community_identity_binding import projects_identity
 from scanner.security.community_identity_homes import _OWNER_REFERENCE
+from scanner.security.community_reconnect import HISTORY_FILE, read_reconnect_history
 from scanner.security.private_identity_files import DIRECTORY, HOMES
 from scanner.settings.deployment_config import _decode_overrides
 from scanner.settings.model_scan_settings import MODEL_SCAN_SETTINGS_FILENAME, ModelScanSettings
@@ -112,9 +114,10 @@ def identity_files(root: Path, names: set[str]) -> dict | None:
     try:
         identity = _load(root, allow_missing_private=True)
         if identity.private_key is None and not (
-            identity.recovery and identity.recovery["state"] == "pending"
+            identity.reconnect or (identity.recovery and identity.recovery["state"] == "pending")
         ):
             raise BackupError("Missing community signing key without recovery intent")
+        have_history = read_reconnect_history(root, identity.reconnected_from) is not None
     except (OSError, ValueError, RuntimeError) as error:
         raise BackupError("Invalid staged community identity") from error
     expected = {"identity.json"}
@@ -122,6 +125,8 @@ def identity_files(root: Path, names: set[str]) -> dict | None:
         expected.add(identity.key_file)
     if identity.pending_replacement is not None:
         expected.add("pending.key" if identity.key_file == "current.key" else "current.key")
+    if have_history:
+        expected.add(HISTORY_FILE)
     if names != expected:
         raise BackupError("Inconsistent community key inventory")
     return {"installation_id": identity.installation_id, "key_id": identity.key_id}
@@ -163,22 +168,13 @@ def check_registrations(database: sqlite3.Connection, stage: Path) -> None:
     for reference, service_url, contributor_id, installation_id, key_id in registrations:
         root = stage / DIRECTORY if owner and reference == owner[0] else stage / HOMES / reference
         try:
-            identity = json.loads((root / "identity.json").read_text(encoding="utf-8"))
-        except (OSError, ValueError, UnicodeError) as error:
+            identity = _load(root, allow_missing_private=True)
+        except (OSError, ValueError, RuntimeError) as error:
             raise BackupError("Restored community registration has no matching identity") from error
-        if not isinstance(identity, dict):
-            raise BackupError("Restored community registration has no matching identity")
-        rotation = identity.get("rotation") or identity.get("recovery")
-        projected_key_id = (
-            rotation.get("localOldKeyId", rotation.get("oldKeyId"))
-            if isinstance(rotation, dict) and rotation.get("state") == "completed"
-            else None
-        )
-        if (service_url, contributor_id, installation_id) != (
-            identity.get("service_url"),
-            identity.get("contributor_id"),
-            identity.get("installation_id"),
-        ) or key_id not in {identity.get("key_id"), projected_key_id} - {None}:
+        if not projects_identity(
+            identity, service_url=service_url, contributor_id=contributor_id,
+            installation_id=installation_id, key_id=key_id,
+        ):
             raise BackupError("Restored community registration does not match its identity")
 
 

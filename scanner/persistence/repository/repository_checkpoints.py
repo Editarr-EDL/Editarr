@@ -122,5 +122,10 @@ def commit_scan_stage_results(
                 db, scan_id, stage, execution_id, "complete", effective,
                 intervals=intervals, sampling_seconds=sampling_seconds, commit=False,
             )
+            if stage == "audio_scan":
+                scan = db.get(ScanRow, scan_id)
+                padding = effective.get("audio_padding_seconds")
+                if scan.origin == "generated" and type(padding) in (int, float) and padding == 0:
+                    scan.audio_findings_unpadded = True
         create_scan_findings_batch(db, scan_id, findings, commit=False)
         mark_scan_checkpoint(db, scan_id, stage, execution_id=execution_id)

@@ -46,6 +46,7 @@ from .repository_rows import (
     _scan_from_row,
     _utc,
 )
+from .review_audio_padding import can_pad_audio_finding
 from .review_community_annotations import annotations as community_annotations
 from .review_community_sources import review_sources
 from .review_filter_tracking import label_edits, load_source_findings, with_label_provenance
@@ -94,6 +95,7 @@ def _review_detail(
     community = community_annotations(db, row)
     detail = SavedReview(
         **summary.model_dump(),
+        audio_padding_seconds=row.audio_padding_seconds,
         memberships=[
             ReviewScanMembership(scan_id=membership.scan_id, role=membership.role)
             for membership in row.memberships
@@ -102,8 +104,12 @@ def _review_detail(
             ReviewScanReference(scan=_scan_from_row(membership.scan), role=membership.role)
             for membership in row.memberships
         ],
-        filters=with_label_provenance(prepared.filters, edits, community),
-        base_filters=with_label_provenance(prepared.base_filters, edits, community),
+        filters=with_label_provenance(
+            prepared.filters, edits, community, prepared.audio_padding_filter_ids
+        ),
+        base_filters=with_label_provenance(
+            prepared.base_filters, edits, community, prepared.audio_padding_filter_ids
+        ),
         policy_owner_id=prepared.owner_id,
         policy_revision=prepared.policy_revision,
         policy_missing_evidence=list(prepared.missing_evidence),
@@ -425,6 +431,10 @@ def _filter_rows_from_inputs(
                 id=value.id,
                 source_scan_id=value.source_scan_id,
                 source_finding_id=value.source_finding_id,
+                audio_padding_eligible=(
+                    prior_cue.audio_padding_eligible
+                    if prior_cue is not None else can_pad_audio_finding(source_scan, finding)
+                ),
                 position=position,
                 source=value.source,
                 category=value.category,

@@ -30,6 +30,7 @@ from scanner.security.access.capability_ids import Capability as C
 from scanner.security.access.decisions import AccessDenied
 from scanner.security.access.targets import AccountRef, MediaRef, ResourceRef
 from scanner.security.scan_jobs.media import decide_scans
+from scanner.settings.model_scan_settings import default_review_audio_padding
 
 from .review_access import review_caller
 from .review_targets import capture_target
@@ -124,15 +125,16 @@ def list_target(caller, target, sort, direction, stable_version_id=None):
 def create_target(caller, target, data):
     prepared = capture_target(caller, target)
     principal = caller.access.principal
+    resource = ResourceRef(
+        AccountRef(principal.user_id, principal.account.role),
+        caller.media_decision(prepared.media),
+    )
     if data.community_memberships and C.COMMUNITY_SEARCH not in caller.access.capabilities:
         raise AccessDenied(AccessErrorCode.CAPABILITY_DENIED)
-    require(
-        caller.access,
-        C.REVIEWS_CREATE_OWN,
-        ResourceRef(
-            AccountRef(principal.user_id, principal.account.role),
-            caller.media_decision(prepared.media),
-        ),
+    require(caller.access, C.REVIEWS_CREATE_OWN, resource)
+    custom_padding = (
+        data.audio_padding_seconds is not None
+        and data.audio_padding_seconds != default_review_audio_padding()
     )
     try:
         fingerprint = sampled_media_fingerprint(prepared.media.resolved_path)
@@ -144,11 +146,11 @@ def create_target(caller, target, data):
         from scanner.persistence.repository.review_community_drafts import require_draft_edits
 
         if data.community_drafts:
-            resource = ResourceRef(
+            current_resource = ResourceRef(
                 AccountRef(principal.user_id, principal.account.role),
                 caller.media_decision(prepared.media),
             )
-            require_draft_edits(db, caller.access, resource, data.community_drafts)
+            require_draft_edits(db, caller.access, current_resource, data.community_drafts)
         version_id = observe_sampled_target_version(
             db, prepared, fingerprint=fingerprint, known_content_sha256=known,
         )
@@ -181,6 +183,7 @@ def create_target(caller, target, data):
                 prepared.media,
                 persist,
                 scan_ids=[value.scan_id for value in data.memberships],
+                capabilities=(C.REVIEWS_TIMING_EDIT_OWN,) if custom_padding else (),
                 missing_scan_error=MissingReviewScan,
             )
         )

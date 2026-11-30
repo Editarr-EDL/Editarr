@@ -28,7 +28,7 @@ export const operationFixture = { contributorId: "contributor-1", kind: "publica
   state: "completed", createdAt: operatorTimestamp, updatedAt: operatorTimestamp };
 export const auditFixture = { actionId: "action-1", actor: "fixture-operator", resource: "filter:filter-1", command: "quarantine",
   reason: "<b>Private operator reason</b>", outcome: "applied", expectedRevision: 1, createdAt: operatorTimestamp };
-export const keyFixture = { keyId: "key-1", installationId: "installation-1", state: "retired", createdAt: operatorTimestamp, retiredAt: operatorTimestamp };
+export const keyFixture = { keyId: `sha256:${"ab".repeat(32)}`, installationId: "installation-1", state: "retired", createdAt: operatorTimestamp, retiredAt: operatorTimestamp };
 export const usageFixture = { version: 1, contributorId: "contributor-1", observedAt: operatorTimestamp, period: "2026-10-04",
   storage: { source: "artifact_storage_usage", observedAt: operatorTimestamp, bytes: 12345 },
   observations: ["worker_requests", "d1_writes"].map(resource => ({ resource, outcome: "allowed", occurrences: 10,

@@ -18,6 +18,7 @@ from scanner.models import (
     ScanStageCoverage,
 )
 
+from .review_audio_padding import can_pad_audio_finding
 from .scan_timing import as_utc as _utc
 from .scan_timing import scan_timing
 
@@ -201,12 +202,12 @@ def _scan_from_row(
 
 
 def _scan_finding_from_row(
-    row: ScanFindingRow, *, duration_seconds: float | None = None
+    row: ScanFindingRow, *, scan: ScanRow
 ) -> ScanFinding:
     """Convert a finding row to the public model for its source scan."""
     end_seconds = row.end_seconds
-    if duration_seconds is not None and end_seconds is not None:
-        end_seconds = min(end_seconds, duration_seconds)
+    if scan.duration_seconds is not None and end_seconds is not None:
+        end_seconds = min(end_seconds, scan.duration_seconds)
     return ScanFinding(
         id=row.id,
         scan_id=row.scan_id,
@@ -224,6 +225,7 @@ def _scan_finding_from_row(
         source=row.source,
         selected=row.selected,
         edit_action=EditAction(row.edit_action),
+        audio_padding_eligible=can_pad_audio_finding(scan, row),
     )
 
 

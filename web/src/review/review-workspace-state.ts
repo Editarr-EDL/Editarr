@@ -80,6 +80,7 @@ export function useSavedReviewWorkspace({
   const [sort, setSort] = useState<"name" | "updated_at">("updated_at");
   const [direction, setDirection] = useState<"asc" | "desc">("desc");
   const [busy, setBusy] = useState(false);
+  const [invalidAudioPadding, setInvalidAudioPadding] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showNewReview, setShowNewReview] = useState(false);
   const [showDuplicateReview, setShowDuplicateReview] = useState(false);
@@ -93,7 +94,7 @@ export function useSavedReviewWorkspace({
   const [preflightFocusFilterId, setPreflightFocusFilterId] = useState<string | null>(null);
   const catalogMcfDocument = (): ReviewMcfDocument => catalogReviewMcfDocument(item, seasonNumber, mediaSourceId);
   const {
-    reviews, setReviews, selected, setSelected, draft, setDraft, reviewLoadRequest,
+    reviews, setReviews, selected, setSelected, draft, setDraft, reviewLoadRequest, defaultAudioPadding,
     selectReview, refreshAfterConflict, refreshReviews, conflict, setConflict,
   } = useReviewSelection({
     item, mediaSourceId, stableVersionId, importedReview, sort, direction, catalogMcfDocument,
@@ -108,7 +109,7 @@ export function useSavedReviewWorkspace({
   });
   const reviewTarget: ReviewTargetRequest = { source: "jellyfin", item_id: item.id, media_source_id: mediaSourceId };
   const { preview, previewFilter, clearPreview } = useReviewPreview({ target: reviewTarget, selected, draft, setBusy, setError,
-    disabled: Boolean(conflict) || !access.preview, onDenied: refreshAfterConflict });
+    disabled: Boolean(conflict) || !access.preview || invalidAudioPadding, onDenied: refreshAfterConflict });
   useEffect(() => {
     setMcfPreflightIssues([]);
     setPreflightFocusFilterId(null);
@@ -198,7 +199,7 @@ export function useSavedReviewWorkspace({
     if (draft && isReviewDraftDirty(draft) && !window.confirm("Discard unsaved review changes?")) return;
     reviewLoadRequest.current += 1;
     setSelected(null);
-    setDraft(createReviewDraft(null, pendingNameValidation.normalized, catalogMcfDocument()));
+    setDraft(createReviewDraft(null, pendingNameValidation.normalized, catalogMcfDocument(), defaultAudioPadding.current));
     setEditingReviewName(false);
     setName("");
     setShowNewReview(false);
@@ -207,7 +208,7 @@ export function useSavedReviewWorkspace({
   };
 
   const save = async (resolveConflict = false) => {
-    if (!draft || communityLoading || (conflict && !(resolveConflict && conflict === "ready")) || !isCurrent() || !access.save || (selected && !conflict && !isReviewDraftDirty(draft))) return;
+    if (!draft || invalidAudioPadding || communityLoading || (conflict && !(resolveConflict && conflict === "ready")) || !isCurrent() || !access.save || (selected && !conflict && !isReviewDraftDirty(draft))) return;
     const token = resolveConflict && selected ? selected : draft;
     if (draftNameValidation?.error || !draftNameValidation?.normalized) {
       setError(draftNameValidation?.error || "Enter a review name before saving it.");
@@ -215,6 +216,7 @@ export function useSavedReviewWorkspace({
     }
     const manualFilters = draft.newManualFilters.filter(validManualDraft);
     if (manualFilters.length !== draft.newManualFilters.length) return;
+    const audioPadding = access.field("timing") ? { audio_padding_seconds: draft.audioPaddingSeconds } : {};
     setBusy(true); setError(null);
     try {
       const saved = selected
@@ -225,6 +227,7 @@ export function useSavedReviewWorkspace({
           memberships: draft.memberships,
           ...communitySaveFilters(draft),
           filter_basis: "base",
+          ...audioPadding,
           mcf_document: draft.mcfDocument,
           synchronization: draft.synchronization,
           accepted_credits: draft.acceptedCredits,
@@ -233,6 +236,7 @@ export function useSavedReviewWorkspace({
         })
         : await createSavedReview({ ...reviewTarget, stable_version_id: stableVersionId }, {
           name: draftNameValidation.normalized,
+          ...audioPadding,
           memberships: draft.memberships,
           ...communitySaveFilters(draft),
           new_manual_filters: manualFilters,
@@ -405,9 +409,9 @@ export function useSavedReviewWorkspace({
     name, sort, direction, busy, error, preview, showNewReview, showDuplicateReview,
     editingReviewName, reviewNameBeforeEdit, showManualFilter, metadataCandidates,
     applyStatus, mcfPreflightIssues, preflightFocusFilterId, pendingNameValidation,
-    draftNameValidation, invalidDraftClassification, invalidManualFilters, metadataSourceRequired,
+    draftNameValidation, invalidDraftClassification, invalidManualFilters, invalidAudioPadding, metadataSourceRequired,
     invalidMcfDocument, communityLoading, availableScans, completedCreditsScans, rowExportStatus,
-    setName, setError, setDraft, setMetadataCandidates, setApplyStatus,
+    setName, setError, setDraft, setMetadataCandidates, setApplyStatus, setInvalidAudioPadding,
     setShowNewReview, setShowDuplicateReview, setEditingReviewName,
     setReviewNameBeforeEdit, setShowManualFilter, setPreflightFocusFilterId,
     toggleReviewSort, selectReview, createEmpty, duplicateReview, renameReview,

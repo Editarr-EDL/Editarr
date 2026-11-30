@@ -3672,6 +3672,152 @@
         ]
       }
     },
+    "/api/community/reconnect": {
+      "get": {
+        "tags": [
+          "Community"
+        ],
+        "summary": "Own",
+        "operationId": "own_api_community_reconnect_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKey": []
+          },
+          {
+            "BrowserSession": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "Community"
+        ],
+        "summary": "Own",
+        "operationId": "own_api_community_reconnect_delete",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKey": []
+          },
+          {
+            "BrowserSession": []
+          }
+        ]
+      }
+    },
+    "/api/community/reconnect/start": {
+      "post": {
+        "tags": [
+          "Community"
+        ],
+        "summary": "Own",
+        "operationId": "own_api_community_reconnect_start_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReconnectConfirmation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKey": []
+          },
+          {
+            "BrowserSession": []
+          }
+        ]
+      }
+    },
+    "/api/community/reconnect/complete": {
+      "post": {
+        "tags": [
+          "Community"
+        ],
+        "summary": "Own",
+        "operationId": "own_api_community_reconnect_complete_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReconnectCompletion"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKey": []
+          },
+          {
+            "BrowserSession": []
+          }
+        ]
+      }
+    },
     "/api/community/profile": {
       "get": {
         "tags": [
@@ -4351,6 +4497,216 @@
             }
           }
         ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKey": []
+          },
+          {
+            "BrowserSession": []
+          }
+        ]
+      }
+    },
+    "/api/users/{user_id}/community/reconnect": {
+      "get": {
+        "tags": [
+          "Community"
+        ],
+        "summary": "Named",
+        "operationId": "named_api_users__user_id__community_reconnect_get",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "User Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKey": []
+          },
+          {
+            "BrowserSession": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "Community"
+        ],
+        "summary": "Named",
+        "operationId": "named_api_users__user_id__community_reconnect_delete",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "User Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKey": []
+          },
+          {
+            "BrowserSession": []
+          }
+        ]
+      }
+    },
+    "/api/users/{user_id}/community/reconnect/start": {
+      "post": {
+        "tags": [
+          "Community"
+        ],
+        "summary": "Named",
+        "operationId": "named_api_users__user_id__community_reconnect_start_post",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "User Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReconnectConfirmation"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKey": []
+          },
+          {
+            "BrowserSession": []
+          }
+        ]
+      }
+    },
+    "/api/users/{user_id}/community/reconnect/complete": {
+      "post": {
+        "tags": [
+          "Community"
+        ],
+        "summary": "Named",
+        "operationId": "named_api_users__user_id__community_reconnect_complete_post",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "User Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReconnectCompletion"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -5634,6 +5990,16 @@
               "maxLength": 128,
               "pattern": "^[A-Za-z0-9_.-]{1,128}$",
               "title": "Link Id"
+            }
+          },
+          {
+            "name": "review_draft",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Review Draft"
             }
           }
         ],
@@ -8430,6 +8796,55 @@
         ]
       }
     },
+    "/api/scans/queue/{queue_id}/pause": {
+      "post": {
+        "summary": "Api Pause Scan",
+        "description": "Persist a pause before acknowledging it to the caller.",
+        "operationId": "api_pause_scan_api_scans_queue__queue_id__pause_post",
+        "parameters": [
+          {
+            "name": "queue_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Queue Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Scans"
+        ],
+        "security": [
+          {
+            "ApiKey": []
+          },
+          {
+            "BrowserSession": []
+          }
+        ]
+      }
+    },
     "/api/scans/queue/{queue_id}/resume": {
       "post": {
         "summary": "Api Resume Orphaned Scan",
@@ -9152,6 +9567,36 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Reviews"
+        ],
+        "security": [
+          {
+            "ApiKey": []
+          },
+          {
+            "BrowserSession": []
+          }
+        ]
+      }
+    },
+    "/api/review-defaults/audio-padding": {
+      "get": {
+        "summary": "Api Default Review Audio Padding",
+        "description": "Read the per-side padding used to initialize a new review.",
+        "operationId": "api_default_review_audio_padding_api_review_defaults_audio_padding_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelScanSettings"
                 }
               }
             }
@@ -10150,6 +10595,128 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ExportPublication"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Exports & imports"
+        ],
+        "security": [
+          {
+            "ApiKey": []
+          },
+          {
+            "BrowserSession": []
+          }
+        ]
+      }
+    },
+    "/api/reviews/{review_id}/exports/videoskip/preflight": {
+      "post": {
+        "summary": "Api Preflight Videoskip Export",
+        "description": "Report compatibility issues for the selected, effective review cues.",
+        "operationId": "api_preflight_videoskip_export_api_reviews__review_id__exports_videoskip_preflight_post",
+        "parameters": [
+          {
+            "name": "review_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Review Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VideoSkipExportRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VideoSkipPreflight"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Exports & imports"
+        ],
+        "security": [
+          {
+            "ApiKey": []
+          },
+          {
+            "BrowserSession": []
+          }
+        ]
+      }
+    },
+    "/api/reviews/{review_id}/exports/videoskip/download": {
+      "post": {
+        "summary": "Api Download Videoskip Export",
+        "description": "Download a VideoSkip file without a publication or sidecar.",
+        "operationId": "api_download_videoskip_export_api_reviews__review_id__exports_videoskip_download_post",
+        "parameters": [
+          {
+            "name": "review_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Review Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VideoSkipExportRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
                 }
               }
             }
@@ -11606,6 +12173,104 @@
         ]
       }
     },
+    "/api/videoskip-imports/upload": {
+      "post": {
+        "summary": "Api Import Videoskip Upload",
+        "description": "Stage the uploaded skip and mute cues without setting a verified timeline.",
+        "operationId": "api_import_videoskip_upload_api_videoskip_imports_upload_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_api_import_videoskip_upload_api_videoskip_imports_upload_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VideoSkipImportResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewError"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request Entity Too Large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewError"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ReviewError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RequestValidationErrorResponse"
+                    }
+                  ],
+                  "title": "Response 422 Api Import Videoskip Upload Api Videoskip Imports Upload Post"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Exports & imports"
+        ],
+        "security": [
+          {
+            "ApiKey": []
+          },
+          {
+            "BrowserSession": []
+          }
+        ]
+      }
+    },
     "/api/library-items/{item_id}/scans": {
       "get": {
         "summary": "Api List Library Item Scans",
@@ -12262,7 +12927,7 @@
     "/api/settings/models/scans": {
       "get": {
         "summary": "Api Get Model Scan Settings",
-        "description": "Read the instance settings applied to future scans.",
+        "description": "Read the instance's default audio padding for new reviews.",
         "operationId": "api_get_model_scan_settings_api_settings_models_scans_get",
         "responses": {
           "200": {
@@ -12290,7 +12955,7 @@
       },
       "put": {
         "summary": "Api Save Model Scan Settings",
-        "description": "Save the instance's preferred settings for future scans.",
+        "description": "Save the instance's default audio padding for new reviews.",
         "operationId": "api_save_model_scan_settings_api_settings_models_scans_put",
         "requestBody": {
           "content": {
@@ -14664,6 +15329,27 @@
         ],
         "title": "Body_api_import_mcf_upload_api_mcf_imports_upload_post"
       },
+      "Body_api_import_videoskip_upload_api_videoskip_imports_upload_post": {
+        "properties": {
+          "file": {
+            "type": "string",
+            "contentMediaType": "application/octet-stream",
+            "title": "File"
+          },
+          "options": {
+            "type": "string",
+            "contentMediaType": "application/json",
+            "title": "Options",
+            "description": "JSON-encoded VideoSkipImportOptions sent as a text field."
+          }
+        },
+        "type": "object",
+        "required": [
+          "file",
+          "options"
+        ],
+        "title": "Body_api_import_videoskip_upload_api_videoskip_imports_upload_post"
+      },
       "BulkAccountDeletionOutcome": {
         "properties": {
           "user_id": {
@@ -16349,6 +17035,32 @@
             ],
             "title": "Source Finding Id"
           },
+          "community_link_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Community Link Id"
+          },
+          "community_filter_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Community Filter Id"
+          },
           "source": {
             "type": "string",
             "enum": [
@@ -16375,6 +17087,18 @@
               }
             ],
             "title": "End Seconds"
+          },
+          "audio_padding_seconds": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Audio Padding Seconds"
           }
         },
         "additionalProperties": false,
@@ -18465,6 +19189,18 @@
             "type": "string",
             "title": "Name"
           },
+          "audio_padding_seconds": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Audio Padding Seconds"
+          },
           "memberships": {
             "items": {
               "$ref": "#/components/schemas/ReviewScanMembership"
@@ -18525,6 +19261,14 @@
             "type": "array",
             "maxItems": 32,
             "title": "Community Memberships"
+          },
+          "community_drafts": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewCommunityDraft"
+            },
+            "type": "array",
+            "maxItems": 32,
+            "title": "Community Drafts"
           },
           "media_source_id": {
             "anyOf": [
@@ -19106,9 +19850,13 @@
           "supremacism",
           "transphobia",
           "xenophobia",
+          "sizeism",
+          "ableism",
+          "ageism",
           "dispensable",
           "idiocy",
           "tedious",
+          "other",
           "drugs",
           "alcohol",
           "antipsychotics",
@@ -19154,6 +19902,7 @@
           "sexualDialogue",
           "swearing",
           "vulgarity",
+          "innuendo",
           "nudity",
           "bareButtocks",
           "exposedGenitalia",
@@ -19170,6 +19919,7 @@
           "premaritalSex",
           "promiscuity",
           "prostitution",
+          "sexualRape",
           "violence",
           "choking",
           "crueltyToAnimals",
@@ -19186,7 +19936,9 @@
           "stabbing",
           "torture",
           "warfare",
-          "weapons"
+          "weapons",
+          "gore",
+          "abuse"
         ],
         "title": "McfCategory"
       },
@@ -19566,7 +20318,8 @@
         "type": "string",
         "enum": [
           "1.0.0",
-          "1.1.0"
+          "1.1.0",
+          "1.1.1"
         ],
         "title": "McfSourceVersion"
       },
@@ -20941,6 +21694,40 @@
         "title": "Reauthentication",
         "description": "Proof sent inside a fresh-interactive request and verified in that request.\n\nThe password is the account's Jellyfin password, checked by Jellyfin. It is\nnever logged or audited."
       },
+      "ReconnectCompletion": {
+        "properties": {
+          "confirmed": {
+            "type": "boolean",
+            "title": "Confirmed"
+          },
+          "state_id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "State Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "confirmed",
+          "state_id"
+        ],
+        "title": "ReconnectCompletion"
+      },
+      "ReconnectConfirmation": {
+        "properties": {
+          "confirmed": {
+            "type": "boolean",
+            "title": "Confirmed"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "confirmed"
+        ],
+        "title": "ReconnectConfirmation"
+      },
       "RecoveryStart": {
         "properties": {
           "confirmed": {
@@ -21300,6 +22087,39 @@
           "label"
         ],
         "title": "ReviewAudioSource"
+      },
+      "ReviewCommunityDraft": {
+        "properties": {
+          "link_id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_.-]+$",
+            "title": "Link Id"
+          },
+          "token": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Token"
+          },
+          "filters": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewFilterInput"
+            },
+            "type": "array",
+            "maxItems": 4000,
+            "title": "Filters"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "link_id",
+          "token",
+          "filters"
+        ],
+        "title": "ReviewCommunityDraft",
+        "description": "Edits to a new community source, including omissions for deleted draft filters."
       },
       "ReviewCommunityMembership": {
         "properties": {
@@ -22871,6 +23691,18 @@
             "type": "string",
             "title": "Name"
           },
+          "audio_padding_seconds": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Audio Padding Seconds"
+          },
           "memberships": {
             "items": {
               "$ref": "#/components/schemas/ReviewScanMembership"
@@ -22931,6 +23763,14 @@
               }
             ],
             "title": "Community Memberships"
+          },
+          "community_drafts": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewCommunityDraft"
+            },
+            "type": "array",
+            "maxItems": 32,
+            "title": "Community Drafts"
           }
         },
         "additionalProperties": false,
@@ -23311,6 +24151,12 @@
               }
             ]
           },
+          "audio_padding_seconds": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Audio Padding Seconds",
+            "default": 0.0
+          },
           "memberships": {
             "items": {
               "$ref": "#/components/schemas/ReviewScanMembership"
@@ -23635,6 +24481,11 @@
             "title": "Label Edited",
             "default": false
           },
+          "audio_padding_eligible": {
+            "type": "boolean",
+            "title": "Audio Padding Eligible",
+            "default": false
+          },
           "community": {
             "anyOf": [
               {
@@ -23786,6 +24637,16 @@
               }
             ],
             "title": "Import Source Name"
+          },
+          "videoskip_source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VideoSkipSource"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "imported_at": {
             "anyOf": [
@@ -24434,6 +25295,11 @@
           },
           "edit_action": {
             "$ref": "#/components/schemas/EditAction"
+          },
+          "audio_padding_eligible": {
+            "type": "boolean",
+            "title": "Audio Padding Eligible",
+            "default": false
           }
         },
         "type": "object",
@@ -24865,6 +25731,16 @@
               }
             ],
             "title": "Import Source Name"
+          },
+          "videoskip_source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VideoSkipSource"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "imported_at": {
             "anyOf": [
@@ -27158,6 +28034,312 @@
         ],
         "title": "VersionTarget"
       },
+      "VideoSkipCompatibilityIssue": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "title": "Code"
+          },
+          "filter_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Filter Id"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "omitted": {
+            "type": "boolean",
+            "title": "Omitted"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "filter_id",
+          "message",
+          "omitted"
+        ],
+        "title": "VideoSkipCompatibilityIssue"
+      },
+      "VideoSkipExportRequest": {
+        "properties": {
+          "policy_owner_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Policy Owner Id"
+          },
+          "policy_revision": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Policy Revision"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Revision"
+          },
+          "reference_seconds": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference Seconds"
+          },
+          "reference_description": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 256,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference Description"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "revision"
+        ],
+        "title": "VideoSkipExportRequest"
+      },
+      "VideoSkipImportIssue": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "title": "Code"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "line_number": {
+            "type": "integer",
+            "exclusiveMinimum": 0.0,
+            "title": "Line Number"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "line_number"
+        ],
+        "title": "VideoSkipImportIssue"
+      },
+      "VideoSkipImportResult": {
+        "properties": {
+          "review": {
+            "type": "null",
+            "title": "Review"
+          },
+          "scan": {
+            "$ref": "#/components/schemas/Scan"
+          },
+          "issue_count": {
+            "type": "integer",
+            "title": "Issue Count"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/VideoSkipImportIssue"
+            },
+            "type": "array",
+            "title": "Issues"
+          }
+        },
+        "type": "object",
+        "required": [
+          "scan",
+          "issue_count",
+          "issues"
+        ],
+        "title": "VideoSkipImportResult"
+      },
+      "VideoSkipPreflight": {
+        "properties": {
+          "eligible": {
+            "type": "boolean",
+            "title": "Eligible"
+          },
+          "filter_count": {
+            "type": "integer",
+            "title": "Filter Count"
+          },
+          "exported_count": {
+            "type": "integer",
+            "title": "Exported Count"
+          },
+          "issue_count": {
+            "type": "integer",
+            "title": "Issue Count"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/VideoSkipCompatibilityIssue"
+            },
+            "type": "array",
+            "title": "Issues"
+          }
+        },
+        "type": "object",
+        "required": [
+          "eligible",
+          "filter_count",
+          "exported_count",
+          "issue_count",
+          "issues"
+        ],
+        "title": "VideoSkipPreflight"
+      },
+      "VideoSkipSource": {
+        "properties": {
+          "source_url": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 512
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Url"
+          },
+          "uploader": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 120,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Uploader"
+          },
+          "format": {
+            "type": "string",
+            "const": "videoskip",
+            "title": "Format",
+            "default": "videoskip"
+          },
+          "filename": {
+            "type": "string",
+            "title": "Filename"
+          },
+          "sha256": {
+            "type": "string",
+            "title": "Sha256"
+          },
+          "sync": {
+            "$ref": "#/components/schemas/VideoSkipSync"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "filename",
+          "sha256",
+          "sync"
+        ],
+        "title": "VideoSkipSource"
+      },
+      "VideoSkipSync": {
+        "properties": {
+          "reference_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference Seconds"
+          },
+          "reference_description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference Description"
+          },
+          "platform_offsets_seconds": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object",
+            "title": "Platform Offsets Seconds"
+          },
+          "screenshot_media_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Screenshot Media Type"
+          },
+          "screenshot_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Screenshot Sha256"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Notes"
+          }
+        },
+        "type": "object",
+        "title": "VideoSkipSync"
+      },
       "VoteRequest": {
         "properties": {
           "vote": {
@@ -27265,7 +28447,7 @@
     },
     {
       "name": "Exports & imports",
-      "description": "EDL and MCF exports, publications, and file imports."
+      "description": "EDL, MCF and VideoSkip file exports and imports, and publications."
     },
     {
       "name": "Credits",

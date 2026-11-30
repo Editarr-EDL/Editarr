@@ -6,6 +6,17 @@ applying migrations to an existing database. Never wipe a database or silently s
 an unknown schema. A destructive development reset requires an explicit request for
 that specific reset and is not a substitute for a migration.
 
+## Installed Editarr and scanner
+
+Before taking any action that could interfere with the installed Editarr app or
+scanner, check the live installation for running scans and queued jobs using a
+read-only check. If no scans are running and the queue is empty, proceed without
+asking for confirmation. If a scan is running, a job is queued, or the status
+cannot be verified, report what you found and wait for the user's explicit
+permission for the specific action. This applies to replacing or restarting the
+installed app, stopping workers, migrating the live database, and anything else
+that could interrupt the app, a scan, or the queue.
+
 ## Code organization
 
 Keep `scanner/` limited to application and worker entry points and the stable

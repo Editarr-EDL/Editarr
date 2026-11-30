@@ -123,7 +123,7 @@ def update_client_state(
     root = _directory(home)
     with _locked(home.data_dir):
         identity = _load(root)
-        if identity.pending_replacement is not None or (
+        if identity.reconnect is not None or identity.pending_replacement is not None or (
             identity.recovery and identity.recovery["state"] == "pending"
         ):
             raise IdentityUnavailable("pending", "Finish the pending key rotation first")

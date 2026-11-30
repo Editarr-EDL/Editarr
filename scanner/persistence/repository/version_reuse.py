@@ -158,6 +158,7 @@ def source_signature(scan: ScanRow, findings: list[ScanFindingRow]) -> str:
                 "channels": [scan.scan_audio, scan.scan_video],
                 "runtime": scan.duration_seconds,
                 "state": scan.checkpoint_state,
+                **({"audio_findings_unpadded": True} if scan.audio_findings_unpadded else {}),
                 "cues": [
                     [
                         item.id,
@@ -280,6 +281,12 @@ def stage_verified_reuse(
         scan.requested_audio_selection_json = selection
         scan.analyzed_audio_selection_json = selection
     originals = {item.id: item for item in findings}
+    if source.audio_findings_unpadded and scan.scan_audio:
+        audio_sources = {
+            originals[cue.source_finding_id].source for cue in mapped if cue.channel == "audio"
+        }
+        if audio_sources == {"audio"}:
+            scan.audio_findings_unpadded = True
     for cue in mapped:
         item = originals[cue.source_finding_id]
         content = {field: getattr(item, field) for field in _COPIED_FIELDS}

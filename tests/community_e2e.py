@@ -410,7 +410,10 @@ def exercise(configuration):
         authority_and_recovery(configuration, reader, link)
         sibling_and_storage(configuration, author, reader, sibling, link, donor_media)
         contributions_and_updates(configuration, author, reader, link)
-    print(json.dumps({"instances": 3, "backupRestores": 2}))
+        from tests.community_e2e_reconnect import reconnect_missing_registration
+
+        reconnect_missing_registration(configuration, Path(directory), stack, Installation)
+    print(json.dumps({"instances": 5, "backupRestores": 2}))
 
 
 if __name__ == "__main__":

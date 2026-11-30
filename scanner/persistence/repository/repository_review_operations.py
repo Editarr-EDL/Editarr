@@ -49,6 +49,8 @@ from .repository_review_exports import publish_review_sidecar
 from .repository_rows import (
     _utc,
 )
+from .review_audio_padding import padded_audio_interval
+from .review_community_sources import export_runtime
 from .review_export_target import _review_export_scans as _review_export_scans
 from .review_policy import (
     policy_write,
@@ -216,7 +218,13 @@ def render_saved_review_filter_preview(
     if review_filter.edit_action != expected:
         raise ValueError(f"Only {expected} filters have a {preview_kind} preview")
     start_seconds = max(0.0, review_filter.start_seconds)
-    end_seconds = max(start_seconds, review_filter.end_seconds or (start_seconds + 1.0))
+    end_seconds = review_filter.end_seconds
+    if filter_id in prepared.audio_padding_filter_ids and prepared.audio_padding_seconds:
+        duration = export_runtime(db, row, [value.scan for value in row.memberships])
+        start_seconds, end_seconds = padded_audio_interval(
+            start_seconds, end_seconds, prepared.audio_padding_seconds, duration_seconds=duration
+        )
+    end_seconds = max(start_seconds, end_seconds or (start_seconds + 1.0))
     if scan.duration_seconds is not None:
         end_seconds = min(end_seconds, scan.duration_seconds)
     options = {}

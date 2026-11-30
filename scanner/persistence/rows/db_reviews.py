@@ -74,6 +74,7 @@ class SavedReviewRow(Base):
     # The current owner, who is also the policy owner. Null on both means awaiting owner setup.
     owner_id = Column(Integer, ForeignKey("users.id"), nullable=True)
     original_author_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    audio_padding_seconds = Column(Float, nullable=False, default=0.0, server_default="0")
 
     media_item = relationship("MediaItemRow")
     memberships = relationship(
@@ -246,6 +247,7 @@ class ReviewFilterRow(Base):
     community_filter_id = Column(String(128), nullable=True)
     # A community filter the user edited directly (not through bulk defaults).
     community_edited = Column(Boolean, nullable=True)
+    audio_padding_eligible = Column(Boolean, nullable=False, default=False, server_default="0")
 
     review = relationship("SavedReviewRow", back_populates="filters")
     source_scan = relationship("ScanRow", foreign_keys=[source_scan_id])

@@ -38,7 +38,7 @@ def _input(review_filter):
     return {
         key: value
         for key, value in review_filter.items()
-        if key not in {"label_edited", "community"}
+        if key not in {"label_edited", "community", "audio_padding_eligible"}
     }
 
 

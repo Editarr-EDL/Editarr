@@ -12,8 +12,6 @@ import time
 import uuid
 from dataclasses import dataclass
 
-from pydantic import TypeAdapter
-
 from scanner.db import (
     CommunityIdentityRow,
     CommunityOperationRow,
@@ -23,14 +21,15 @@ from scanner.formats.community.codec import ArtifactError, ResourceBounds
 from scanner.modeling.community_normalization import Alias
 from scanner.modeling.community_work_identity import WorkIdentityRequired, work_identity
 from scanner.modeling.media_identity import MediaIdentity
+from scanner.modeling.model_catalog import JellyfinMediaItem
 from scanner.persistence.repository.community_master_links import live_link
 
 from .client import CommunityClient
 from .donation_sources import SourceRef
-from .find_targets import item_title
 from .master_service import MasterService
 from .publications import PublicationOutbox
 from .sharing_context import TERMS_TEXT, TERMS_VERSION, SharingSource
+from .sharing_media import catalog_association, catalog_item, confirmed_association
 from .submission_links import source_version_id
 from .submissions import PreparedSubmission, SubmissionRequest, prepare_submission
 from .transport import CommunityFailure
@@ -187,13 +186,11 @@ class SharingService:
         self.db.rollback()
         return link.id if link is not None else None
 
-    def _title(self, data: dict) -> tuple[str, int | None]:
+    def _title(self, data: dict, item: JellyfinMediaItem | None) -> tuple[str, int | None]:
         """The work title and year: Jellyfin's, as Find uses, else stored metadata."""
         media = data["media"][0] if data["media"] else None
-        found = item_title(self.db, media["server_id"], media["jellyfin_id"]) if media else None
-        self.db.rollback()
-        if found is not None:
-            return found
+        if item is not None:
+            return item.name, item.year
         documents = [item for item in data["documents"] if item.get("title")]
         title = media["name"] if media else None
         title = title or (documents[0]["title"] if documents else None) or ""
@@ -206,7 +203,7 @@ class SharingService:
         *,
         owner: str,
         name: str,
-        media: MediaIdentity,
+        media: MediaIdentity | None,
         audio_source_scan_id: str | None = None,
         version_choice: dict | None = None,
         link_id: str | None = None,
@@ -230,7 +227,15 @@ class SharingService:
             self.db.rollback()
         captured = self._capture(source)
         self._source_terms(captured)
-        title, year = self._title(captured.data())
+        data = captured.data()
+        stored = data["media"][0] if data["media"] else None
+        item = catalog_item(self.db, stored) if stored else None
+        if media is None:
+            if stored:
+                media = confirmed_association(stored) or catalog_association(stored, item)
+            if media is None:
+                raise CommunityFailure("media_identity_required")
+        title, year = self._title(data, item)
         try:
             work = work_identity(media, title=title, year=year)
         except WorkIdentityRequired as error:
@@ -275,15 +280,6 @@ class SharingService:
             "preview": json.loads(prepared.preview_bytes),
             **prepared.summary(),
         }
-
-    def confirmed_media(self, source: SourceRef) -> MediaIdentity:
-        """Read the source's persisted confirmed association without a file-identity proof."""
-        self._authorize(source)
-        data = self._capture(source).data()
-        stored = data["media"][0].get("confirmed_identity_json") if data["media"] else None
-        if not stored:
-            raise CommunityFailure("media_identity_required")
-        return TypeAdapter(MediaIdentity).validate_json(stored)
 
     async def approve(self, preview_id: str, *, owner: str, confirmed: bool) -> dict:
         """Revalidate current access and queue the original buffers, never send them."""

@@ -237,31 +237,6 @@ def test_a_link_must_follow_the_sources_version_and_service(sharing):
         prepare(service, link_id=link.id)
 
 
-def test_the_shared_title_and_year_come_from_jellyfin_like_find(sharing, monkeypatch):
-    from scanner.integrations.community import find_targets
-
-    _fake, _factory, service = sharing
-    monkeypatch.setattr(find_targets, "get_jellyfin_credentials", lambda _db: ("s" * 32, "key"))
-
-    class Jellyfin:
-        def __init__(self, *_credentials):
-            pass
-
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *_args):
-            return None
-
-        def item(self, item_id):
-            assert item_id == "j" * 32
-            return type("Item", (), {"name": "The Matrix", "year": 1999})()
-
-    monkeypatch.setattr(find_targets, "JellyfinClient", Jellyfin)
-    work = prepare(service)["preview"]["artifact"]["work"]
-    assert (work["title"], work["year"]) == ("The Matrix", 1999)
-
-
 def test_version_choice_and_work_identity_are_required(sharing):
     _fake, _factory, service = sharing
     with pytest.raises(CommunityFailure, match="version_choice_required"):
@@ -354,6 +329,12 @@ def test_preview_store_expiry_scope_and_discard(sharing):
     "provider,entity,url,identifier",
     [
         ("tmdb", "movie", "https://www.themoviedb.org/movie/123-title", "123"),
+        (
+            "tmdb",
+            "movie",
+            "https://www.themoviedb.org/movie/2609-planes-trains-and-automobiles",
+            "2609",
+        ),
         ("tvdb", "movie", "https://www.thetvdb.com/dereferrer/movie/123", "123"),
         ("tvdb", "episode", "https://thetvdb.com/series/psych/episodes/307497", "307497"),
     ],

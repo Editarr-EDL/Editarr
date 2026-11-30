@@ -7,6 +7,9 @@ import sys
 import tempfile
 from pathlib import Path
 
+from av.error import FFmpegError
+
+from scanner.pipeline.audio_tracks import probe_audio_tracks
 from scanner.pipeline.frames import playable_video_stream_index
 from scanner.runtime.runtime_support import resolve_ffmpeg
 
@@ -84,6 +87,17 @@ def render_mute_preview(
     return result.stdout
 
 
+def _video_preview_audio_map(media_path: str | Path, audio_stream_index: int | None) -> str:
+    """Keep an explicit track, otherwise prefer the file's default playback audio."""
+    if audio_stream_index is None:
+        try:
+            audio_stream_index = probe_audio_tracks(media_path).preselected_stream_index
+        except (OSError, FFmpegError, ValueError):
+            # FFmpeg can still attempt its optional first track if the metadata probe fails.
+            pass
+    return f"0:{audio_stream_index}" if audio_stream_index is not None else "0:a:0?"
+
+
 def render_video_preview(
     media_path: str | Path,
     start_seconds: float,
@@ -91,13 +105,14 @@ def render_video_preview(
     *,
     audio_stream_index: int | None = None,
 ) -> bytes:
-    """Render one exact skip range as a browser-playable MP4 preview."""
+    """Render one exact skip range as an MP4 with stereo audio when available."""
     if end_seconds <= start_seconds:
         raise ValueError("The video filter does not have a valid time range")
 
     duration_seconds = end_seconds - start_seconds
     stream_index = playable_video_stream_index(str(media_path))
     video_stream = f"0:{stream_index}" if stream_index is not None else "0:v:0"
+    audio_stream = _video_preview_audio_map(media_path, audio_stream_index)
     # A normal fast-start MP4 carries an accurate duration and index. In
     # contrast, fragmented MP4 written to stdout can render as a one-second,
     # blank clip in Safari even when ffmpeg decoded the complete range.
@@ -120,7 +135,7 @@ def render_video_preview(
             "-map",
             video_stream,
             "-map",
-            f"0:{audio_stream_index}" if audio_stream_index is not None else "0:a:0?",
+            audio_stream,
             # H.264 needs even dimensions, and these codecs are broadly
             # supported by the browsers Editarr targets.
             "-vf",
@@ -135,6 +150,10 @@ def render_video_preview(
             "23",
             "-c:a",
             "aac",
+            "-ac",
+            "2",
+            "-ar",
+            "48000",
             "-b:a",
             "128k",
             "-movflags",
