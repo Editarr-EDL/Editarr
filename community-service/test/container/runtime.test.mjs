@@ -96,17 +96,17 @@ test('native image safely initializes, survives hard restart and verifies an off
   }
 });
 
-test('real Compose isolates mounts and preserves populated data across image replacement', async () => {
+test('Compose upgrades a populated database and keeps a verified snapshot across restarts', async () => {
   const project = `editarr-package-test-${randomUUID()}`;
   const root = resolve(fileURLToPath(new URL('../../../', import.meta.url)));
   const fixture = mkdtempSync(resolve(tmpdir(), 'editarr-compose-'));
-  const replacementImage = `editarr-community:${project}`;
+  const oldImage = `editarr-community:${project}`;
   const config = resolve(fixture, 'service.json');
   const secrets = resolve(fixture, 'secrets.json');
   writeFileSync(config, JSON.stringify({ enabled: false, trustedTunnel: false, requestBytes: 8192, variables: {} }), { mode: 0o600 });
   writeFileSync(secrets, '{}', { mode: 0o600 });
   const environment = { ...process.env, COMMUNITY_CONFIG_FILE: config, COMMUNITY_SECRETS_FILE: secrets,
-    COMMUNITY_PORT: '0', COMMUNITY_IMAGE_TAG: image.replace(/^editarr-community:/, '') };
+    COMMUNITY_PORT: '0', COMMUNITY_IMAGE_TAG: project, COMMUNITY_RESTORE_VOLUME: `${project}_restore` };
   const compose = (...arguments_) => execFileSync('docker', ['compose', '--project-name', project,
     '--file', resolve(root, 'community-service/compose.yaml'), '--profile', 'maintenance', ...arguments_],
   { env: environment, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 60000 }).trim();
@@ -133,8 +133,11 @@ test('real Compose isolates mounts and preserves populated data across image rep
     assert.deepEqual(maintenance.volumes.map(mount => mount.target).sort(), ['/backups', '/data']);
     assert.notEqual(maintenance.volumes[0].source, maintenance.volumes[1].source);
     assert.equal(api.environment.COMMUNITY_BACKUP_ROOT, '/online-backups');
+    assert.equal(api.environment.COMMUNITY_UPGRADE_BACKUP_ROOT, '/upgrade-backups');
     const online = api.volumes.find(mount => mount.target === '/online-backups');
     assert.ok(online && !maintenance.volumes.some(mount => mount.source === online.source));
+    const upgrade = api.volumes.find(mount => mount.target === '/upgrade-backups');
+    assert.ok(upgrade && upgrade.source !== online.source && !maintenance.volumes.some(mount => mount.source === upgrade.source));
     const restore = specification.services.restore;
     assert.equal(restore.network_mode, 'none');
     assert.equal(restore.read_only, true);
@@ -143,6 +146,11 @@ test('real Compose isolates mounts and preserves populated data across image rep
       [[online.source, '/online-backups', true], ['community-restore', '/data', false]]);
     assert.equal(specification.secrets.community_service.file, secrets);
 
+    const migrations = readdirSync(resolve(root, 'community-service/migrations'))
+      .filter(name => name.endsWith('.sql')).sort();
+    const oldDockerfile = resolve(fixture, 'Old.Dockerfile');
+    writeFileSync(oldDockerfile, `FROM ${image}\nUSER root\nRUN rm ${migrations.slice(1).map(name => `/app/migrations/${name}`).join(' ')}\nUSER node\n`);
+    docker('build', '--file', oldDockerfile, '--tag', oldImage, fixture);
     assert.match(compose('run', '--rm', '--no-deps', 'maintenance', 'init', '--confirm'), /community_init_complete/);
     compose('run', '--rm', '--no-deps', '--entrypoint', 'node', 'maintenance', '--input-type=module', '-e', `
       import { DatabaseSync } from 'node:sqlite';
@@ -158,24 +166,13 @@ test('real Compose isolates mounts and preserves populated data across image rep
     assert.equal(before.Mounts.find(mount => mount.Destination === '/etc/community/service.json').RW, false);
     assert.equal(before.Mounts.find(mount => mount.Destination === '/run/secrets/community_service').RW, false);
     assert.equal(docker('exec', container, 'node', '-p', 'process.versions.node.split(".")[0]'), '24');
-    const migrations = readdirSync(resolve(root, 'community-service/migrations'))
-      .filter(name => name.endsWith('.sql')).sort();
-    assert.equal(docker('exec', container, 'node', '--input-type=module', '-e', `
-      import assert from 'node:assert/strict'; import { readdirSync, existsSync } from 'node:fs';
-      assert.deepEqual(readdirSync('migrations').filter(name => name.endsWith('.sql')).sort(), ${JSON.stringify(migrations)});
-      assert.ok(existsSync('dist/runtime/assets/index.html')); console.log('packaged_resources_verified');`), 'packaged_resources_verified');
     const initialOrigin = `http://${compose('port', 'community', '8787')}`;
     await healthy(initialOrigin);
     assert.equal((await fetch(`${initialOrigin}/health`)).status, 200);
     for (const route of ['/ready', '/v1/identity', '/admin/', '/v1/discord/callback']) {
       assert.equal((await fetch(`${initialOrigin}${route}`)).status, 503, route);
     }
-    compose('stop', 'community');
-    assert.match(compose('run', '--rm', '--no-deps', 'maintenance', 'backup', '--confirm', '--destination', '/backups/before-replacement.sqlite'), /community_backup_complete/);
-    const replacementDockerfile = resolve(fixture, 'Replacement.Dockerfile');
-    writeFileSync(replacementDockerfile, `FROM ${image}\nLABEL editarr.packaging-test=${project}\n`);
-    docker('build', '--file', replacementDockerfile, '--tag', replacementImage, fixture);
-    environment.COMMUNITY_IMAGE_TAG = project;
+    environment.COMMUNITY_IMAGE_TAG = image.replace(/^editarr-community:/, '');
     compose('up', '--detach', '--no-build', '--force-recreate', 'community');
     container = compose('ps', '--quiet', 'community');
     assert.notEqual(container, before.Id);
@@ -183,12 +180,25 @@ test('real Compose isolates mounts and preserves populated data across image rep
     const origin = `http://${compose('port', 'community', '8787')}`;
     await healthy(origin);
     assert.equal((await fetch(`${origin}/ready`)).status, 503);
+    assert.match(docker('logs', container), /community_upgrade_complete snapshot=pre-upgrade-v1-to-v/);
+    assert.equal(docker('exec', container, 'node', '--input-type=module', '-e', `
+      import assert from 'node:assert/strict'; import { readdirSync, existsSync } from 'node:fs';
+      assert.deepEqual(readdirSync('migrations').filter(name => name.endsWith('.sql')).sort(), ${JSON.stringify(migrations)});
+      assert.ok(existsSync('dist/runtime/assets/index.html')); console.log('packaged_resources_verified');`), 'packaged_resources_verified');
+    compose('restart', 'community');
+    await healthy(`http://${compose('port', 'community', '8787')}`);
     compose('stop', 'community');
-    assert.equal(compose('run', '--rm', '--no-deps', '--entrypoint', 'node', 'maintenance', '--input-type=module', '-e', `
+    assert.equal(docker('run', '--rm', '--network', 'none', '--read-only', '--user', '1000:1000',
+      '--volume', `${project}_community-data:/data`,
+      '--volume', `${project}_community-upgrade-backups:/upgrade-backups:ro`,
+      image, 'node', '--input-type=module', '-e', `
       import assert from 'node:assert/strict'; import { DatabaseSync } from 'node:sqlite';
-      for (const path of ['/data/community.sqlite', '/backups/before-replacement.sqlite']) {
+      import { readdirSync } from 'node:fs';
+      const snapshots = readdirSync('/upgrade-backups');
+      assert.equal(snapshots.length, 1);
+      for (const [path, version] of [['/data/community.sqlite', ${migrationCount}], ['/upgrade-backups/' + snapshots[0], 1]]) {
         const database = new DatabaseSync(path, { readOnly: true });
-        assert.equal(database.prepare('PRAGMA user_version').get().user_version, ${migrationCount});
+        assert.equal(database.prepare('PRAGMA user_version').get().user_version, version);
         const key = database.prepare('SELECT * FROM installation_keys WHERE key_id = ?').get('key');
         assert.equal(key.state, 'revoked'); assert.equal(key.retired_at, 2);
         assert.deepEqual(key.public_key, new Uint8Array([0,255,1,128]));
@@ -200,8 +210,9 @@ test('real Compose isolates mounts and preserves populated data across image rep
     try { compose('down'); }
     finally {
       spawnSync('docker', ['volume', 'rm', `${project}_community-data`, `${project}_community-backups`,
-        `${project}_community-online-backups`], { stdio: 'ignore', timeout: 15000 });
-      spawnSync('docker', ['image', 'rm', replacementImage], { stdio: 'ignore', timeout: 15000 });
+        `${project}_community-online-backups`, `${project}_community-upgrade-backups`,
+        environment.COMMUNITY_RESTORE_VOLUME], { stdio: 'ignore', timeout: 15000 });
+      spawnSync('docker', ['image', 'rm', oldImage], { stdio: 'ignore', timeout: 15000 });
       rmSync(fixture, { recursive: true, force: true });
     }
   }
@@ -267,10 +278,12 @@ test('Dockerfile-specific context allowlist excludes scanner, media and private 
   writeFileSync(`${dockerfile}.dockerignore`, readFileSync(resolve(root, 'community-service/Dockerfile.dockerignore')));
   const included = ['community-service/package.json', 'community-service/src/runtime/schema.mjs',
     'community-service/migrations/0001_master_baseline.sql', 'web/operator/index.html',
-    'web/src/settings/community-operator/runtime.tsx', 'web/public/favicon-32.png'];
+    'web/src/settings/community-operator/runtime.tsx', 'web/public/favicon-32.png',
+    'community-service/test/runtime/schema.test.mjs', 'community-service/test/runtime/startup-upgrade.test.mjs'];
   const excluded = ['scanner/api.py', 'native/fixture', 'data/community.sqlite', 'data/secrets/fixture.key',
     'input_images/fixture.png', 'media/fixture.mkv', '.env', 'community-service/container/service.json',
-    'community-service/test/fixture.mjs', 'web/node_modules/fixture.js', 'web/dist-operator/index.html',
+    'community-service/test/fixture.mjs', 'community-service/test/runtime/fixture.mjs',
+    'web/node_modules/fixture.js', 'web/dist-operator/index.html',
     'web/public/private.png', 'web/src/service.json', 'community-service/src/.env.local'];
   for (const name of [...included, ...excluded]) {
     const path = resolve(fixture, name);
@@ -287,7 +300,7 @@ test('Dockerfile-specific context allowlist excludes scanner, media and private 
     for (const name of excluded) assert.equal(files.includes('context/' + name), false, name);
     const permitted = ['community-service', 'web'];
     assert.equal(files.some(name => name.startsWith('context/') && name.split('/')[1] && !permitted.includes(name.split('/')[1])), false);
-    assert.equal(files.some(name => /\/(node_modules|data|secrets|models|input_images|dist|dist-operator|test|tests)\//.test(name) ||
+    assert.equal(files.some(name => /\/(node_modules|data|secrets|models|input_images|dist|dist-operator|tests)\//.test(name) ||
       /\/(\.env[^/]*|[^/]*\.(sqlite|db|key|mkv|mp4))$/.test(name) || name.endsWith('/service.json')), false);
   } finally {
     spawnSync('docker', ['rm', '--force', name], { stdio: 'ignore', timeout: 15000 });

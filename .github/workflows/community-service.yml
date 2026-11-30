@@ -1,0 +1,52 @@
+name: Community service verification
+
+on:
+  pull_request:
+    paths: &community-paths
+      - .github/workflows/community-service.yml
+      - community-service/**
+      - web/**
+      - scanner/**
+      - tests/community*.py
+      - pyproject.toml
+      - uv.lock
+  push:
+    branches: [main]
+    paths: *community-paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Install locked dependencies
+        run: |
+          npm install --global pnpm@11.22.0
+          pnpm --dir community-service install --frozen-lockfile
+          pnpm --dir web install --frozen-lockfile
+          python3 -m venv "$RUNNER_TEMP/community-tools"
+          "$RUNNER_TEMP/community-tools/bin/pip" install uv==0.12.5
+          "$RUNNER_TEMP/community-tools/bin/uv" sync --locked --no-install-project --managed-python --python 3.11.16
+      - name: Verify the service and scanner integration
+        run: |
+          pnpm --dir community-service run typecheck
+          pnpm --dir community-service test
+      - name: Verify the published container
+        run: |
+          docker compose -f community-service/compose.yaml build community
+          pnpm --dir community-service test:container
+          COMMUNITY_RUNTIME_IMAGE=editarr-community:local node --test community-service/test/runtime/journeys.test.mjs
+      - name: Verify the operator console
+        run: |
+          pnpm --dir web exec playwright install --with-deps chromium
+          pnpm --dir web exec playwright test --config playwright.operator.config.ts

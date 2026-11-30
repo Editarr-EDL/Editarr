@@ -81,8 +81,8 @@ revision vote and per-handler usage tables were not carried into the baseline.
   tests cover every earlier version (1–5).
 
 Add a new numbered file for every later schema change; never edit an applied
-migration. Later migrations return to verified-backup-first upgrades: the offline
-`upgrade` command writes and verifies a backup at a new destination, then applies
+migration. Service startup and the offline `upgrade` command use the same
+verified-backup-first upgrade. Each writes and verifies a backup, then applies
 the pending migrations in one transaction that rolls back on failure. Include
 upgrade tests from every supported `community-master-1` version, and never reset
 a store or stamp an unknown schema.

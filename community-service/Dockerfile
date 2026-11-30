@@ -9,11 +9,16 @@ COPY community-service/src ./community-service/src
 COPY community-service/scripts/build-container.mjs ./community-service/scripts/build-container.mjs
 COPY web ./web
 RUN pnpm --dir community-service build:container
+COPY community-service/migrations ./community-service/migrations
+COPY community-service/test/runtime/schema.test.mjs community-service/test/runtime/startup-upgrade.test.mjs ./community-service/test/runtime/
+RUN node --test community-service/test/runtime/schema.test.mjs community-service/test/runtime/startup-upgrade.test.mjs
 
 FROM ${NODE_IMAGE} AS runtime
 ENV NODE_ENV=production HOST=0.0.0.0 PORT=8787 COMMUNITY_DATABASE=/data/community.sqlite
 WORKDIR /app
-RUN mkdir /data /backups /online-backups && chown node:node /data /backups /online-backups && chmod 700 /data /backups /online-backups
+RUN mkdir /data /backups /online-backups /upgrade-backups \
+    && chown node:node /data /backups /online-backups /upgrade-backups \
+    && chmod 700 /data /backups /online-backups /upgrade-backups
 COPY --from=build --chown=node:node /build/community-service/dist/runtime ./dist/runtime
 COPY --chown=node:node community-service/migrations ./migrations
 USER node
