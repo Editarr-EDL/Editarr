@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,14 +11,15 @@ const image = process.env.COMMUNITY_TEST_IMAGE ?? 'editarr-community:local';
 const migrationCount = readdirSync(new URL('../../migrations/', import.meta.url)).filter(name => /^\d{4}_.+\.sql$/.test(name)).length;
 const docker = (...arguments_) => execFileSync('docker', arguments_, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 60000 }).trim();
 
-async function healthy(origin) {
+async function healthy(origin, container) {
   const deadline = Date.now() + 15000;
   while (Date.now() < deadline) {
     try { if ((await fetch(`${origin}/health`, { signal: AbortSignal.timeout(1000) })).ok) return; }
     catch {}
     await new Promise(resolve => setTimeout(resolve, 100));
   }
-  throw new Error('container_health_timeout');
+  const logs = spawnSync('docker', ['logs', '--tail', '20', container], { encoding: 'utf8', timeout: 5000 });
+  throw new Error(['container_health_timeout', logs.stdout?.trim(), logs.stderr?.trim()].filter(Boolean).join('\n'));
 }
 
 test('native image safely initializes, survives hard restart and verifies an offline backup', async () => {
@@ -59,7 +60,7 @@ test('native image safely initializes, survives hard restart and verifies an off
     const binding = docker('port', name, '8787/tcp');
     assert.match(binding, /^127\.0\.0\.1:\d+$/);
     let origin = `http://${binding}`;
-    await healthy(origin);
+    await healthy(origin, name);
     assert.equal((await fetch(`${origin}/ready`)).status, 503);
     assert.equal((await fetch(`${origin}/v1/identity`)).status, 503);
     assert.equal((await fetch(`${origin}/admin/`)).status, 503);
@@ -75,7 +76,7 @@ test('native image safely initializes, survives hard restart and verifies an off
     docker('kill', '--signal', 'KILL', name);
     docker('start', name);
     origin = `http://${docker('port', name, '8787/tcp')}`;
-    await healthy(origin);
+    await healthy(origin, name);
     docker('stop', '--time', '30', name);
     docker('run', '--rm', ...hardened, ...mounts, image, 'node', 'dist/runtime/manage.mjs', 'backup', '--confirm', '--destination', '/backups/verified.sqlite');
     const result = docker('run', '--rm', ...hardened, ...mounts, image, 'node', '--input-type=module', '-e', `
@@ -103,8 +104,12 @@ test('Compose upgrades a populated database and keeps a verified snapshot across
   const oldImage = `editarr-community:${project}`;
   const config = resolve(fixture, 'service.json');
   const secrets = resolve(fixture, 'secrets.json');
-  writeFileSync(config, JSON.stringify({ enabled: false, trustedTunnel: false, requestBytes: 8192, variables: {} }), { mode: 0o600 });
-  writeFileSync(secrets, '{}', { mode: 0o600 });
+  writeFileSync(config, JSON.stringify({ enabled: false, trustedTunnel: false, requestBytes: 8192, variables: {} }));
+  writeFileSync(secrets, '{}');
+  // Compose mounts these synthetic files individually. The private fixture directory
+  // limits host access, while the container can read them under a different UID.
+  chmodSync(config, 0o644);
+  chmodSync(secrets, 0o644);
   const environment = { ...process.env, COMMUNITY_CONFIG_FILE: config, COMMUNITY_SECRETS_FILE: secrets,
     COMMUNITY_PORT: '0', COMMUNITY_IMAGE_TAG: project, COMMUNITY_RESTORE_VOLUME: `${project}_restore` };
   const compose = (...arguments_) => execFileSync('docker', ['compose', '--project-name', project,
@@ -165,9 +170,9 @@ test('Compose upgrades a populated database and keeps a verified snapshot across
     assert.equal(before.Mounts.some(mount => mount.Destination === '/backups'), false);
     assert.equal(before.Mounts.find(mount => mount.Destination === '/etc/community/service.json').RW, false);
     assert.equal(before.Mounts.find(mount => mount.Destination === '/run/secrets/community_service').RW, false);
-    assert.equal(docker('exec', container, 'node', '-p', 'process.versions.node.split(".")[0]'), '24');
     const initialOrigin = `http://${compose('port', 'community', '8787')}`;
-    await healthy(initialOrigin);
+    await healthy(initialOrigin, container);
+    assert.equal(docker('exec', container, 'node', '-p', 'process.versions.node.split(".")[0]'), '24');
     assert.equal((await fetch(`${initialOrigin}/health`)).status, 200);
     for (const route of ['/ready', '/v1/identity', '/admin/', '/v1/discord/callback']) {
       assert.equal((await fetch(`${initialOrigin}${route}`)).status, 503, route);
@@ -178,7 +183,7 @@ test('Compose upgrades a populated database and keeps a verified snapshot across
     assert.notEqual(container, before.Id);
     assert.notEqual(JSON.parse(docker('inspect', container))[0].Image, before.Image);
     const origin = `http://${compose('port', 'community', '8787')}`;
-    await healthy(origin);
+    await healthy(origin, container);
     assert.equal((await fetch(`${origin}/ready`)).status, 503);
     assert.match(docker('logs', container), /community_upgrade_complete snapshot=pre-upgrade-v1-to-v/);
     assert.equal(docker('exec', container, 'node', '--input-type=module', '-e', `
@@ -186,7 +191,7 @@ test('Compose upgrades a populated database and keeps a verified snapshot across
       assert.deepEqual(readdirSync('migrations').filter(name => name.endsWith('.sql')).sort(), ${JSON.stringify(migrations)});
       assert.ok(existsSync('dist/runtime/assets/index.html')); console.log('packaged_resources_verified');`), 'packaged_resources_verified');
     compose('restart', 'community');
-    await healthy(`http://${compose('port', 'community', '8787')}`);
+    await healthy(`http://${compose('port', 'community', '8787')}`, container);
     compose('stop', 'community');
     assert.equal(docker('run', '--rm', '--network', 'none', '--read-only', '--user', '1000:1000',
       '--volume', `${project}_community-data:/data`,
