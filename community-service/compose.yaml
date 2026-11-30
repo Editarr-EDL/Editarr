@@ -20,9 +20,11 @@ services:
       COMMUNITY_CONFIG_FILE: /etc/community/service.json
       COMMUNITY_SECRETS_FILE: /run/secrets/community_service
       COMMUNITY_BACKUP_ROOT: /online-backups
+      COMMUNITY_UPGRADE_BACKUP_ROOT: /upgrade-backups
     volumes:
       - community-data:/data
       - community-online-backups:/online-backups
+      - community-upgrade-backups:/upgrade-backups
       - type: bind
         source: ${COMMUNITY_CONFIG_FILE:-./container/service.example.json}
         target: /etc/community/service.json
@@ -72,5 +74,6 @@ volumes:
   community-data:
   community-backups:
   community-online-backups:
+  community-upgrade-backups:
   community-restore:
     name: ${COMMUNITY_RESTORE_VOLUME:-editarr-community-restore}
