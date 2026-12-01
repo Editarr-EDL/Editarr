@@ -37,7 +37,7 @@ def rules() -> LabelRules:
         ("video/Violent Scene Dataset/Violence_Undetermined_Category/a.mp4", ["violence"], False),
         (
             "video/Violent Scene Dataset/Violence_Level2Extreme(Ex-V)/gore/a.mp4",
-            ["fear", "fear/hemophobia", "violence"],
+            ["fear", "fear/hemophobia", "violence", "violence/gore"],
             True,
         ),
         (

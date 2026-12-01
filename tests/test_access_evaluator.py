@@ -338,7 +338,7 @@ def test_model_and_backup_rows_by_default(capability, results):
 def test_capability_payload_lists_only_what_this_principal_may_attempt():
     session = build_access(Role.USER, revision=7)
     payload = capability_payload(session)
-    assert payload.version == "editarr-capabilities-10"
+    assert payload.version == "editarr-capabilities-11"
     assert payload.permission_revision == 7
     assert payload.principal.user_id == USER and payload.principal.credential is SESSION
     assert C.API_KEYS_ROTATE_OWN in payload.capabilities

@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 from sqlalchemy import text
 
+import scanner.api  # noqa: F401 - load the application before its route modules
 from scanner.db import (
     AuditEventRow,
     MediaItemExportRow,

@@ -3,6 +3,7 @@
 import atexit
 import os
 import shutil
+import subprocess
 import tempfile
 from pathlib import Path
 
@@ -27,6 +28,24 @@ CLEARED_VARIABLES = (
 )
 
 
+def _keep_real_uv_cache() -> None:
+    """Pin uv's shared package cache before HOME and XDG_CACHE_HOME are redirected.
+
+    The cache holds no Editarr data; packaging tests run `uv build --offline` and need
+    the cached build backend, which an empty scratch cache cannot provide.
+    """
+    if os.environ.get("UV_CACHE_DIR") or not (uv := shutil.which("uv")):
+        return
+    try:
+        cache = subprocess.run(
+            [uv, "cache", "dir"], check=True, capture_output=True, text=True, timeout=30
+        ).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return
+    if cache:
+        os.environ["UV_CACHE_DIR"] = cache
+
+
 def _isolate_user_locations() -> Path:
     """Point every per-user Editarr location at a private scratch root.
 
@@ -40,6 +59,7 @@ def _isolate_user_locations() -> Path:
     root = Path(tempfile.mkdtemp(prefix="editarr-tests-"))
     atexit.register(shutil.rmtree, root, ignore_errors=True)
     os.environ.setdefault(REAL_HOME_ENV, str(Path.home()))
+    _keep_real_uv_cache()
     locations = dict(ISOLATED_LOCATIONS)
     if os.name == "nt":
         locations.update(TEMP="tmp", TMP="tmp")

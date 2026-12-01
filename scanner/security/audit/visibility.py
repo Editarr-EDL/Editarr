@@ -139,6 +139,9 @@ ACTION_CAPABILITIES: Mapping[AuditAction, Required | ByAccount | ByDetail | None
                     "enrollment_start": _IDENTITY_ENROLL,
                     "enrollment_complete": _IDENTITY_ENROLL,
                     "enrollment_cancel": _IDENTITY_ENROLL,
+                    "reconnect_start": _IDENTITY_ENROLL,
+                    "reconnect_complete": _IDENTITY_ENROLL,
+                    "reconnect_cancel": _IDENTITY_ENROLL,
                     "disconnect": ByAccount(
                         Capability.COMMUNITY_IDENTITY_DISCONNECT_OWN,
                         Capability.COMMUNITY_IDENTITY_DISCONNECT_OTHER,

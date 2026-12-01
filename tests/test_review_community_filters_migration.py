@@ -232,9 +232,20 @@ def upgraded(tmp_path):
 def test_snapshot_filters_become_review_filters_after_existing_ones(upgraded):
     path, before = upgraded
     scan_filters = _read(path, _SCAN_FILTERS)
-    # Scan filters keep every value, including their positions; 0040 adds null columns.
-    assert [row[:-3] for row in scan_filters] == before["scan_filters"]
-    assert [row[-3:] for row in scan_filters] == [(None, None, None)]
+    # Scan filters keep every value, including their positions; later revisions only
+    # append columns: 0040's community columns are null, 0042's padding flag is off.
+    kept = len(before["scan_filters"][0])
+    assert [row[:kept] for row in scan_filters] == before["scan_filters"]
+    with sqlite3.connect(path) as database:
+        columns = [column[0] for column in database.execute(_SCAN_FILTERS).description]
+    assert [dict(zip(columns[kept:], row[kept:], strict=True)) for row in scan_filters] == [
+        {
+            "community_source_id": None,
+            "community_filter_id": None,
+            "community_edited": None,
+            "audio_padding_eligible": 0,
+        }
+    ]
     rows = _read(path, _FILTERS, "review-a")
     linked = [row for row in rows if row[0] in {item["filterId"] for item in MASTER}]
     assert [row[11] for row in rows] == list(range(len(rows)))

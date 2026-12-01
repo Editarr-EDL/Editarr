@@ -1,5 +1,5 @@
 /**
- * The capability catalog the server may grant (`editarr-capabilities-10`).
+ * The capability catalog the server may grant (`editarr-capabilities-11`).
  * `tests/test_web_capability_contract.py` keeps this list equal to the backend catalog.
  */
 export const CAPABILITIES = [

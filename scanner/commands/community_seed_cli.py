@@ -1,4 +1,4 @@
-"""Build attributed community seed bundles from the external archives and a reviewed catalog crosswalk."""
+"""Build attributed community seed bundles from the external archives and a catalog crosswalk."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import argparse
 import collections
 import json
 import re
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 from typing import Any
 
@@ -32,12 +32,17 @@ def _work_and_runtime(
     else:
         title, year_text = attribution["title"].rsplit(" (", 1)
         year, runtime = int(year_text.rstrip(")")), None
-    series = re.fullmatch(r"(.*) S\d+ E\d+: .*", title) if attribution.get("kind") == "episode" else None
+    series = (
+        re.fullmatch(r"(.*) S\d+ E\d+: .*", title) if attribution.get("kind") == "episode" else None
+    )
     work = {
-        "title": series[1] if series else title, "year": year,
+        "title": series[1] if series else title,
+        "year": year,
         "kind": "episode" if series else "movie",
-        "tmdb": match.get("tmdb"), "tvdb": match.get("tvdb"),
-        "season": match.get("season"), "episode": match.get("episode"),
+        "tmdb": match.get("tmdb"),
+        "tvdb": match.get("tvdb"),
+        "season": match.get("season"),
+        "episode": match.get("episode"),
     }
     return work, _ms(runtime * 60) if runtime else None
 
@@ -66,7 +71,11 @@ def prepare_source(
             start, end = _ms(cue["start_seconds"]), _ms(cue["end_seconds"])
             category, subcategory = cue.get("category"), cue.get("subcategory")
             severity, action = cue.get("severity"), cue.get("edit_action")
-            if subcategory not in taxonomy.get(category or "", []) or severity not in {"low", "medium", "high"}:
+            if subcategory not in taxonomy.get(category or "", []) or severity not in {
+                "low",
+                "medium",
+                "high",
+            }:
                 reason = "incomplete_or_unknown_classification"
             elif action not in {"skip", "mute"}:
                 reason = "unsupported_action"
@@ -75,25 +84,45 @@ def prepare_source(
             elif not matched:
                 reason = "unmatched_work"
             else:
-                filters.append({
-                    "startMs": start, "endMs": end, "category": category, "subcategory": subcategory,
-                    "severity": severity, "action": action, "sourceCueIndex": index,
-                })
+                filters.append(
+                    {
+                        "startMs": start,
+                        "endMs": end,
+                        "category": category,
+                        "subcategory": subcategory,
+                        "severity": severity,
+                        "action": action,
+                        "sourceCueIndex": index,
+                    }
+                )
                 continue
             counts[reason] += 1
             issues.append({"sourceCueIndex": index, "reason": reason})
         if not matched or issues or record.get("issues"):
-            queue.append({
-                "sourceRecordId": record_id, "title": record["attribution"]["title"],
-                "sourceUrl": record["attribution"]["source_url"], "match": match, "issues": issues,
-                "sourceIssues": record.get("issues", []),
-            })
+            queue.append(
+                {
+                    "sourceRecordId": record_id,
+                    "title": record["attribution"]["title"],
+                    "sourceUrl": record["attribution"]["source_url"],
+                    "match": match,
+                    "issues": issues,
+                    "sourceIssues": record.get("issues", []),
+                }
+            )
         if filters:
-            seeds.append({
-                "sourceRecordId": record_id, "work": work, "sourceRuntimeMs": duration,
-                "provenance": {"attribution": record["attribution"], "sync": record.get("sync"), "match": match},
-                "filters": filters,
-            })
+            seeds.append(
+                {
+                    "sourceRecordId": record_id,
+                    "work": work,
+                    "sourceRuntimeMs": duration,
+                    "provenance": {
+                        "attribution": record["attribution"],
+                        "sync": record.get("sync"),
+                        "match": match,
+                    },
+                    "filters": filters,
+                }
+            )
             counts["seed_records"] += 1
             counts["seed_entries"] += len(filters)
     return (
@@ -108,7 +137,9 @@ def main() -> None:
     args = parser.parse_args()
     directory = args.directory
     crosswalk = json.loads((directory / "catalog-crosswalk.json").read_text(encoding="utf-8"))
-    taxonomy = json.loads((_ROOT / "community-service/src/artifact/taxonomy.json").read_text(encoding="utf-8"))
+    taxonomy = json.loads(
+        (_ROOT / "community-service/src/artifact/taxonomy.json").read_text(encoding="utf-8")
+    )
     reports = {}
     for source in _SOURCES:
         slug = source.lower()

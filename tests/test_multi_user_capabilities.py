@@ -251,8 +251,8 @@ def test_enforcing_filter_policy_requires_fresh_owner_authentication():
 
 
 def test_contract_digest_is_pinned_to_its_version():
-    assert CAPABILITY_CONTRACT_VERSION == "editarr-capabilities-10"
-    assert contract_digest() == "3fbadef64c0239432704aad73b77b1668dfcf86253222051480d8370af25f866"
+    assert CAPABILITY_CONTRACT_VERSION == "editarr-capabilities-11"
+    assert contract_digest() == "5e1012306b7c0279baaf75ce93e20801d9515c556307ce2d5e0efb4578124905"
 
 
 def test_every_web_fixture_names_the_current_contract_version():

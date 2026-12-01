@@ -218,9 +218,9 @@ def test_0013_upgrade_retires_receipts_and_votes_and_keeps_publications(tmp_path
 def test_0036_upgrade_keeps_imported_scans_and_every_legacy_row(tmp_path):
     path = _data_path(tmp_path)
     _seed_0036(path)
-    scans = _scans(path)
+    columns, scans = _scans(path)
     original = _upgrade_with_backup(path, tmp_path)
-    assert _scans(path) == scans
+    assert _scans(path, columns)[1] == scans
     with sqlite3.connect(path) as database:
         assert _table(database, "retired_community_imports") == original["community_imports"]
         assert (

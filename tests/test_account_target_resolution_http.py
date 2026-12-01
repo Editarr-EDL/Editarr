@@ -57,6 +57,8 @@ COMMUNITY_BODIES = {
     identity.ProfileUpdate: {"json": {"display_name": "Probe", "operation_id": "probe"}},
     identity.RotationConfirmation: {"json": {"confirmed": True}},
     identity.RecoveryStart: {"json": {"confirmed": True, "old_key_id": "sha256:" + "0" * 64}},
+    identity.ReconnectConfirmation: {"json": {"confirmed": True}},
+    identity.ReconnectCompletion: {"json": {"confirmed": True, "state_id": "0" * 64}},
 }
 REQUESTS |= {
     (operation.method, identity.users_router.prefix + operation.path): COMMUNITY_BODIES[
