@@ -68,16 +68,31 @@ def _device_id(user_id: int) -> str:
     return f"editarr-review-{user_id}"
 
 
-def _playback(db: Session, device_id: str) -> JellyfinPlayback:
-    credentials = root.get_jellyfin_credentials(db)
+def _release(db: Session) -> tuple[str, str] | None:
+    """Read Jellyfin's credentials, then end the request's transaction and release its connection.
+
+    Call this after all other database work: Jellyfin calls and streamed segments are slow,
+    and holding a SQLite connection across them would keep scan workers from committing.
+    """
+    try:
+        return root.get_jellyfin_credentials(db)
+    finally:
+        db.close()
+
+
+def _credentials(db: Session) -> tuple[str, str]:
+    """Like `_release`, but refuse playback when Jellyfin is not configured."""
+    credentials = _release(db)
     if not credentials:
         raise root._review_http_error("playback_unavailable", "Configure Jellyfin first", 409)
-    return JellyfinPlayback(*credentials, device_id=device_id)
+    return credentials
 
 
-def _stop(db: Session, session: ReviewPlaybackSession) -> None:
+def _stop(credentials: tuple[str, str] | None, session: ReviewPlaybackSession) -> None:
+    if not credentials:
+        return
     try:
-        with _playback(db, session.device_id) as client:
+        with JellyfinPlayback(*credentials, device_id=session.device_id) as client:
             client.stop(session.item_id, session.stream, session.position_seconds)
     except Exception:  # noqa: BLE001 - stopping is best effort; Jellyfin also times out idle transcodes
         pass
@@ -125,8 +140,9 @@ def api_start_review_playback(
             "playback_requires_jellyfin_account", "Link your account to Jellyfin to play reviews"
         )
     device_id = _device_id(user_id)
+    credentials = _credentials(caller.db)
     try:
-        with _playback(caller.db, device_id) as client:
+        with JellyfinPlayback(*credentials, device_id=device_id) as client:
             stream = client.start(
                 item_id, media_source_id, body.max_height, jellyfin_user, body.audio_stream_index
             )
@@ -144,7 +160,7 @@ def api_start_review_playback(
         stream=stream,
     )
     for evicted in registry.add(session):
-        _stop(caller.db, evicted)
+        _stop(credentials, evicted)
     query = f"?{stream.playlist_query}" if stream.playlist_query else ""
     return ReviewPlaybackStarted(
         session_id=session.id,
@@ -187,7 +203,7 @@ def api_review_playback_stream(
             "playback_session_not_found", "Playback stream not found", 404
         )
     query = without_secrets(request.url.query)
-    client = _playback(db, session.device_id)
+    client = JellyfinPlayback(*_credentials(db), device_id=session.device_id)
     try:
         upstream = client.open_stream(session.item_id, path, query)
     except JellyfinError as exc:
@@ -241,12 +257,13 @@ def api_review_playback_progress(
     """Keep the session alive and report the position to Jellyfin."""
     session = _session(session_id, request, access)
     session.position_seconds = body.position_seconds
-    with _playback(db, session.device_id) as client:
+    credentials = _credentials(db)
+    with JellyfinPlayback(*credentials, device_id=session.device_id) as client:
         client.report(
             "progress", session.item_id, session.stream, body.position_seconds, body.paused
         )
     for expired in registry.expire():
-        _stop(db, expired)
+        _stop(credentials, expired)
     return Response(status_code=204)
 
 
@@ -260,5 +277,5 @@ def api_stop_review_playback(
     """End the caller's playback session and its Jellyfin transcode."""
     session = _session(session_id, request, access)
     registry.remove(session.id)
-    _stop(db, session)
+    _stop(_release(db), session)
     return Response(status_code=204)

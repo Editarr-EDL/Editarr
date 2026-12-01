@@ -1,14 +1,19 @@
 """Interactive review playback proxies its owner's Jellyfin HLS stream without the API key."""
 
 import json
+import sqlite3
+from contextlib import closing
 
 import httpx
 import pytest
+from sqlalchemy import event
 
 import scanner.api  # noqa: F401 - load the application before its route modules
+from scanner.db import get_db
 from scanner.http import review_playback_api
 from scanner.integrations import jellyfin_playback
 from scanner.integrations.jellyfin_hls import StreamPathRejected, rewrite_playlist
+from scanner.persistence.repository import repository_settings
 from scanner.runtime.review_playback_sessions import registry
 from tests.multi_user_access_support import ADMIN, PEER_USER, USER
 from tests.test_review_access_http import app as review_app  # noqa: F401
@@ -17,12 +22,21 @@ from tests.test_review_access_http import seeded_review
 SECRET = "SECRET-KEY"
 
 
+class JellyfinCalls(list):
+    """Requests the stand-in Jellyfin received, with hooks run inside each request and
+    while a segment's body streams."""
+
+    on_request = staticmethod(lambda _request: None)
+    on_stream = staticmethod(lambda _request: None)
+
+
 @pytest.fixture
 def jellyfin(monkeypatch):
-    calls: list[httpx.Request] = []
+    calls = JellyfinCalls()
 
     def handle(request: httpx.Request) -> httpx.Response:
         calls.append(request)
+        calls.on_request(request)
         path = request.url.path
         if path.endswith("/PlaybackInfo"):
             item = path.split("/")[2]
@@ -63,9 +77,13 @@ def jellyfin(monkeypatch):
             )
             return httpx.Response(200, text=body, headers={"content-type": "application/x-mpegURL"})
         if path.endswith("/hls1/main/0.ts"):
-            return httpx.Response(
-                200, content=b"segment-bytes", headers={"content-type": "video/mp2t"}
-            )
+
+            def segment():
+                yield b"segment-"
+                calls.on_stream(request)
+                yield b"bytes"
+
+            return httpx.Response(200, content=segment(), headers={"content-type": "video/mp2t"})
         return httpx.Response(204)
 
     original = jellyfin_playback.JellyfinPlayback
@@ -221,6 +239,75 @@ def test_stop_ends_the_jellyfin_transcode(app, jellyfin):
         "GET", f"/api/review-playback/{session}/stream/master.m3u8", app.accounts.cookie(USER)
     )
     assert gone.status_code == 404
+
+
+def test_playback_releases_the_database_before_calling_jellyfin(app, jellyfin, monkeypatch):
+    """Routes end their transaction before Jellyfin I/O, so a scan worker can commit.
+
+    The test database uses the production rollback journal, where an open read transaction
+    holds a SHARED lock that stops writers committing. pysqlite's legacy mode begins no
+    transaction for reads, so each ORM transaction is made a real SQLite transaction here.
+    """
+    engine = app.accounts.engine
+    engine.dispose()
+    event.listen(engine, "connect", lambda dbapi, _record: setattr(dbapi, "isolation_level", None))
+    event.listen(engine, "begin", lambda connection: connection.exec_driver_sql("BEGIN"))
+    path = app.accounts.path
+    with closing(sqlite3.connect(path)) as setup, setup:
+        assert setup.execute("PRAGMA journal_mode").fetchone() == ("delete",)
+        setup.execute("CREATE TABLE playback_writes (path TEXT NOT NULL)")
+
+    def credentials(db):
+        assert repository_settings.get_jellyfin_credentials(db) is not None
+        return "http://jf.test", SECRET
+
+    monkeypatch.setattr(review_playback_api.root, "get_jellyfin_credentials", credentials)
+    route_sessions = []
+
+    def database():
+        with app.accounts.factory() as session:
+            route_sessions.append(session)
+            yield session
+
+    app.client.app.dependency_overrides[get_db] = database
+    failures: list[str] = []
+
+    def in_request(request: httpx.Request) -> None:
+        if any(session.in_transaction() for session in route_sessions):
+            failures.append(f"{request.url.path}: route transaction open")
+
+    def in_stream(request: httpx.Request) -> None:
+        in_request(request)
+        with closing(sqlite3.connect(path, timeout=0.2, isolation_level=None)) as writer:
+            try:
+                writer.execute("BEGIN IMMEDIATE")
+                writer.execute("INSERT INTO playback_writes VALUES (?)", (request.url.path,))
+                writer.execute("COMMIT")
+            except sqlite3.OperationalError as exc:
+                failures.append(f"{request.url.path} body: {exc}")
+
+    jellyfin.on_request, jellyfin.on_stream = in_request, in_stream
+    review = seeded_review(app, USER, "unlocked")
+    started = start(app, USER, review.id)
+    assert started.status_code == 200, started.text
+    base = f"/api/review-playback/{started.json()['session_id']}"
+    headers = app.accounts.cookie(USER)
+    assert app.send("GET", f"{base}/stream/main.m3u8", headers).status_code == 200
+    segment = app.send("GET", f"{base}/stream/hls1/main/0.ts", headers)
+    assert segment.content == b"segment-bytes"
+    unsafe = app.accounts.unsafe_cookie(USER)
+    progress = app.send(
+        "POST", f"{base}/progress", unsafe, {"position_seconds": 3, "paused": False}
+    )
+    assert progress.status_code == 204, progress.text
+    assert app.send("DELETE", base, unsafe).status_code == 204
+
+    assert failures == [], "\n".join(failures)
+    assert {"PlaybackInfo", "main.m3u8", "0.ts", "Progress", "ActiveEncodings"} <= {
+        call.url.path.rsplit("/", 1)[-1] for call in jellyfin
+    }
+    with closing(sqlite3.connect(path)) as check:
+        assert check.execute("SELECT COUNT(*) FROM playback_writes").fetchone() == (1,)
 
 
 def test_playlist_rewrite_keeps_uris_inside_the_item():
