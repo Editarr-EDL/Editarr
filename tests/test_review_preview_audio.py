@@ -3,13 +3,20 @@
 import io
 import json
 import subprocess
+from dataclasses import replace
 from pathlib import Path
 
 import av
 import pytest
 
+from scanner.db import ScanFindingRow, ScanRow
+from scanner.http import review_preview_api
+from scanner.modeling.model_audio_tracks import AudioSelection
+from scanner.models import JellyfinMediaItem
+from scanner.pipeline.audio_tracks import probe_audio_tracks
 from scanner.runtime.mute_preview import render_video_preview
 from scanner.runtime.runtime_support import resolve_ffmpeg
+from scanner.runtime.scan_version import ScanVersionChanged
 from tests.multi_user_access_support import USER
 from tests.scan_access_http import LIBRARY_A, guid
 from tests.test_review_access_http import app  # noqa: F401
@@ -98,3 +105,82 @@ def test_video_preview_supports_a_source_without_audio(preview_media, tmp_path):
     with av.open(io.BytesIO(preview)) as clip:
         assert len(clip.streams.audio) == 0
         assert next(clip.decode(video=0)).width == 64
+
+
+def _mute_peak(preview):
+    with av.open(io.BytesIO(preview)) as clip:
+        return max(float(abs(frame.to_ndarray()).max()) for frame in clip.decode(audio=0))
+
+
+def test_padding_only_draft_preview_keeps_analyzed_audio(app, preview_media, monkeypatch):  # noqa: F811
+    app.file("padding-track-review.mkv").write_bytes(preview_media.read_bytes())
+    scan_id, _ = app.seed_scan(USER, "padding-track-review", status="complete")
+    with app.accounts.factory() as db:
+        scan = db.get(ScanRow, scan_id)
+        path = Path(scan.resolved_local_path)
+        scan.scan_audio = True
+        scan.audio_findings_unpadded = True
+        scan.duration_seconds = 3
+        recorded = probe_audio_tracks(path).select(1)
+        scan.analyzed_audio_selection_json = AudioSelection.from_selection(
+            recorded
+        ).model_dump_json()
+        item = scan.media_item
+        item_id = item.jellyfin_id
+        app.items[item_id] = JellyfinMediaItem(
+            id=item_id, library_id=item.library_id, name=item.name,
+            item_type="Movie", path=str(path), duration_seconds=3,
+        )
+        db.add(ScanFindingRow(
+            scan_id=scan_id, source="audio", start_seconds=0.5, end_seconds=1.5,
+            category="language", subcategory="swearing", severity="medium",
+            edit_action="mute", selected=True,
+        ))
+        db.commit()
+
+    headers = app.accounts.unsafe_cookie(USER)
+    target = f"/api/library-items/{item_id}/reviews"
+    created = app.send("POST", target, headers, {
+        "name": "Track Review", "memberships": [{"scan_id": scan_id, "role": "audio"}],
+        "audio_padding_seconds": 0.1,
+    })
+    assert created.status_code == 201, created.text
+    review = created.json()
+    cue = review["filters"][0]
+    assert cue["audio_padding_eligible"]
+    saved = app.send(
+        "GET", f"/api/reviews/{review['id']}/filters/{cue['id']}/mute-preview", headers
+    )
+    assert saved.status_code == 200, saved.text
+    assert _mute_peak(saved.content) < 0.001
+
+    payload = {
+        key: cue[key] for key in (
+            "source_scan_id", "source_finding_id", "source", "edit_action",
+            "start_seconds", "end_seconds",
+        )
+    } | {"review_id": review["id"], "audio_padding_seconds": 0.2}
+    preview = app.send("POST", target + "/preview", headers, payload)
+    assert preview.status_code == 200, preview.text
+    assert _mute_peak(preview.content) < 0.001
+    explicit = app.send("POST", target + "/preview", headers, payload | {"audio_track_index": 2})
+    assert explicit.status_code == 200, explicit.text
+    assert _mute_peak(explicit.content) > 0.02
+
+    def failed_generation(_path):
+        raise ScanVersionChanged("Media disappeared before generation capture")
+
+    with monkeypatch.context() as generation_patch:
+        generation_patch.setattr(review_preview_api, "file_generation", failed_generation)
+        changed_file = app.send("POST", target + "/preview", headers, payload)
+    assert changed_file.status_code == 409, changed_file.text
+    assert changed_file.json()["detail"]["code"] == "target_changed"
+
+    with app.accounts.factory() as db:
+        stale = replace(recorded, track=replace(recorded.track, language="fra"))
+        scan = db.get(ScanRow, scan_id)
+        scan.analyzed_audio_selection_json = AudioSelection.from_selection(stale).model_dump_json()
+        db.commit()
+    refused = app.send("POST", target + "/preview", headers, payload)
+    assert refused.status_code == 422, refused.text
+    assert refused.json()["detail"]["code"] == "review_preview_failed"

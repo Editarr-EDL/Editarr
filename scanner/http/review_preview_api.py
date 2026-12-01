@@ -34,14 +34,16 @@ from scanner.persistence.repository.media_identity_store import (
 )
 from scanner.persistence.repository.review_access import PREVIEW, TIMING, ReviewAccess, not_found
 from scanner.persistence.repository.review_audio_padding import padded_audio_interval
+from scanner.persistence.repository.review_policy import prepare_review_policy
 from scanner.persistence.repository.review_version_evidence import (
     ReviewMediaProof,
     capture_media_proof,
     use_review_media_proof,
     version_file_matches,
 )
+from scanner.pipeline.audio_tracks import AudioTrack
 from scanner.runtime.scan_version import ScanVersionChanged, file_generation, generation_token
-from scanner.runtime.version_reuse_audio import select_target_audio
+from scanner.runtime.version_reuse_audio import analyzed_selection, select_target_audio
 from scanner.security.access.api_shapes import AccessErrorCode
 from scanner.security.access.authorization import require
 from scanner.security.access.capability_ids import Capability as C
@@ -94,6 +96,7 @@ class PreviewClip:
     end: float
     version_ids: tuple[str, ...] = ()
     generation: tuple[int, ...] | None = None
+    analyzed_track: AudioTrack | None = None
 
 
 def _target_path(db: Session, target: ReviewTarget) -> Path:
@@ -123,6 +126,22 @@ def _matches_finding(finding: ScanFindingRow | None, request: DraftFilterPreview
         request.start_seconds,
         request.end_seconds,
         request.edit_action,
+    )
+
+
+def _matches_saved_scan_filter(
+    db: Session, review: SavedReviewRow, request: DraftFilterPreview
+) -> bool:
+    """Recognize the exact rendered cue in a saved review after retiming or policy."""
+    if request.source_finding_id is None:
+        return False
+    policy = prepare_review_policy(db, review)
+    return not policy.missing_evidence and any(
+        (cue.source_scan_id, cue.source_finding_id, cue.source, cue.edit_action,
+         cue.start_seconds, cue.end_seconds)
+        == (request.source_scan_id, request.source_finding_id, request.source, request.edit_action,
+            request.start_seconds, request.end_seconds)
+        for cue in policy.filters
     )
 
 
@@ -207,11 +226,12 @@ def _authorize_saved_draft(
     resource: ResourceRef,
 ) -> None:
     """Allow saved evidence with the review's preview grant; other clips need cue editing."""
-    _saved_preview_media(caller.db, request.review_id, target)
-    if request.audio_padding_seconds is not None:
-        saved = caller.db.get(SavedReviewRow, request.review_id)
-        if request.audio_padding_seconds != saved.audio_padding_seconds:
-            require(caller.access, TIMING, resource)
+    saved = _saved_preview_review(caller.db, request.review_id, target)
+    if (
+        request.audio_padding_seconds is not None
+        and request.audio_padding_seconds != saved.audio_padding_seconds
+    ):
+        require(caller.access, TIMING, resource)
     if request.community_link_id is not None:
         _, original = _draft_community(caller, target, request)
         if not original:
@@ -222,13 +242,15 @@ def _authorize_saved_draft(
         if (request.source_finding_id is not None)
         else None
     )
-    if not _matches_finding(finding, request) and not _matches_saved_community_filter(
-        caller.db, request
+    if not (
+        _matches_finding(finding, request)
+        or _matches_saved_scan_filter(caller.db, saved, request)
+        or _matches_saved_community_filter(caller.db, request)
     ):
         require(caller.access, CUES, resource)
 
 
-def _saved_preview_media(db, review_id, target):
+def _saved_preview_review(db: Session, review_id: str, target: ReviewTarget) -> SavedReviewRow:
     """Require the draft target to match its saved review before reading any media bytes."""
     row = db.get(SavedReviewRow, review_id)
     source = target.source
@@ -238,7 +260,7 @@ def _saved_preview_media(db, review_id, target):
         row.media_source_id,
     ) != (source.server_id, source.item_id, source.media_source_id or ""):
         raise not_found()
-    return row.media_item
+    return row
 
 
 def _preview_clip(
@@ -248,7 +270,7 @@ def _preview_clip(
     db = caller.db
     source = target.source
     if review_id is not None:
-        media = _saved_preview_media(db, review_id, target)
+        media = _saved_preview_review(db, review_id, target).media_item
     else:
         media = (
             db.query(MediaItemRow)
@@ -276,6 +298,7 @@ def _preview_clip(
     duration = source.duration_seconds
     edited = not original_community_clip
     generation = None
+    analyzed_track = None
     padding = 0.0
     if request.source_scan_id is not None:
         scan = db.get(ScanRow, request.source_scan_id)
@@ -292,7 +315,14 @@ def _preview_clip(
             raise not_found()
         association = verified_target(db, scan, media.id, source.media_source_id)
         validate_target_role(association, role)
-        if association is None and repository._resolved_scan_path(scan) != path:
+        if request.audio_track_index is None and scan.analyzed_audio_selection_json is not None:
+            recorded = analyzed_selection(scan)
+            if recorded is None:
+                raise _preview_failed()
+            analyzed_track = recorded.track
+        if analyzed_track is not None or (
+            association is None and repository._resolved_scan_path(scan) != path
+        ):
             generation = file_generation(str(path))
         matches = (
             matches_target(association, path)
@@ -335,7 +365,7 @@ def _preview_clip(
     if end <= start:
         raise ValueError("The filter does not have a range within the media")
     return PreviewClip(
-        path, source.path, start, end, tuple(sorted(versions)), generation
+        path, source.path, start, end, tuple(sorted(versions)), generation, analyzed_track
     )
 
 
@@ -359,6 +389,12 @@ def _verify_preview_file(
         for version_id in clip.version_ids:
             if not version_file_matches(get_version(db, version_id), clip.path, db=db):
                 raise _target_changed()
+
+
+def _preview_failed():
+    return root._review_http_error(
+        "review_preview_failed", "Unable to render the filter preview", 422
+    )
 
 
 @router.post("/api/library-items/{item_id}/reviews/preview")
@@ -397,6 +433,8 @@ def api_draft_filter_preview(
                 capture_review_media=bool(scan_ids),
                 store_prepared=False,
             )
+    except ScanVersionChanged as exc:
+        raise _target_changed() from exc
     except ValueError as exc:
         raise root._review_mutation_error(exc) from exc
 
@@ -407,18 +445,19 @@ def api_draft_filter_preview(
     try:
         proof = capture_media_proof(clip.path) if clip.version_ids else None
         _verify_preview_file(caller.db, clip, request.target_generation, proof)
-        if request.audio_track_index is None:
-            content = render(clip.path, clip.start, clip.end)
-        else:
-            audio = select_target_audio(clip.path, request.audio_track_index)
-            content = render(
-                clip.path, clip.start, clip.end, audio_stream_index=audio.track.stream_index
-            )
+        track_index = request.audio_track_index
+        if clip.analyzed_track is not None:
+            track_index = clip.analyzed_track.stream_index
+        options = {}
+        if track_index is not None:
+            audio = select_target_audio(clip.path, track_index)
+            if clip.analyzed_track is not None and audio.track != clip.analyzed_track:
+                raise ValueError("The analyzed audio track has changed")
+            options["audio_stream_index"] = audio.track.stream_index
+        content = render(clip.path, clip.start, clip.end, **options)
         _verify_preview_file(caller.db, clip, request.target_generation, proof)
     except (OSError, RuntimeError, ValueError) as exc:
-        raise root._review_http_error(
-            "review_preview_failed", "Unable to render the filter preview", 422
-        ) from exc
+        raise _preview_failed() from exc
     return Response(
         content=content,
         media_type="audio/mpeg" if mute else "video/mp4",

@@ -211,6 +211,34 @@ def test_padding_edits_require_timing_permission(app, mute_renders):
     assert inherited.json()["audio_padding_seconds"] == default_padding
 
 
+def test_padding_only_previews_use_saved_retimed_cues_with_timing_permission(app, mute_renders):
+    target, _scan_id, review = _create_review(app, raw=True)
+    route = f"/api/reviews/{review['id']}"
+    headers = app.accounts.unsafe_cookie(USER)
+    save = _save_body(review)
+    save["filters"][0] |= {"start_seconds": 0.5, "end_seconds": 0.6}
+    saved = app.send("PUT", route, headers, save)
+    assert saved.status_code == 200, saved.text
+    review = saved.json()
+    cue = review["filters"][0]
+    assert cue["audio_padding_eligible"]
+
+    app.accounts.set_override(USER, C.REVIEWS_CUES_EDIT_OWN, OverrideEffect.DENY)
+    changed_padding = _draft_preview(review, cue, 0.3)
+    preview = app.send("POST", target + "/preview", headers, changed_padding)
+    assert preview.status_code == 200, preview.text
+    assert mute_renders == [pytest.approx((0.2, 0.9))]
+
+    edited_cue = app.send(
+        "POST", target + "/preview", headers, changed_padding | {"start_seconds": 0.4}
+    )
+    assert edited_cue.status_code == 403, edited_cue.text
+    app.accounts.set_override(USER, C.REVIEWS_TIMING_EDIT_OWN, OverrideEffect.DENY)
+    denied = app.send("POST", target + "/preview", headers, changed_padding)
+    assert denied.status_code == 403, denied.text
+    assert len(mute_renders) == 1
+
+
 def test_legacy_review_keeps_its_copied_timing_basis(app, mute_renders):
     target, scan_id, review = _create_review(app, raw=False)
     with app.accounts.factory() as db:
