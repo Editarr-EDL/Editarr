@@ -41,7 +41,7 @@ from scanner.repository import (
 from scanner.runtime.scan_version import file_generation
 from scanner.runtime.version_reuse_audio import analyzed_selection, select_target_audio
 
-from .community_import_targets import validate_target_role, verified_target
+from .community_import_targets import review_duration, validate_target_role, verified_target
 from .repository_paths import (
     resolve_local_path,
 )
@@ -225,8 +225,9 @@ def render_saved_review_filter_preview(
             start_seconds, end_seconds, prepared.audio_padding_seconds, duration_seconds=duration
         )
     end_seconds = max(start_seconds, end_seconds or (start_seconds + 1.0))
-    if scan.duration_seconds is not None:
-        end_seconds = min(end_seconds, scan.duration_seconds)
+    target_duration = review_duration(scan, row.media_item_id, row.media_source_id)
+    if target_duration is not None:
+        end_seconds = min(end_seconds, target_duration)
     options = {}
     if audio is not None:
         current = select_target_audio(scan_path, audio.track.stream_index)
