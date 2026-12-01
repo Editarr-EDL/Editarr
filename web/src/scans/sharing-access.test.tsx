@@ -89,6 +89,14 @@ it("queues an approved contribution without sending when retry is not granted", 
   expect(api.retryPublication).not.toHaveBeenCalled();
 });
 
+it("does not automatically retry an approval held by an installation mismatch", async () => {
+  vi.mocked(api.approveSharingPreview).mockResolvedValue({ ...pendingPublication,
+    state: "paused", errorCode: "publication_installation_mismatch" });
+  await open(); await prepare(); approve();
+  expect(await screen.findByRole("button", { name: "Retry saved contribution" })).toBeDisabled();
+  expect(api.retryPublication).not.toHaveBeenCalled();
+});
+
 it.each([false, true])("keeps management independent of viewer enrollment with held=%s", async held => {
   access.grants = new Set(["community.publications.check.other", "community.publications.retry.other"]);
   vi.mocked(api.fetchSharingContext).mockResolvedValue({ ...sharingContextFixture(), sourceOwnerId: 2,
@@ -130,6 +138,21 @@ it("lets the connected owner manage a saved historical connection failure", asyn
   expect(screen.getByRole("button", { name: "Retry saved contribution" })).toBeEnabled();
   expect(screen.getByRole("button", { name: "Check outcome" })).toBeEnabled();
   expect(screen.getByRole("region", { name: "Publication status" })).not.toHaveTextContent("held until reconnect");
+});
+it("keeps check and local cancellation available for a submission from another installation", async () => {
+  access.grants = new Set(["community.publications.check.own", "community.publications.retry.own", "community.publications.retract.own"]);
+  const held = { ...pendingPublication, ownerId: 1, state: "paused" as const, errorCode: "publication_installation_mismatch" };
+  vi.mocked(api.fetchSharingContext).mockResolvedValue({ ...sharingContextFixture(), sourceOwnerId: 1,
+    accessVerified: true, accessError: null, jobs: [held] });
+  await open();
+  fireEvent.click(within(await screen.findByRole("region", { name: "Saved publications" })).getByRole("button"));
+  expect(screen.getByRole("region", { name: "Publication status" })).toHaveTextContent("Retrying requires the original installation");
+  expect(screen.getByRole("button", { name: "Check outcome" })).toBeEnabled();
+  expect(screen.getByRole("button", { name: "Cancel publication" })).toBeEnabled();
+  const retry = screen.getByRole("button", { name: "Retry saved contribution" });
+  expect(retry).toBeDisabled();
+  fireEvent.click(retry);
+  expect(api.retryPublication).not.toHaveBeenCalled();
 });
 it("cancels a held unsent publication locally without checking or retrying", async () => {
   access.grants = new Set(["community.publications.check.other", "community.publications.retract.other"]);

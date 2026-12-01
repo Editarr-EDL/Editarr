@@ -12,10 +12,7 @@ from scanner.db import CommunityOperationRow, CommunityPublicationRow, get_db
 from scanner.formats.community.codec import ResourceBounds
 from scanner.integrations.community.activity_access import PUBLISH_REVIEW, ActivityAccess
 from scanner.integrations.community.donation_sources import SourceRef
-from scanner.integrations.community.publication_status import (
-    publication_available,
-    publication_status,
-)
+from scanner.integrations.community.publication_status import publication_status
 from scanner.integrations.community.sharing import SharingService
 from scanner.integrations.community.sharing_context import SharingSource
 from scanner.integrations.community.transport import CommunityFailure
@@ -191,8 +188,7 @@ def source_publications(db, access, source):
             connection = (
                 identity_connection(db, reference, operation.service_url) if reference else None
             )
-            available = publication_available(operation, connection)
-            return publication_status(operation, payload, available=available)
+            return publication_status(operation, payload, connection)
 
         try:
             jobs.append(authority.run(status))

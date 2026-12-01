@@ -179,7 +179,9 @@ def test_padding_clamps_audio_preview_and_export_at_the_same_bounds(app, mute_re
     ] == unchanged
 
 
-def test_padding_uses_approved_playback_runtime_for_mixed_review(app, mute_renders):
+@pytest.fixture
+def mixed_cut_review(app):
+    """Save a review with a 50-second import approved for the local 60-second cut."""
     from scanner.http import review_export_api
 
     app.client.app.include_router(review_export_api.router)
@@ -217,7 +219,15 @@ def test_padding_uses_approved_playback_runtime_for_mixed_review(app, mute_rende
     save["mcf_document"] = review["mcf_document"] | {"material_end_seconds": 60}
     saved = app.send("PUT", route, headers, save)
     assert saved.status_code == 200, saved.text
-    review = saved.json()
+    return target, imported_id, saved.json()
+
+
+def test_padding_uses_approved_playback_runtime_for_mixed_review(
+    app, mute_renders, mixed_cut_review
+):
+    target, imported_id, review = mixed_cut_review
+    route = f"/api/reviews/{review['id']}"
+    headers = app.accounts.unsafe_cookie(USER)
     late = review["base_filters"][-1]
     assert (late["start_seconds"], late["end_seconds"]) == (59.8, 59.85)
     assert late["audio_padding_eligible"]
@@ -246,6 +256,28 @@ def test_padding_uses_approved_playback_runtime_for_mixed_review(app, mute_rende
 
     with app.accounts.factory() as db:
         assert db.get(ScanRow, imported_id).duration_seconds == 50
+
+
+@pytest.mark.parametrize("kind", ["edl", "mcf"])
+def test_retained_padding_uses_captured_playback_runtime(app, mixed_cut_review, kind):
+    from scanner.db import MediaItemExportRow
+    from scanner.persistence.repository.export_retained import prepare_retained_export
+
+    _target, _imported_id, review = mixed_cut_review
+    published = app.send(
+        "POST", f"/api/reviews/{review['id']}/exports/{kind}", app.accounts.unsafe_cookie(USER),
+        {"revision": review["revision"]},
+    )
+    assert published.status_code == 200, published.text
+    with app.accounts.factory() as db:
+        row = db.get(MediaItemExportRow, published.json()["id"])
+        snapshot = json.loads(row.snapshot_json)
+        assert snapshot["duration_seconds"] == 60
+        assert {entry["scan"]["duration_seconds"] for entry in snapshot["review"]["scans"]} == {
+            50,
+            60,
+        }
+        assert prepare_retained_export(db, row, snapshot) == row.content_bytes
 
 
 def test_padding_edits_require_timing_permission(app, mute_renders):
