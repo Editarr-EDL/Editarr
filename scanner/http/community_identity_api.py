@@ -15,11 +15,12 @@ from enum import StrEnum
 
 from fastapi import APIRouter, Depends, Response
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
 from scanner.db import get_db
 from scanner.integrations.community.client import CommunityClient, absent_status
+from scanner.integrations.community.reconnect import CommunityReconnect
 from scanner.integrations.community.recovery import CommunityRecovery
 from scanner.integrations.community.rotation import CommunityRotation
 from scanner.integrations.community.transport import (
@@ -89,12 +90,25 @@ class RecoveryStart(RotationConfirmation):
     old_key_id: str = Field(pattern=r"^sha256:[0-9a-f]{64}$")
 
 
+class ReconnectConfirmation(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    confirmed: bool = Field(strict=True)
+
+
+class ReconnectCompletion(ReconnectConfirmation):
+    state_id: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
 class Change(StrEnum):
     """The `change` detail of an audited `community.identity.change`."""
 
     ENROLLMENT_START = "enrollment_start"
     ENROLLMENT_COMPLETE = "enrollment_complete"
     ENROLLMENT_CANCEL = "enrollment_cancel"
+    RECONNECT_START = "reconnect_start"
+    RECONNECT_COMPLETE = "reconnect_complete"
+    RECONNECT_CANCEL = "reconnect_cancel"
     DISCONNECT = "disconnect"
     PROFILE_RENAME = "profile_rename"
     PROFILE_RENAME_CANCEL = "profile_rename_cancel"
@@ -119,6 +133,7 @@ _UNCONFIGURED_CONNECTION = {
 }
 _UNCONFIGURED_RECOVERY = {"configured": False, "identity": None, "pending": None, "completed": None}
 _ABSENT_RECOVERY = {"configured": True, "identity": None, "pending": None, "completed": None}
+_UNCONFIGURED_RECONNECT = _UNCONFIGURED_CONNECTION | {"pendingReconnect": None}
 
 
 @dataclass(frozen=True)
@@ -128,6 +143,7 @@ class Operation:
     `absent` answers a read for an account without an identity, and `unconfigured`
     answers it when no service is configured; a route without them refuses instead.
     Only `create` routes reserve an identity for an account that has none.
+    `extra_action` adds a second capability check for an operation on the same account.
     """
 
     method: str
@@ -139,6 +155,7 @@ class Operation:
     create: bool = False
     absent: Callable[[str], dict] | None = None
     unconfigured: dict | None = None
+    extra_action: ActionPair | None = None
 
 
 OPERATIONS: tuple[Operation, ...] = (
@@ -188,6 +205,25 @@ OPERATIONS: tuple[Operation, ...] = (
         _ENROLL,
         lambda client, _: client.cancel(),
         change=Change.ENROLLMENT_CANCEL,
+    ),
+    Operation(
+        "GET", "/reconnect", _VIEW, lambda client, _: client.status(),
+        absent=absent_status, unconfigured=_UNCONFIGURED_RECONNECT,
+    ),
+    Operation(
+        "POST", "/reconnect/start", _ENROLL,
+        lambda client, _: CommunityReconnect(client).start(),
+        ReconnectConfirmation, Change.RECONNECT_START, extra_action=_KEYS,
+    ),
+    Operation(
+        "POST", "/reconnect/complete", _ENROLL,
+        lambda client, body: CommunityReconnect(client).complete(body.state_id),
+        ReconnectCompletion, Change.RECONNECT_COMPLETE, extra_action=_KEYS,
+    ),
+    Operation(
+        "DELETE", "/reconnect", _ENROLL,
+        lambda client, _: CommunityReconnect(client).cancel(),
+        change=Change.RECONNECT_CANCEL, extra_action=_KEYS,
     ),
     Operation("GET", "/profile", _VIEW, lambda client, _: client.refresh(), absent=absent_status),
     Operation(
@@ -332,6 +368,8 @@ async def _perform(operation: Operation, caller: _Caller, user_id: int | None, b
             else resolve_account(caller.db, caller.access, user_id, operation.action)
         )
         require(caller.access, operation.action, target)
+        if operation.extra_action is not None:
+            require(caller.access, operation.extra_action, target)
         if getattr(body, "confirmed", True) is not True:
             return JSONResponse(
                 {"code": "confirmation_required", "retryable": False},

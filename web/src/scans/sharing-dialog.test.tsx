@@ -4,7 +4,7 @@ import * as api from "../api/api-community-sharing";
 import { CommunityApiError } from "../api/api-community";
 import { fetchVersionAliases } from "../api/api-community-masters";
 import { ShareAction } from "./sharing-dialog";
-import { pendingPublication, sharingContextFixture, sharingPreviewFixture } from "./sharing-test-fixtures";
+import { pendingPublication, planesTmdbUrl, sharingContextFixture, sharingPreviewFixture, submissionPreviewFixture } from "./sharing-test-fixtures";
 
 vi.mock("../auth/auth-gate", async (original) => {
   const { ownerPrincipal } = await import("../settings/users/users.test-support");
@@ -193,6 +193,102 @@ it("accepts a typed episode URL when the media has no file-identity proof", asyn
     provider: "tmdb", entity_type: "episode", reference: "https://www.themoviedb.org/tv/12/season/0/episode/2", series_reference: "12",
     episode_numbers: [{ scheme: "aired", season: 0, number: 2 }],
   } }), expect.any(AbortSignal));
+});
+
+function jellyfinMovie(): api.SharingContext {
+  const context = sharingContextFixture();
+  return { ...context, mediaIdentitySource: "jellyfin", mediaIdentity: {
+    ...context.mediaIdentity!, entity_type: "movie", identifiers: [
+      { provider: "tmdb", entity_type: "movie", value: "2609", provenance: "jellyfin" },
+      { provider: "tvdb", entity_type: "movie", value: "2531", provenance: "jellyfin" },
+    ],
+  } };
+}
+
+it("uses both library movie IDs for the preview and retains provider-specific overrides", async () => {
+  vi.mocked(api.fetchSharingContext).mockResolvedValue(jellyfinMovie());
+  await open("review");
+  expect(screen.getByText("TMDB movie 2609 · TVDB movie 2531")).toBeVisible();
+  expect(screen.getByText("Media IDs from Jellyfin")).toBeVisible();
+  expect(screen.queryByLabelText("TMDB/TVDB ID or URL")).not.toBeInTheDocument();
+  await prepare();
+  expect(api.prepareSharingPreview).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ media: null }), expect.any(AbortSignal));
+  expect(api.approveSharingPreview).not.toHaveBeenCalled();
+
+  fireEvent.click(screen.getByRole("button", { name: "Edit details" }));
+  fireEvent.click(screen.getByRole("button", { name: "Use another media ID" }));
+  const reference = screen.getByLabelText("TMDB/TVDB ID or URL");
+  expect(reference).toHaveValue("2609");
+  fireEvent.change(reference, { target: { value: "101" } });
+  fireEvent.change(screen.getByLabelText("Provider"), { target: { value: "tvdb" } });
+  expect(reference).toHaveValue("2531");
+  fireEvent.change(screen.getByLabelText("Provider"), { target: { value: "tmdb" } });
+  expect(reference).toHaveValue("101");
+  await prepare();
+  expect(api.prepareSharingPreview).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({
+    media: { provider: "tmdb", entity_type: "movie", reference: "101" },
+  }), expect.any(AbortSignal));
+
+  fireEvent.click(screen.getByRole("button", { name: "Use library media IDs" }));
+  expect(screen.queryByLabelText("TMDB/TVDB ID or URL")).not.toBeInTheDocument();
+  await prepare();
+  expect(api.prepareSharingPreview).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ media: null }), expect.any(AbortSignal));
+  fireEvent.click(screen.getByRole("button", { name: "Use another media ID" }));
+  expect(screen.getByLabelText("TMDB/TVDB ID or URL")).toHaveValue("101");
+});
+
+it("displays a series-only TVDB association without treating the series ID as an episode ID", async () => {
+  const context = sharingContextFixture();
+  vi.mocked(api.fetchSharingContext).mockResolvedValue({ ...context, mediaIdentitySource: "jellyfin", mediaIdentity: {
+    ...context.mediaIdentity!, entity_type: "episode", identifiers: [],
+    series_identifiers: [{ provider: "tvdb", entity_type: "series", value: "911", provenance: "jellyfin" }],
+    episode_numbers: [{ scheme: "aired", season: 0, number: 2 }],
+  } });
+  await open();
+  expect(screen.getByText("TVDB series 911 · S00E02")).toBeVisible();
+  await prepare();
+  expect(api.prepareSharingPreview).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ media: null }), expect.any(AbortSignal));
+  fireEvent.click(screen.getByRole("button", { name: "Edit details" }));
+  fireEvent.click(screen.getByRole("button", { name: "Use another media ID" }));
+  expect(screen.getByLabelText("Provider")).toHaveValue("tvdb");
+  expect(screen.getByLabelText("Entity")).toHaveValue("episode");
+  expect(screen.getByLabelText("TMDB/TVDB ID or URL")).toHaveValue("");
+  expect(screen.getByLabelText("TVDB series ID")).toHaveValue("911");
+  expect(screen.getByLabelText("Aired season")).toHaveValue(0);
+  expect(screen.getByLabelText("Aired episode")).toHaveValue(2);
+  expect(screen.getByRole("button", { name: "Share contribution" })).toBeDisabled();
+});
+
+it("keeps a manual entry when a source refresh finds library IDs", async () => {
+  vi.mocked(api.fetchSharingContext).mockResolvedValue({ ...sharingContextFixture(), mediaIdentity: null });
+  vi.mocked(api.approveSharingPreview).mockRejectedValue(new CommunityApiError("preview_stale", false, 409));
+  await open();
+  fireEvent.change(screen.getByLabelText("TMDB/TVDB ID or URL"), { target: { value: "101" } });
+  await prepare();
+  vi.mocked(api.fetchSharingContext).mockResolvedValue(jellyfinMovie());
+  fireEvent.click(screen.getByRole("button", { name: "Share contribution" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("The source changed");
+  expect(await screen.findByLabelText("TMDB/TVDB ID or URL")).toHaveValue("101");
+  await prepare();
+  expect(api.prepareSharingPreview).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({
+    media: { provider: "tmdb", entity_type: "movie", reference: "101" },
+  }), expect.any(AbortSignal));
+});
+
+it("renders a submission preview after entering the Planes, Trains and Automobiles TMDB URL", async () => {
+  vi.mocked(api.fetchSharingContext).mockResolvedValue({ ...sharingContextFixture(), mediaIdentity: null });
+  vi.mocked(api.prepareSharingPreview).mockResolvedValue(submissionPreviewFixture());
+  await open("review");
+  fireEvent.change(screen.getByLabelText("TMDB/TVDB ID or URL"), { target: { value: planesTmdbUrl } });
+  const summary = within(await prepare());
+  expect(summary.getByText("Planes, Trains and Automobiles (1987) · Theatrical")).toBeVisible();
+  expect(summary.getByRole("row", { name: "Language 1" })).toBeVisible();
+  expect(screen.getByText("TMDB movie 2609")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Share contribution" })).toBeEnabled();
+  expect(api.prepareSharingPreview).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+    media: { provider: "tmdb", entity_type: "movie", reference: planesTmdbUrl },
+  }), expect.any(AbortSignal));
+  expect(api.approveSharingPreview).not.toHaveBeenCalled();
 });
 
 it.each([false, true])("allows in-flight cancellation without overriding a committed result (late cancel: %s)", async (lateCancel) => {

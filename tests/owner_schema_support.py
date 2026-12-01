@@ -13,6 +13,7 @@ def undo_community_master_migration(connection) -> None:
     """Reverse recent schema changes on a fixture without the features' data."""
     with Operations.context(MigrationContext.configure(connection)):
         for name in (
+            "0042_review_audio_padding",
             "0041_mcf_1_1_1",
             "0040_review_community_filters",
             "0039_review_community_sources",

@@ -99,6 +99,21 @@
   background: #181e28;
 }
 .review-timeline-summary h3, .review-filter-toolbar h3 { margin: 0; }
+.review-audio-padding {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding: 10px 12px;
+  border: 1px solid #363f4e;
+  border-radius: 8px;
+  background: #181e28;
+}
+.review-audio-padding h3, .review-audio-padding p { margin: 0; }
+.review-audio-padding h3 { margin-block-end: 4px; }
+.review-audio-padding-input { max-inline-size: min(100%, 12em); margin: 0; }
+.review-audio-padding > .form-error { flex-basis: 100%; }
 .review-filter-list {
   display: grid;
   gap: 10px;

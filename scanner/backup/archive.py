@@ -31,12 +31,12 @@ MAX_PATH = 256
 MAX_DATABASE = 64 * 1024**3
 MAX_OTHER = 64 * 1024**2
 MAX_TOTAL = 80 * 1024**3
-IDENTITY_FILES = ("identity.json", "current.key", "pending.key")
+IDENTITY_FILES = ("identity.json", "current.key", "pending.key", "reconnect-history.json")
 # The owner's identity keeps the incoming directory's names; every other account's
 # home is archived under its own reference.
 INCOMING_MEMBERS = tuple(f"secrets/community/{name}" for name in IDENTITY_FILES)
 HOME_MEMBER = re.compile(
-    r"secrets/community-identities/([0-9a-f]{32})/(identity\.json|current\.key|pending\.key)"
+    r"secrets/community-identities/([0-9a-f]{32})/(identity\.json|current\.key|pending\.key|reconnect-history\.json)"
 )
 ALLOWED_MEMBERS = frozenset((DATABASE, *EXTERNAL_FILES, *INCOMING_MEMBERS))
 
@@ -350,6 +350,7 @@ def export_backup(
                     *(
                         ["community-enrollment-confirmation"]
                         if (identity_manifest.get("client_state") or {}).get("pending")
+                        or identity_manifest.get("reconnect")
                         else []
                     ),
                     *(["local-csrf-key"] if "secrets/auth-csrf.key" in external else []),

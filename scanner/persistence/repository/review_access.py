@@ -297,6 +297,11 @@ class ReviewAccess:
                 after = after.model_dump() if after else None
             if before != after:
                 require(self.access, ActionPair(own, other), target)
+        if (
+            draft.audio_padding_seconds is not None
+            and draft.audio_padding_seconds != stored.audio_padding_seconds
+        ):
+            require(self.access, TIMING, target)
         self._require_community_changes(stored, draft, target)
         from .review_community_drafts import require_draft_edits
         from .review_policy import validate_policy_draft
@@ -305,7 +310,9 @@ class ReviewAccess:
         base_draft = validate_policy_draft(self.db, self.db.get(SavedReviewRow, review_id), draft)
         # Read-only provenance is not editable content and must not count as a change.
         before = {
-            value.id: value.model_dump(exclude={"label_edited", "community"})
+            value.id: value.model_dump(
+                exclude={"label_edited", "community", "audio_padding_eligible"}
+            )
             for value in stored.base_filters
         }
         after = {value.id: value.model_dump() for value in base_draft}

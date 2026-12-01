@@ -27,6 +27,7 @@ export type CommunityConnection = {
   rotationStatus?: "not_committed";
   authorizationUrl?: string;
   pendingRecovery?: boolean;
+  pendingReconnect?: { installationId: string; keyId: string; stateId: string | null; expiresAt: number; canReauthorize?: boolean } | null;
 };
 
 export type CommunityRecoveryStatus = {
@@ -80,6 +81,13 @@ export const completeCommunityEnrollment = (stateId: string, options?: Community
   method: "POST", headers: { "Content-Type": "application/json" },
   body: JSON.stringify({ state_id: stateId, confirmed: true }),
 }, false, options);
+export const startCommunityReconnect = (options?: CommunityRequest) => request("reconnect/start", {
+  method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ confirmed: true }),
+}, false, options);
+export const completeCommunityReconnect = (stateId: string, options?: CommunityRequest) => request("reconnect/complete", {
+  method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ confirmed: true, state_id: stateId }),
+}, false, options);
+export const cancelCommunityReconnect = (options?: CommunityRequest) => request("reconnect", { method: "DELETE" }, false, options);
 export const renameCommunityProfile = (displayName: string, operationId: string, options?: CommunityRequest) => request("profile", {
   method: "PATCH", headers: { "Content-Type": "application/json" },
   body: JSON.stringify({ display_name: displayName, operation_id: operationId }),

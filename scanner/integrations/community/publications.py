@@ -27,7 +27,7 @@ from scanner.security.community_artifact_v3_signatures import submission_request
 from .client import CommunityClient
 from .master_service import MasterService, encode
 from .publication_status import REJECTED as _REJECTED
-from .publication_status import publication_status
+from .publication_status import publication_hold_reason, publication_status
 from .submissions import PreparedSubmission, approve_submission
 from .transport import CommunityFailure
 
@@ -148,6 +148,15 @@ class PublicationOutbox:
             ) or (reference.kind == "scan" and scan_id != reference.identifier):
                 raise CommunityFailure("publication_source_mismatch")
             with write_lock(self.db):
+                connection = self.client.connection(populate_existing=True)
+                if connection is None or (
+                    connection.service_url, connection.contributor_id, connection.installation_id,
+                    connection.key_id,
+                ) != (
+                    identity.service_url, identity.contributor_id, identity.installation_id,
+                    identity.key_id,
+                ):
+                    raise CommunityFailure("identity_conflict")
                 signed = approve_submission(
                     self.db.get_bind(),
                     prepared,
@@ -209,12 +218,7 @@ class PublicationOutbox:
         connection = identity_connection(
             self.db, self.client.home.credential_ref, operation.service_url, populate_existing=True
         )
-        output = publication_status(
-            operation,
-            payload,
-            available=connection is not None
-            and connection.contributor_id == operation.contributor_id,
-        )
+        output = publication_status(operation, payload, connection)
         self.db.rollback()
         return output
 
@@ -281,9 +285,10 @@ class PublicationOutbox:
                 operation.service_url,
                 populate_existing=True,
             )
-            if connection is None or connection.contributor_id is None:
-                raise CommunityFailure("not_connected")
-            identity = self.client._identity()
+            if publication_hold_reason(operation, connection) is not None:
+                return self.status(operation_id)
+            master = MasterService(self.client)
+            identity = master.identity()
             if (operation.service_url, operation.contributor_id, operation.installation_id) != (
                 self.client.transport.endpoint.url,
                 identity.contributor_id,
@@ -306,7 +311,7 @@ class PublicationOutbox:
 
             authority.run(submit) if authority is not None else submit()
             self.db.commit()
-            result = await MasterService(self.client).submit(body, submission_id)
+            result = await master.submit(body, submission_id, identity=identity)
             self._accept(operation_id, result)
         except CommunityFailure as error:
             self.db.rollback()

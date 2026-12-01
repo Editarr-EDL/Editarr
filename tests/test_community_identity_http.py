@@ -219,7 +219,10 @@ def test_disconnect_keeps_identity_files_and_reconnect_never_reenrolls(app, serv
     )
     home = _home(app, USER)
     contributor = store.load_or_create_installation_identity(home).contributor_id
-    before = {path.name: path.read_bytes() for path in home.root.iterdir() if path.is_file()}
+    identity_files = {store.MANIFEST_FILE, store.KEY_FILE, store.PENDING_FILE}
+    before = {
+        path.name: path.read_bytes() for path in home.root.iterdir() if path.name in identity_files
+    }
     requests = list(service.requests)
 
     async def no_network(*args, **kwargs):
@@ -233,7 +236,7 @@ def test_disconnect_keeps_identity_files_and_reconnect_never_reenrolls(app, serv
         assert app.ok("GET", "/api/community/connection", USER)["connected"] is False
     assert service.requests == requests
     assert {
-        path.name: path.read_bytes() for path in home.root.iterdir() if path.is_file()
+        path.name: path.read_bytes() for path in home.root.iterdir() if path.name in identity_files
     } == before
     reconnected = app.ok("POST", "/api/community/enrollment/start", USER)
     assert reconnected["connected"] is True and "authorizationUrl" not in reconnected

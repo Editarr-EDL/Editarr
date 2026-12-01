@@ -93,20 +93,22 @@ class MasterService:
     def service_url(self) -> str:
         return self.client.transport.endpoint.url
 
-    def identity(self):
+    def identity(self, pinned=None):
         """The connected identity; a pending key rotation blocks every signed request."""
-        identity = self.client._identity()
+        identity = self.client._identity() if pinned is None else pinned
         if not identity.contributor_id:
             raise CommunityFailure("not_connected")
         if identity.pending_replacement is not None:
             raise CommunityFailure("rotation_pending")
         return identity
 
-    async def _request(self, method, path, *, body=b"", operation_id=None, **options):
+    async def _request(
+        self, method, path, *, body=b"", operation_id=None, identity=None, **options,
+    ):
         return await self.client.transport.request(
             method,
             path,
-            identity=self.identity(),
+            identity=self.identity(identity),
             body=body,
             operation_id=operation_id,
             **options,
@@ -213,14 +215,15 @@ class MasterService:
         except MasterVerificationError as error:
             raise CommunityFailure("snapshot_invalid") from error
 
-    async def submit(self, body: bytes, submission_id: str) -> SubmissionResult:
-        """`POST /v1/submissions` with exact approved bytes and `submit-<submissionId>`."""
+    async def submit(self, body: bytes, submission_id: str, *, identity=None) -> SubmissionResult:
+        """Send exact approved bytes, optionally pinning the signer from an outbox check."""
         operation_id = "submit-" + require_token(submission_id, "invalid_submission")
         value = await self._request(
             "POST",
             "/v1/submissions",
             body=body,
             operation_id=operation_id,
+            identity=identity,
             response_bytes=SUBMISSION_RESPONSE_BYTES,
         )
         result = _completed(SubmissionResult, value)

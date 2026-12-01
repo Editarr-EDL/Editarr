@@ -5,7 +5,7 @@ import json
 from datetime import datetime, timezone
 from pathlib import Path
 
-from sqlalchemy import create_engine, event
+from sqlalchemy import MetaData, Table, create_engine, event
 
 from scanner.db import (
     ArchivedConnectionRow,
@@ -57,16 +57,25 @@ def create_unversioned_fixture(path: Path):
                 [tuple(row) for row in baseline["required_seeds"]["mcf_severity_defaults"]],
             )
 
+            fixture_tables = MetaData()
+
             def add_rows(rows):
                 for row in rows:
-                    columns = {
-                        column[1]
-                        for column in connection.exec_driver_sql(
-                            f"PRAGMA table_info({row.__table__.name})"
-                        )
-                    }
-                    values = {key: value for key, value in vars(row).items() if key in columns}
-                    connection.execute(row.__table__.insert().values(**values))
+                    current = row.__table__
+                    table = Table(
+                        current.name, fixture_tables, autoload_with=connection, resolve_fks=False,
+                    )
+                    values = {key: value for key, value in vars(row).items() if key in table.c}
+                    # Fill defaults for historical columns only, before using the frozen INSERT.
+                    for column in table.c:
+                        current_column = current.c.get(column.key)
+                        if current_column is None or column.key in values:
+                            continue
+                        if (default := current_column.default) is not None:
+                            values[column.key] = (
+                                default.arg(None) if default.is_callable else default.arg
+                            )
+                    connection.execute(table.insert().values(**values))
 
             add_rows(
                 [

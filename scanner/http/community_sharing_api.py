@@ -188,10 +188,7 @@ def source_publications(db, access, source):
             connection = (
                 identity_connection(db, reference, operation.service_url) if reference else None
             )
-            available = (
-                connection is not None and connection.contributor_id == operation.contributor_id
-            )
-            return publication_status(operation, payload, available=available)
+            return publication_status(operation, payload, connection)
 
         try:
             jobs.append(authority.run(status))
@@ -276,20 +273,8 @@ async def prepare_preview(
         sharing = sharing_service(db, access)
         source = SourceRef(kind, source_id)
         try:
-            if body.media:
-                media = body.media.identity()
-            else:
-                saved = sharing.confirmed_media(source)
-                media = normalize_manual(
-                    saved.entity_type,
-                    saved.identifiers,
-                    series_identifiers=saved.series_identifiers,
-                    episode_numbers=saved.episode_numbers,
-                    episode_span=saved.episode_span,
-                    release=saved.release,
-                    confirmed=True,
-                )
-            if media.input_requirement:
+            media = body.media.identity() if body.media else None
+            if media is not None and media.input_requirement:
                 raise CommunityFailure("media_identity_required")
         except ValueError as error:
             raise CommunityFailure("invalid_media_reference") from error

@@ -41,8 +41,7 @@ class ReviewExportContext:
     policy: PreparedReviewPolicy
     memberships: tuple[ReviewScanMembershipRow, ...]
     media: Path
-    # The runtime of the exported media; retained snapshots of a review without scans
-    # reuse it.
+    # Playback target runtime captured for retained regeneration.
     duration_seconds: float | None
 
 

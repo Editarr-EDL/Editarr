@@ -573,6 +573,10 @@ Request:
 - The request is the existing manual-sharing draft (`name`,
   `identity_confirmed`, `media`, `audio_source_scan_id`) plus `link_id` and
   `version_choice`.
+- With `media: null`, Editarr uses a usable saved association or the authorized
+  source's Jellyfin provider IDs. The sharing context identifies the origin,
+  and the preview shows the work and IDs that will be submitted. Enter a
+  `media` override to use a different association.
 - `version_choice` is required. The UI lists the aliases from
   `GET /api/community/aliases` (Theatrical first) and Other, which reveals
   an optional text field. No preview is requested until a version is chosen.

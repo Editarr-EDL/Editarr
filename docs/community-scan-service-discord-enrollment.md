@@ -46,3 +46,20 @@ key, use the separate recovery flow with fresh Discord authorization and explici
 local approval. Recovery replaces the key for that installation and preserves all
 other installations under the same contributor. After a successful rotation or
 recovery, create a new identity backup.
+
+## Reconnect as a new installation
+
+If the saved signing key no longer works and the Community service cannot recover
+its registration, use **Reconnect with Discord** in **Settings > Connections**.
+Editarr stages a fresh installation and signing key privately. Sign in with the
+Discord account you intend to use, return with the confirmation reference, and
+confirm in Editarr. A verified Discord account reuses its existing contributor
+profile when the service has one. A new account registration starts with its own
+contributor history. The service registers the fresh installation separately.
+
+Editarr keeps the previous registration and any saved signing key in its private
+identity history and backups. Reconnect keeps local scans, reviews and publication
+history. Unsent shares stay tied to the installation that approved them. Sharing
+under the new connection requires fresh consent. You can cancel before submitting
+confirmation. If confirmation is interrupted, retry the saved reference to check
+whether the service enrolled the candidate.

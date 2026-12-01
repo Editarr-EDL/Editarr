@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import type { ReviewMcfDocument, ReviewRepairSummary, SavedReview, SavedReviewSummary } from "../api/api-review-types";
-import { fetchSavedReview, fetchSavedReviews } from "../api/api-reviews";
+import { fetchReviewAudioPaddingDefault, fetchSavedReview, fetchSavedReviews } from "../api/api-reviews";
 import { ApiError } from "../api/api-transport";
-import { createReviewDraft, isReviewDraftDirty } from "./review-draft";
+import { createReviewDraft, isReviewDraftDirty, seedReviewDraftAudioPadding } from "./review-draft";
 import type { SavedReviewPanelProps } from "./review-workspace-state";
 import { useReviewLifetime } from "./review-access";
+import { FALLBACK_REVIEW_AUDIO_PADDING_SECONDS } from "./review-audio-padding";
 
 const reviewConflictOutcomes = {
   stale_review_revision: "stale",
@@ -42,6 +43,7 @@ export function useReviewSelection({ item, mediaSourceId, stableVersionId, impor
   const [draft, setDraft] = useState<ReturnType<typeof createReviewDraft> | null>(null);
   const [conflict, setConflict] = useState<"loading" | "ready" | "failed" | null>(null);
   const reviewLoadRequest = useRef(0);
+  const defaultAudioPadding = useRef(FALLBACK_REVIEW_AUDIO_PADDING_SECONDS);
   const lastReviewTarget = useRef<{ itemId: string; mediaSourceId: string | null; stableVersionId?: string } | null>(null);
   const isCurrent = useReviewLifetime();
   const knownRepairs = useRef(new Map<string, ReviewRepairSummary>());
@@ -103,6 +105,16 @@ export function useReviewSelection({ item, mediaSourceId, stableVersionId, impor
   };
 
   useEffect(() => {
+    const controller = new AbortController();
+    void fetchReviewAudioPaddingDefault(controller.signal).then(({ audio_padding_seconds: seconds }) => {
+      if (controller.signal.aborted || !isCurrent() || !Number.isFinite(seconds) || seconds < 0) return;
+      defaultAudioPadding.current = seconds;
+      setDraft((current) => current ? seedReviewDraftAudioPadding(current, seconds) : current);
+    }).catch(() => {});
+    return () => controller.abort();
+  }, []);
+
+  useEffect(() => {
     let active = true;
     void fetchSavedReviews(item.id, { media_source_id: mediaSourceId, stable_version_id: stableVersionId, sort, direction }).then((next) => {
       if (active) setReviews(withKnownRepairs(next));
@@ -133,7 +145,7 @@ export function useReviewSelection({ item, mediaSourceId, stableVersionId, impor
       setReviews(withKnownRepairs(next));
       const mostRecent = next[0];
       if (!mostRecent) {
-        setDraft(createReviewDraft(null, "", catalogMcfDocument()));
+        setDraft(createReviewDraft(null, "", catalogMcfDocument(), defaultAudioPadding.current));
         return;
       }
       if (mostRecent.repair) return;
@@ -188,6 +200,6 @@ export function useReviewSelection({ item, mediaSourceId, stableVersionId, impor
     }
   };
 
-  return { reviews, setReviews, selected, setSelected, draft, setDraft, conflict, setConflict, reviewLoadRequest,
+  return { reviews, setReviews, selected, setSelected, draft, setDraft, conflict, setConflict, reviewLoadRequest, defaultAudioPadding,
     selectReview, refreshAfterConflict, refreshReviews };
 }

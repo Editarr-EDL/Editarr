@@ -39,7 +39,7 @@ RULES: tuple[tuple[str, str], ...] = (
         r"/api/(edl|mcf|videoskip)-imports/|/api/mcf-registry",
         "Exports & imports",
     ),
-    (_REVIEW + "|" + _ITEM + "/reviews", "Reviews"),
+    (_REVIEW + "|" + _ITEM + "/reviews|/api/review-defaults/", "Reviews"),
     (r"/api/scans|" + _ITEM + "/scans", "Scans"),
     (r"/api/models|/api/settings/models", "Models"),
     (r"/api/credits-detections", "Credits"),

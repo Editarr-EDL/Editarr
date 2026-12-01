@@ -1,3 +1,5 @@
+import os
+import sys
 from threading import Event
 
 import pytest
@@ -213,6 +215,45 @@ def test_scheduler_marks_a_dead_dedicated_worker_orphaned(monkeypatch):
     assert repository.get_scan_queue_item_by_scan_id(check_db, scan.id) is not None
     check_db.close()
     assert cleaned == [(scan.id, "worker-token")]
+
+
+@pytest.mark.skipif(os.name != "posix", reason="requires a POSIX worker process group")
+def test_scheduler_keeps_a_live_worker_with_no_control_socket(monkeypatch):
+    factory = _queue_factory()
+    control = api.PROCESS_CONTROL
+    with control.launch_worker(
+        [sys.executable, "-c", "import time; time.sleep(10)"], "scan", "worker-token"
+    ) as process:
+        try:
+            with factory() as db:
+                scan, _entry = _enqueue_scan(db, "missing-worker-socket")
+                assert repository.reserve_scan_worker(db, scan.id, token="worker-token")
+                assert repository.record_scan_worker_process(
+                    db, scan.id, token="worker-token", pid=process.pid, pgid=process.pid
+                )
+
+            stop_event = Event()
+            check_process = control.worker_may_be_running
+            probes = []
+
+            def check_liveness(pid, pgid):
+                stop_event.set()
+                return check_process(pid, pgid)
+
+            monkeypatch.setattr(api, "SCAN_QUEUE_STOP_EVENT", stop_event)
+            monkeypatch.setattr(api, "get_session_factory", lambda: factory)
+            monkeypatch.setattr(control, "worker_may_be_running", check_liveness)
+            monkeypatch.setattr(api, "_worker_identity", lambda *args: probes.append(args))
+
+            api._scan_queue_worker()
+
+            assert not probes
+            with factory() as db:
+                row = db.get(ScanRow, scan.id)
+                assert row.status == "scanning"
+                assert row.worker_pid == process.pid
+        finally:
+            process.terminate()
 
 
 def test_scheduler_waits_to_orphan_a_scan_while_its_writer_is_alive(monkeypatch):

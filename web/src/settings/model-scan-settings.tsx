@@ -1,19 +1,14 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { fetchModelScanSettings, saveModelScanSettings } from "../api/api-model-scan-settings";
 import { useCan } from "../auth/auth-gate";
-
-// Shift the decimal exponent so values such as 1.001 seconds display as 1001 ms.
-function shiftDecimal(value: number, places: number): number {
-  const [coefficient, exponent = "0"] = String(value).split("e");
-  return Number(`${coefficient}e${Number(exponent) + places}`);
-}
+import { shiftDecimal } from "../shared/shift-decimal";
 
 export function ModelScanSettings() {
   const mayView = useCan("models.inventory.view");
-  return mayView ? <ScanSettingsCard /> : null;
+  return mayView ? <ReviewDefaultsCard /> : null;
 }
 
-function ScanSettingsCard() {
+function ReviewDefaultsCard() {
   const mayEdit = useCan("deployment.edit");
   const [savedMilliseconds, setSavedMilliseconds] = useState<number | null>(null);
   const [draft, setDraft] = useState("");
@@ -37,7 +32,7 @@ function ScanSettingsCard() {
       loadPadding(settings.audio_padding_seconds);
     }).catch((reason) => {
       if (!controller.signal.aborted) {
-        setError(reason instanceof Error ? reason.message : "Unable to load scan settings.");
+        setError(reason instanceof Error ? reason.message : "Unable to load review defaults.");
       }
     });
     return () => controller.abort();
@@ -52,21 +47,21 @@ function ScanSettingsCard() {
     try {
       const settings = await saveModelScanSettings(shiftDecimal(milliseconds, -3));
       loadPadding(settings.audio_padding_seconds);
-      setMessage("Scan settings saved.");
+      setMessage("Review defaults saved.");
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Unable to save scan settings.");
+      setError(reason instanceof Error ? reason.message : "Unable to save review defaults.");
     } finally {
       setSaving(false);
     }
   }
 
-  return <section className="settings-card" aria-labelledby="model-scan-settings-heading">
-    <div className="section-heading"><h2 id="model-scan-settings-heading">Scan Settings</h2></div>
+  return <section className="settings-card" aria-labelledby="review-defaults-heading">
+    <div className="section-heading"><h2 id="review-defaults-heading">Review Defaults</h2></div>
     {savedMilliseconds === null
-      ? (!error && <p role="status">Loading scan settings…</p>)
+      ? (!error && <p role="status">Loading review defaults…</p>)
       : <form className="model-scan-settings-form" onSubmit={(event) => void save(event)}>
         <label className="field">
-          <span>Audio padding (milliseconds)</span>
+          <span>Audio padding per side (milliseconds)</span>
           <input
             type="number"
             min={0}
@@ -79,9 +74,9 @@ function ScanSettingsCard() {
             onChange={(event) => { setDraft(event.target.value); setMessage(null); }}
           />
         </label>
-        <p className="muted-copy" id="audio-padding-description">Time added before and after each finding in a new audio scan.</p>
+        <p className="muted-copy" id="audio-padding-description">Default time added before and after eligible audio cues in new reviews.</p>
         {mayEdit && <div className="button-row">
-          <button type="submit" className="btn-primary" disabled={!canSave} aria-label="Save scan settings">
+          <button type="submit" className="btn-primary" disabled={!canSave} aria-label="Save review defaults">
             {saving ? "Saving…" : "Save"}
           </button>
         </div>}

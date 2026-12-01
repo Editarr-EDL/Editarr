@@ -57,6 +57,8 @@
 .review-filter-main { display: grid; gap: 3px; min-width: 0; overflow-wrap: break-word; }
 .review-filter-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .review-filter-time { font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; }
+.review-filter-padded-time { color: #bfd3fb; white-space: normal; }
+.review-filter-detected-time { font-variant-numeric: tabular-nums; }
 .review-filter-line .merged-descriptions, .merged-description-fallback { font-weight: 600; }
 .review-chip { display: inline-block; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 700; text-transform: lowercase; white-space: nowrap; }
 .review-chip.severity-high { color: #ff9aa9; background: #3c1820; }

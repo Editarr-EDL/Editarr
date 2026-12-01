@@ -15,6 +15,7 @@ from contextlib import closing, contextmanager
 from pathlib import Path, PurePosixPath
 
 from .community_identity import _locked, holds_identity
+from .community_reconnect import HISTORY_FILE, MAX_HISTORY_BYTES
 from .private_identity_files import (
     DIRECTORY,
     IdentityHome,
@@ -25,7 +26,7 @@ from .private_identity_files import (
 
 # Lock files and unpublished atomic-write temporaries.
 _DISPOSABLE = re.compile(
-    r"(identity|rotation)\.lock|\.(identity\.json|current\.key|pending\.key)-.+"
+    r"(identity|rotation)\.lock|\.(identity\.json|current\.key|pending\.key|reconnect-history\.json)-.+"
 )
 _OWNER_REFERENCE = (
     "SELECT credential_ref FROM community_identities "
@@ -164,7 +165,9 @@ def publish_incoming_identity(data_dir: Path, files: tuple[tuple[str, bytes], ..
                 shutil.rmtree(entry)
         if incoming.exists():
             held = {
-                entry.name: read_file(entry, 16_384)
+                entry.name: read_file(
+                    entry, MAX_HISTORY_BYTES if entry.name == HISTORY_FILE else 16_384,
+                )
                 for entry in incoming.iterdir()
                 if not _DISPOSABLE.fullmatch(entry.name)
             }

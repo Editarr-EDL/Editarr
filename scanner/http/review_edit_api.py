@@ -38,6 +38,7 @@ from scanner.repository import (
     retime_saved_review_draft,
     save_saved_review,
 )
+from scanner.settings.model_scan_settings import ModelScanSettings, default_review_audio_padding
 
 from .review_access import review_caller, run_review
 from .review_export_api import PublicationRequest, compatibility_export
@@ -45,6 +46,12 @@ from .review_preview_api import router as draft_preview_router
 
 router = APIRouter()
 router.include_router(draft_preview_router)
+
+
+@router.get("/api/review-defaults/audio-padding", response_model=ModelScanSettings)
+def api_default_review_audio_padding(_caller: ReviewAccess = Depends(review_caller)):
+    """Read the per-side padding used to initialize a new review."""
+    return ModelScanSettings(audio_padding_seconds=default_review_audio_padding())
 
 
 @router.get(

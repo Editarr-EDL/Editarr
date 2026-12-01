@@ -68,7 +68,9 @@ class CommunityRecovery:
             with locked(
                 private_directory(self.client.home), lock_name="rotation.lock", blocking=False
             ):
-                self._identity()
+                identity = self._identity()
+                if identity.reconnect is not None:
+                    raise CommunityFailure("reconnect_pending")
                 identity = prepare_recovery(
                     self.client.home, self.client.transport.endpoint.audience, old_key_id
                 )
@@ -96,6 +98,8 @@ class CommunityRecovery:
                 private_directory(self.client.home), lock_name="rotation.lock", blocking=False
             ):
                 identity = self._identity()
+                if identity.reconnect is not None:
+                    raise CommunityFailure("reconnect_pending")
                 if state_id is not None:
                     identity = bind_recovery(self.client.home, state_id)
                 record = identity.recovery

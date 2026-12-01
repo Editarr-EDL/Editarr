@@ -385,21 +385,23 @@ def test_run_scan_does_not_apply_review_time_defaults_to_audio_findings(
     save_model_scan_settings(tmp_path, ModelScanSettings(audio_padding_seconds=0.45))
 
     def fake_scan_audio_isolated(_audio_path, _video_id, **kwargs):
+        padding = kwargs["audio_padding_seconds"]
         captured["deny_words"] = kwargs.get("deny_words")
-        captured["audio_padding_seconds"] = kwargs["audio_padding_seconds"]
-        save_model_scan_settings(tmp_path, ModelScanSettings(audio_padding_seconds=0.7))
+        captured["audio_padding_seconds"] = padding
+        detected = FindingCreate(
+            video_id="scan-1",
+            category=McfCategoryFamily.LANGUAGE,
+            subcategory="swearing",
+            start_seconds=1.0 - padding,
+            end_seconds=2.0 + padding,
+            confidence=0.9,
+            label="dang",
+            source="audio",
+            selected=True,
+        )
         return [
-            FindingCreate(
-                video_id="scan-1",
-                category=McfCategoryFamily.LANGUAGE,
-                subcategory="swearing",
-                start_seconds=1.0,
-                end_seconds=2.0,
-                confidence=0.9,
-                label="dang",
-                source="audio",
-                selected=True,
-            )
+            detected,
+            detected.model_copy(update={"start_seconds": 4.0, "end_seconds": 4.0}),
         ]
 
     saved_findings: list[FindingCreate] = []
@@ -440,8 +442,9 @@ def test_run_scan_does_not_apply_review_time_defaults_to_audio_findings(
     )
 
     assert captured["deny_words"] is None
-    assert captured["audio_padding_seconds"] == 0.45
-    assert stage_values["audio_scan"]["audio_padding_seconds"] == 0.45
-    assert stage_values["audio_qwen"]["audio_padding_seconds"] == 0.45
-    assert len(saved_findings) == 1
-    assert saved_findings[0].selected is True
+    assert captured["audio_padding_seconds"] == 0.0
+    assert stage_values["audio_scan"]["audio_padding_seconds"] == 0.0
+    assert stage_values["audio_qwen"]["audio_padding_seconds"] == 0.0
+    [finding] = saved_findings
+    assert (finding.start_seconds, finding.end_seconds) == (1.0, 2.0)
+    assert finding.selected is True

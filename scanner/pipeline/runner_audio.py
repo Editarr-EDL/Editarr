@@ -1,9 +1,34 @@
 """Selected audio extraction, analysis, checkpoints, and actual-input recording."""
 
+import math
+
+from scanner.models import FindingCreate
 from scanner.runtime.worker_quit import FullApplicationQuitRequested
 from scanner.settings.capabilities import APPLE_SPEECH_MODEL
 
 from .processes import ScanCancelledError
+
+AUDIO_FINDING_PADDING_SECONDS = 0.0
+
+
+def _audio_findings_on_timeline(
+    findings: list[FindingCreate], *, offset: float, duration: float
+) -> list[FindingCreate]:
+    """Keep positive-length detected spans within the media's playback timeline."""
+    playable = []
+    for finding in findings:
+        if finding.end_seconds is None:
+            continue
+        start = finding.start_seconds + offset
+        end = finding.end_seconds + offset
+        if not math.isfinite(start) or not math.isfinite(end):
+            continue
+        start, end = max(0.0, start), min(duration, end)
+        if start < end:
+            playable.append(
+                finding.model_copy(update={"start_seconds": start, "end_seconds": end})
+            )
+    return playable
 
 
 def run_audio_stages(
@@ -14,7 +39,6 @@ def run_audio_stages(
     video_id,
     audio_model,
     audio_filter,
-    audio_padding_seconds,
     qwen_model,
     audio_selection,
     should_cancel,
@@ -98,23 +122,20 @@ def run_audio_stages(
             audio_model=audio_model,
             apple_speech_locale=apple_locale,
             audio_filter=audio_filter,
-            audio_padding_seconds=audio_padding_seconds,
+            audio_padding_seconds=AUDIO_FINDING_PADDING_SECONDS,
             qwen_model=qwen_model,
             transcript_cache_path_value=str(transcript_path),
             progress_callback=lambda fraction, message: emit("audio_scan", fraction, message),
             provenance_callback=lambda state: record_stage("audio_qwen", state),
             should_cancel=should_cancel,
         )
-        if playback_offset:
-            findings = [
-                finding.model_copy(
-                    update={
-                        "start_seconds": finding.start_seconds + playback_offset,
-                        "end_seconds": finding.end_seconds + playback_offset,
-                    }
-                )
-                for finding in findings
-            ]
+        playable = _audio_findings_on_timeline(findings, offset=playback_offset, duration=duration)
+        if len(playable) != len(findings):
+            pipeline.logger.debug(
+                "Discarded %d audio findings without a playable interval",
+                len(findings) - len(playable),
+            )
+        findings = playable
         emit("audio_scan", 1.0, "Audio analysis complete")
         if audio_selection is not None:
             probe_audio_tracks(path).revalidate(audio_selection)

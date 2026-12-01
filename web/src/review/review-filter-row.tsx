@@ -9,6 +9,7 @@ import { previewsAudio } from "./review-preview";
 import { ReviewFilterEditor } from "./review-filter-editor";
 import { CensoredAudioWord, censorAudioWord, filterSourceOrigin, savedReviewFilterDescription, severityText, type TieredReviewResult } from "./review-results";
 import { ReviewScanInfo, reviewScanSourceLabel } from "./review-scan-source";
+import { formatReviewTimestamp } from "./review-timestamps";
 
 type Filter = SavedReview["filters"][number];
 
@@ -72,6 +73,8 @@ export function ReviewFilterRow({ item, source, categoryName, context }: {
   };
   const severity = severityLevels.find((level) => item.pathFilters.some((filter) => filter.severity === level)) ?? "none";
   const editActions = [...new Set(result.filters.map((filter) => filter.edit_action))];
+  const reviewRangeLabel = editActions.length === 1 ? `Review ${editActions[0]}` : "Review range";
+  const timestampRange = (start: number, end: number) => `${formatReviewTimestamp(start, 3)}–${formatReviewTimestamp(end, 3)}`;
   const showScanSource = sourceScans.length > 0 || !result.filters.some(isCommunityFilter);
   const manualDraft = result.filters.some((filter) => !filter.source_scan_id && !isCommunityFilter(filter));
   const linkedIndicator = item.linked && <span className="linked-result-indicator" role="img" aria-label="Linked result repeated in another category"> 🔗</span>;
@@ -86,7 +89,9 @@ export function ReviewFilterRow({ item, source, categoryName, context }: {
         onChange={() => onToggleFilters(result.filters.filter((filter) => !requiredIds.has(filter.id)).map((filter) => filter.id), !rowSelected)} /></td>
       <td className="review-filter-main">
         <div className="review-filter-line">
-          <span className="review-filter-time">{time}–{formatTime(result.endSeconds)}</span>
+          {result.detectedAudioRange
+            ? <span className="review-filter-time review-filter-padded-time">{reviewRangeLabel} {timestampRange(result.startSeconds, result.endSeconds)}</span>
+            : <span className="review-filter-time">{time}–{formatTime(result.endSeconds)}</span>}
           {result.descriptions.length ? <span className="merged-descriptions">{result.descriptions.map((description) => <span className="merged-description-item" key={description}>
             {source === "audio" ? word(description) : description}{linkedIndicator}</span>)}</span>
             : (categoryFallback || linkedIndicator) && <span className="merged-description-fallback">{categoryFallback && categoryName}{linkedIndicator}</span>}
@@ -95,6 +100,9 @@ export function ReviewFilterRow({ item, source, categoryName, context }: {
           {item.pathFilters.some((filter) => lockedSeverities[filter.id]) && <small>Locked by instance policy</small>}
         </div>
         <div className="review-filter-meta">
+          {result.detectedAudioRange && <span className="review-filter-detected-time">
+            {result.detectedAudioRange.multiple ? "Detected cues" : "Detected cue"} {timestampRange(result.detectedAudioRange.start, result.detectedAudioRange.end)}
+          </span>}
           {manualDraft && <span className="review-scan-source">Manual</span>}
           {showScanSource && (!manualDraft || sourceScans.length > 0) && <span className="review-scan-source">
             {sourceScans.length ? `Scan · ${reviewScanSourceLabel(sourceScans)}` : reviewScanSourceLabel(sourceScans)}

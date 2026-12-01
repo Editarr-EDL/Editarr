@@ -75,6 +75,8 @@ class InstallationIdentity:
     key_file: str = KEY_FILE
     rotation: dict | None = field(default=None, repr=False)
     recovery: dict | None = field(default=None, repr=False)
+    reconnect: dict | None = field(default=None, repr=False)
+    reconnected_from: dict | None = field(default=None, repr=False)
 
 
 @dataclass(frozen=True)
@@ -93,7 +95,7 @@ def read_identity_backup_snapshot(data_dir: Path, root: Path) -> IdentityBackupS
     with _locked(data_dir):
         identity = _load(root, allow_missing_private=True)
         if identity.private_key is None and not (
-            identity.recovery and identity.recovery["state"] == "pending"
+            identity.reconnect or (identity.recovery and identity.recovery["state"] == "pending")
         ):
             raise IdentityUnavailable("incomplete", "Community signing key needs recovery")
         names = (
@@ -108,6 +110,11 @@ def read_identity_backup_snapshot(data_dir: Path, root: Path) -> IdentityBackupS
                 serialization.NoEncryption(),
             )
             files.append((f"{DIRECTORY}/{pending_name}", base64.b64encode(raw) + b"\n"))
+        from .community_reconnect import HISTORY_FILE, read_reconnect_history
+
+        history = read_reconnect_history(root, identity.reconnected_from)
+        if history is not None:
+            files.append((f"{DIRECTORY}/{HISTORY_FILE}", history))
         return IdentityBackupSnapshot(
             identity.installation_id, identity.key_id, tuple(files), identity
         )
@@ -220,6 +227,11 @@ def _manifest_for(identity: InstallationIdentity) -> dict:
     if identity.recovery is not None:
         manifest["key_file"] = identity.key_file
         manifest["recovery"] = identity.recovery
+    if identity.reconnect is not None:
+        manifest["reconnect"] = identity.reconnect
+    if identity.reconnected_from is not None:
+        manifest["key_file"] = identity.key_file
+        manifest["reconnected_from"] = identity.reconnected_from
     return manifest
 
 
@@ -240,8 +252,12 @@ def _load(root: Path, *, allow_missing_private: bool = False) -> InstallationIde
         if (
             not isinstance(manifest, dict)
             or not required <= set(manifest)
-            or set(manifest) - required - {"client_state", "key_file", "rotation", "recovery"}
-            or ("key_file" in manifest) != ("rotation" in manifest or "recovery" in manifest)
+            or set(manifest) - required - {
+                "client_state", "key_file", "rotation", "recovery", "reconnect", "reconnected_from",
+            }
+            or ("key_file" in manifest) != bool(
+                {"rotation", "recovery", "reconnected_from"} & manifest.keys()
+            )
         ):
             raise IdentityUnavailable("corrupt", "Invalid community identity manifest")
         if (
@@ -284,6 +300,8 @@ def _load(root: Path, *, allow_missing_private: bool = False) -> InstallationIde
             if (
                 "rotation" not in manifest
                 and "recovery" not in manifest
+                and "reconnect" not in manifest
+                and "reconnected_from" not in manifest
                 and (pending_path.exists() or pending_path.is_symlink())
             ):
                 raise IdentityUnavailable("incomplete", "Unrecorded pending community key")
@@ -334,6 +352,9 @@ def _load(root: Path, *, allow_missing_private: bool = False) -> InstallationIde
         from .community_key_recovery import validate_recovery_journal
 
         validate_recovery_journal(manifest)
+        from .community_reconnect import validate_reconnect_journal
+
+        validate_reconnect_journal(manifest)
     except (UnicodeError, ValueError, TypeError, KeyError, AttributeError) as error:
         if isinstance(error, IdentityUnavailable):
             raise
@@ -351,6 +372,8 @@ def _load(root: Path, *, allow_missing_private: bool = False) -> InstallationIde
         key_file,
         manifest.get("rotation"),
         manifest.get("recovery"),
+        manifest.get("reconnect"),
+        manifest.get("reconnected_from"),
     )
 
 
@@ -363,7 +386,7 @@ def stage_identity_replacement(home: IdentityHome, *, operation_id: str) -> Inst
     with _locked(home.data_dir):
         root = _directory(home)
         current = _load(root)
-        if current.rotation is not None or current.recovery is not None:
+        if current.rotation or current.recovery or current.reconnect or current.reconnected_from:
             raise IdentityUnavailable("pending", "Use the journaled rotation workflow")
         if current.pending_replacement is not None:
             if current.pending_replacement.operation_id == operation_id:

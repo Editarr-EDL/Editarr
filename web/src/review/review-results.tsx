@@ -15,6 +15,7 @@ export interface SavedReviewResult {
   endSeconds: number;
   descriptions: string[];
   scanIds: string[];
+  detectedAudioRange?: { start: number; end: number; multiple: boolean };
 }
 
 export interface TieredReviewResult {

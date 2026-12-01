@@ -1,15 +1,16 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 
-import { fetchSavedReview, fetchSavedReviews } from "../api/api-reviews";
+import { fetchReviewAudioPaddingDefault, fetchSavedReview, fetchSavedReviews } from "../api/api-reviews";
 import { mediaItem, savedReview } from "../test/app-test-fixtures";
 import { useReviewSelection } from "./review-selection";
 
-vi.mock("../api/api-reviews", () => ({ fetchSavedReview: vi.fn(), fetchSavedReviews: vi.fn() }));
+vi.mock("../api/api-reviews", () => ({ fetchReviewAudioPaddingDefault: vi.fn(), fetchSavedReview: vi.fn(), fetchSavedReviews: vi.fn() }));
 
 it("refreshes the review list after version identification and keeps the unsaved draft", async () => {
   const latest = savedReview({ id: "exact-review", name: "Exact review" });
   const initial = savedReview({ id: "initial-review", name: "Initially selected" });
+  vi.mocked(fetchReviewAudioPaddingDefault).mockResolvedValue({ audio_padding_seconds: 0.1 });
   vi.mocked(fetchSavedReviews).mockImplementation(async (_id, options) =>
     options?.stable_version_id ? [latest] : [initial]);
   vi.mocked(fetchSavedReview).mockResolvedValue(initial);

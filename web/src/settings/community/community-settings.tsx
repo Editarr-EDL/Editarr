@@ -7,6 +7,7 @@ import { useCommunityAccount } from "./community-access";
 import { CommunityProfileEditor } from "./community-profile";
 import { CommunityKeyRotation } from "./community-rotation";
 import { CommunityIdentityRecovery } from "./community-recovery";
+import { CommunityReconnect } from "./community-reconnect";
 import { blocksIdentity, failureMessage, handoffState, useCommunityConnection } from "./community-state";
 
 export function CommunitySettings({ target }: { target?: AccountSummary } = {}) {
@@ -18,19 +19,26 @@ export function CommunitySettings({ target }: { target?: AccountSummary } = {}) 
 function CommunitySettingsBody({ target }: { target?: AccountSummary }) {
   const access = useCommunityAccount(target);
   const mayEnroll = access.enroll;
+  const mayReconnect = mayEnroll && access.keys;
   const { connection, busy, error, verified, run, refresh } = useCommunityConnection(true, access.userId);
   const [reference, setReference] = useState("");
   const [confirming, setConfirming] = useState(false);
   const pending = connection?.pending;
   const profile = connection?.profile;
+  const pendingReconnect = Boolean(connection?.pendingReconnect);
   const stateId = pending?.stateId ?? handoffState(reference, connection?.serviceUrl);
-  const blocked = blocksIdentity(error?.code) || Boolean(connection?.identity && !["unenrolled", "active"].includes(connection.identity.lastKnownKeyState));
+  const recordedInactive = Boolean(connection?.connected && connection.identity && !["unenrolled", "active"].includes(connection.identity.lastKnownKeyState));
+  const blocked = blocksIdentity(error?.code) || recordedInactive;
+  const reconnectNeeded = error?.code === "key_inactive" || error?.code === "recovery_required";
+  const showReconnect = pendingReconnect || Boolean(mayReconnect && connection?.configured && connection.connected
+    && !connection.pendingRotation && (reconnectNeeded || (!error && (connection.pendingRecovery || recordedInactive))));
   const enrollmentFailed = Boolean(error && !connection?.connected);
 
   useEffect(() => { setReference(pending?.stateId ?? ""); setConfirming(false); }, [pending?.stateId, Boolean(pending)]);
 
   const status = !connection ? "Connection unavailable" : !connection.configured ? "Not configured"
-    : connection.pendingRotation ? "Key rotation pending" : blocked ? "Identity unavailable" : error ? "Community access paused"
+    : pendingReconnect ? "Reconnection pending" : connection.pendingRotation ? "Key rotation pending"
+    : blocked ? "Identity unavailable" : error ? "Community access paused"
     : pending ? "Awaiting confirmation" : connection.connected ? verified ? "Connected" : "Connected; access not verified" : "Not connected";
 
   return <><section className="community-settings" aria-labelledby="community-heading" aria-busy={busy}>
@@ -38,17 +46,17 @@ function CommunitySettingsBody({ target }: { target?: AccountSummary }) {
       <button className="btn-secondary" disabled={busy} onClick={() => void refresh()}>Refresh connection</button>
     </div>
     {error && <p className="community-notice" role="alert">{failureMessage(error.code)}</p>}
-    {blocked && !connection?.pendingRotation && <p className="muted-copy">Restore a matching backup or use explicit Discord recovery below when installation metadata survives. Normal reconnect never replaces a key.</p>}
+    {blocked && !connection?.pendingRotation && !pendingReconnect && <p className="muted-copy">Restore a matching backup or use Lost-key recovery below when the service still recognizes this installation.</p>}
     {connection && !connection.configured && <p className="muted-copy">Community service is not configured. Local scans and reviews remain available.</p>}
     {connection?.configured && <>
       {connection.serviceUrl && <p className="community-service-address"><span className="muted-copy">Service</span> <code>{connection.serviceUrl}</code></p>}
       {connection.identity && <dl className="community-identity"><div><dt>Installation ID</dt><dd><code>{connection.identity.installationId}</code></dd></div><div><dt>Signing key fingerprint</dt><dd><code>{connection.identity.keyId}</code></dd></div><div><dt>Saved key state</dt><dd>{connection.identity.lastKnownKeyState}</dd></div></dl>}
       {profile && !verified && <p className="community-notice" role="status">Last saved profile: {profile.displayName}. Current community access is not verified.</p>}
-      {profile && <CommunityProfileEditor connection={connection} busy={busy} verified={verified && !error && !connection.pendingRotation} run={run} mayEdit={access.profile} />}
-      {connection.connected && <CommunityKeyRotation connection={connection} busy={busy} verified={verified && !error} run={run} mayManageKeys={access.keys} />}
-      {access.disconnect && connection.connected && <button className="btn-secondary" disabled={busy} onClick={() => void run(disconnectCommunity)}>Disconnect community</button>}
-      {mayEnroll && !blocked && !pending && !connection.connected && <div className="button-row"><button className="btn-primary" disabled={busy} onClick={() => void run(startCommunityEnrollment)}>Connect with Discord</button></div>}
-      {mayEnroll && !blocked && pending && <div className="community-enrollment">
+      {profile && <CommunityProfileEditor connection={connection} busy={busy} verified={verified && !error && !connection.pendingRotation && !pendingReconnect} run={run} mayEdit={access.profile && !pendingReconnect} />}
+      {connection.connected && !pendingReconnect && <CommunityKeyRotation connection={connection} busy={busy} verified={verified && !error} run={run} mayManageKeys={access.keys} />}
+      {access.disconnect && connection.connected && !pendingReconnect && <button className="btn-secondary" disabled={busy} onClick={() => void run(disconnectCommunity)}>Disconnect community</button>}
+      {mayEnroll && !blocked && !pending && !pendingReconnect && !connection.connected && <div className="button-row"><button className="btn-primary" disabled={busy} onClick={() => void run(startCommunityEnrollment)}>Connect with Discord</button></div>}
+      {mayEnroll && !blocked && !pendingReconnect && pending && <div className="community-enrollment">
         <h3>Discord authorization</h3>
         <p className="muted-copy">Expires {new Date(pending.expiresAt * 1000).toLocaleString()}.</p>
         {!pending.stateId && <>
@@ -64,11 +72,14 @@ function CommunitySettingsBody({ target }: { target?: AccountSummary }) {
     <div className="community-backup"><h3>Identity backup</h3>
       {connection?.rotationCompleted && <p className="community-notice" role="status">Key rotation activated. Create a fresh identity backup for the current signing key. Backup freshness has not been verified.</p>}
       <p className="muted-copy">Backup status: not verified. Backups include every account's signing identity. Encryption is optional and off by default.</p><a href={`#/${BACKUP_SETTINGS_ROUTE}`}>Backup and restore</a></div>
-    {mayEnroll && confirming && stateId && <ModalDialog labelledBy="community-confirm-heading" className="confirmation-dialog community-confirmation" onClose={busy ? undefined : () => setConfirming(false)}>
+    {mayEnroll && !pendingReconnect && confirming && stateId && <ModalDialog labelledBy="community-confirm-heading" className="confirmation-dialog community-confirmation" onClose={busy ? undefined : () => setConfirming(false)}>
       <h2 id="community-confirm-heading">Connect this installation?</h2>
       <p>Confirm that you authorized the intended Discord account. This registers the existing signing key without replacing another key or enabling automatic sharing.</p>
       <dl className="community-identity"><div><dt>Installation</dt><dd><code>{connection?.identity?.installationId ?? profile?.installationId ?? "Current installation"}</code></dd></div><div><dt>Signing key</dt><dd><code>{connection?.identity?.keyId ?? profile?.keyId ?? "Current signing key"}</code></dd></div><div><dt>Enrollment reference</dt><dd><code>{stateId}</code></dd></div></dl>
       <div className="button-row"><button className="btn-secondary" disabled={busy} onClick={() => setConfirming(false)}>Back</button><button className="btn-primary" disabled={busy} onClick={() => { setConfirming(false); void run((options) => completeCommunityEnrollment(stateId, options), true); }}>Confirm connection</button></div>
     </ModalDialog>}
-  </section>{connection && access.keys && <CommunityIdentityRecovery onChanged={refresh} userId={access.userId} mayManageKeys={access.keys} />}</>;
+  </section>
+    {showReconnect && <CommunityReconnect connection={connection} busy={busy} allowed={mayReconnect} run={run} />}
+    {connection && access.keys && !pendingReconnect && <CommunityIdentityRecovery onChanged={refresh} userId={access.userId} mayManageKeys={access.keys} />}
+  </>;
 }

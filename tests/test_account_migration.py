@@ -119,10 +119,12 @@ _ARCHIVE_COLUMNS = {
     "account_settings": {"jellyfin_admission", "registration_mode"},
     "user_provider_identities": {"role_explicit"},
     "user_profiles": {"display_name", "updated_at"},
-    "scans": {"worker_elapsed_seconds", "worker_attempt_started_at"},
+    "scans": {"worker_elapsed_seconds", "worker_attempt_started_at", "audio_findings_unpadded"},
+    "saved_reviews": {"audio_padding_seconds"},
     "scan_findings": {"manually_added", "manually_edited"},
     # 0040 adds community provenance, null for every earlier filter.
     "review_filters": {
+        "audio_padding_eligible",
         "manually_added",
         "manually_edited",
         "community_source_id",

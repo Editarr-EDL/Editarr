@@ -107,6 +107,7 @@ export interface ScanFinding {
   details: string | null;
   group_key: string | null;
   source: ReviewFilterSource;
+  audio_padding_eligible?: boolean;
   selected: boolean;
   edit_action: ReviewEditAction;
 }

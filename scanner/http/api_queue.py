@@ -218,16 +218,19 @@ def _scan_queue_worker() -> None:
                 next_item = root.get_next_scan_queue(db)
                 if active_item and active_item.status in {"scanning", "cancelling", "pausing"}:
                     worker = root.scan_worker_process(db, active_item.queue_id)
-                    identity = (
-                        root._worker_identity(active_item.id, *worker[:3]) if worker else None
-                    )
-                    worker_is_alive = bool(identity) or bool(
+                    # Routine polling needs liveness. Authenticate IPC when asking
+                    # a worker to stop or when the OS cannot confirm liveness.
+                    worker_is_alive = bool(
                         worker and root.PROCESS_CONTROL.attempt_may_be_running(
                             active_item.id, *worker[:3], data_dir=root.settings.data_dir
                         )
                     )
-                    if active_item.status == "pausing" and identity:
-                        root.PROCESS_CONTROL.request_stop(identity)
+                    if worker and (not worker_is_alive or active_item.status == "pausing"):
+                        identity = root._worker_identity(active_item.id, *worker[:3])
+                        if identity:
+                            worker_is_alive = True
+                            if active_item.status == "pausing":
+                                root.PROCESS_CONTROL.request_stop(identity)
                     if not worker_is_alive:
                         settled = settle_stopped_scan_worker(
                             db,

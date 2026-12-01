@@ -43,6 +43,8 @@ class PreparedReviewPolicy:
     filters: tuple[ReviewFilter, ...]
     required_ids: frozenset[str] = frozenset()
     missing_evidence: tuple[ReviewFilter, ...] = ()
+    audio_padding_seconds: float = 0.0
+    audio_padding_filter_ids: frozenset[str] = frozenset()
 
     @property
     def policy_revision(self) -> int:
@@ -230,6 +232,10 @@ def prepare_review_policy(
         tuple(effective),
         frozenset(required),
         tuple(missing),
+        audio_padding_seconds=review.audio_padding_seconds,
+        audio_padding_filter_ids=frozenset(
+            value.id for value in review.filters if value.audio_padding_eligible
+        ),
     )
     assert_current_policy(db, review.id, prepared)
     return prepared

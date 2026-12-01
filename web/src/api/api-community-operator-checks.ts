@@ -2,6 +2,7 @@
 export type Check = (value: unknown) => boolean;
 export const text: Check = value => typeof value === "string" && value.length <= 1000;
 export const identifier: Check = value => typeof value === "string" && /^[A-Za-z0-9_.-]{1,128}$/.test(value);
+export const signingKeyFingerprint: Check = value => typeof value === "string" && /^sha256:[0-9a-f]{64}$/.test(value);
 /** An attestation target: `submissionId:entryId`. */
 export const attestationIdentifier: Check = value => typeof value === "string" && /^[A-Za-z0-9_.-]{1,128}:[A-Za-z0-9_.-]{1,32}$/.test(value);
 export const aliasIdentifier: Check = value => typeof value === "string" && /^[a-z0-9_]{1,64}$/.test(value);
