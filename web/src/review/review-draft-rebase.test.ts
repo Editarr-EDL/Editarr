@@ -1,0 +1,49 @@
+import { describe, expect, it } from "vitest";
+
+import type { SavedReview } from "../api/api-review-types";
+import { createReviewDraft, deleteReviewFilter, replaceReviewDraftAfterSave, stageManualReviewFilter, updateReviewFilter } from "./review-draft";
+import { rebaseReviewDraft } from "./review-draft-rebase";
+
+const filter = (id: string, start: number): SavedReview["filters"][number] => ({
+  id, source_scan_id: "scan-1", source_finding_id: start, source: "audio", category: "language", subcategory: "swearing",
+  severity: "medium", mcf_channel: "audio", mcf_comment: null, label: "word", details: null, group_key: null,
+  start_seconds: start, end_seconds: start + 1, confidence: 1, edit_action: "mute", selected: true,
+});
+
+const review = {
+  id: "review-1", repair: null, media_item_id: "media-1", target: { source: "jellyfin", item_id: "item-1", media_source_id: null },
+  name: "Review", revision: 2, content_revision: 1, edl_content_revision: 1, mcf_content_revision: 1,
+  created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z", exports: { exports: {} },
+  mcf_document: { title: "Review", year: null, work_type: "movie", season: null, episode: null, source_url: null, imdb_url: null,
+    release: null, comment: null, material_start_seconds: 0, material_end_seconds: 100 },
+  synchronization: { start_seconds: 0, end_seconds: 100, end_mode: "before_credits" }, accepted_credits: null,
+  memberships: [{ scan_id: "scan-1", role: "audio" }], scans: [],
+  filters: [filter("a", 1), filter("b", 10), filter("c", 20)],
+} as unknown as SavedReview;
+
+const manual = { id: "m", source: "visual", category: "violence", subcategory: "gore", severity: null, mcf_channel: null,
+  mcf_comment: null, label: null, details: null, group_key: null, start_seconds: 40, end_seconds: 42, edit_action: "skip" } as const;
+
+describe("rebasing a draft after an in-flight save", () => {
+  it("returns the saved draft when nothing changed during the save", () => {
+    const sent = updateReviewFilter(createReviewDraft(review, review.name), "a", { severity: "high" });
+    const fresh = replaceReviewDraftAfterSave(sent, { ...review, revision: 3 });
+    expect(rebaseReviewDraft(sent, sent, fresh)).toBe(fresh);
+  });
+
+  it("keeps edits, deletions, and new filters made while saving", () => {
+    const sent = stageManualReviewFilter(createReviewDraft(review, review.name), manual);
+    const current = stageManualReviewFilter(
+      updateReviewFilter(deleteReviewFilter(updateReviewFilter(sent, "a", { start_seconds: 1.5 }), "b"), "m", { severity: "high" }),
+      { ...manual, id: "n", start_seconds: 50, end_seconds: 51 },
+    );
+    const saved = { ...review, revision: 3, filters: [...review.filters, { ...filter("m", 40), ...manual, source_scan_id: "manual" }] } as SavedReview;
+    const rebased = rebaseReviewDraft(sent, current, replaceReviewDraftAfterSave(sent, saved));
+
+    expect(rebased.revision).toBe(3);
+    expect(rebased.filters.find((row) => row.id === "a")?.start_seconds).toBe(1.5);
+    expect(rebased.filters.some((row) => row.id === "b")).toBe(false);
+    expect(rebased.filters.find((row) => row.id === "m")?.severity).toBe("high");
+    expect(rebased.newManualFilters.map((row) => row.id)).toEqual(["n"]);
+  });
+});

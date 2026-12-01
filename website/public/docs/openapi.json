@@ -11506,6 +11506,165 @@
         ]
       }
     },
+    "/api/reviews/{review_id}/playback": {
+      "post": {
+        "summary": "Api Start Review Playback",
+        "description": "Start a Jellyfin transcode of the review's media version for its owner.",
+        "operationId": "api_start_review_playback_api_reviews__review_id__playback_post",
+        "parameters": [
+          {
+            "name": "review_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Review Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewPlaybackStart"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewPlaybackStarted"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Reviews"
+        ],
+        "security": [
+          {
+            "ApiKey": []
+          },
+          {
+            "BrowserSession": []
+          }
+        ]
+      }
+    },
+    "/api/review-playback/{session_id}/progress": {
+      "post": {
+        "summary": "Api Review Playback Progress",
+        "description": "Keep the session alive and report the position to Jellyfin.",
+        "operationId": "api_review_playback_progress_api_review_playback__session_id__progress_post",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewPlaybackProgress"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Reviews"
+        ],
+        "security": [
+          {
+            "ApiKey": []
+          },
+          {
+            "BrowserSession": []
+          }
+        ]
+      }
+    },
+    "/api/review-playback/{session_id}": {
+      "delete": {
+        "summary": "Api Stop Review Playback",
+        "description": "End the caller's playback session and its Jellyfin transcode.",
+        "operationId": "api_stop_review_playback_api_review_playback__session_id__delete",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Reviews"
+        ],
+        "security": [
+          {
+            "ApiKey": []
+          },
+          {
+            "BrowserSession": []
+          }
+        ]
+      }
+    },
     "/api/credits-detections": {
       "post": {
         "summary": "Api Start Credits Detection",
@@ -15756,7 +15915,7 @@
         "properties": {
           "version": {
             "type": "string",
-            "const": "editarr-capabilities-10",
+            "const": "editarr-capabilities-11",
             "title": "Version"
           },
           "permission_revision": {
@@ -23394,6 +23553,147 @@
         },
         "type": "object",
         "title": "ReviewMcfDocument"
+      },
+      "ReviewPlaybackAudioTrack": {
+        "properties": {
+          "index": {
+            "type": "integer",
+            "title": "Index"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "language": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Language"
+          },
+          "is_default": {
+            "type": "boolean",
+            "title": "Is Default"
+          }
+        },
+        "type": "object",
+        "required": [
+          "index",
+          "label",
+          "language",
+          "is_default"
+        ],
+        "title": "ReviewPlaybackAudioTrack"
+      },
+      "ReviewPlaybackProgress": {
+        "properties": {
+          "position_seconds": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Position Seconds"
+          },
+          "paused": {
+            "type": "boolean",
+            "title": "Paused"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "position_seconds",
+          "paused"
+        ],
+        "title": "ReviewPlaybackProgress"
+      },
+      "ReviewPlaybackStart": {
+        "properties": {
+          "max_height": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "enum": [
+                  480,
+                  720,
+                  1080
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Height"
+          },
+          "audio_stream_index": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 1000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Audio Stream Index"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "ReviewPlaybackStart"
+      },
+      "ReviewPlaybackStarted": {
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "title": "Session Id"
+          },
+          "stream_path": {
+            "type": "string",
+            "title": "Stream Path"
+          },
+          "duration_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Seconds"
+          },
+          "audio_tracks": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewPlaybackAudioTrack"
+            },
+            "type": "array",
+            "title": "Audio Tracks"
+          },
+          "audio_stream_index": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Audio Stream Index"
+          }
+        },
+        "type": "object",
+        "required": [
+          "session_id",
+          "stream_path",
+          "duration_seconds",
+          "audio_tracks",
+          "audio_stream_index"
+        ],
+        "title": "ReviewPlaybackStarted"
       },
       "ReviewRecoveryCounts": {
         "properties": {

@@ -15,6 +15,7 @@ import { hasExportEvidence } from "./review-community";
 import { useReviewCommunity } from "./use-review-community";
 import { useReviewCommunityVotes } from "./use-review-community-votes";
 import { ReviewAudioPaddingField } from "./review-audio-padding-field";
+import { InteractiveReview } from "./interactive/interactive-review";
 import { isAudioPaddingEligible } from "./review-audio-padding";
 import {
   isReviewDraftDirty, isReviewDraftContentDirty, updateReviewFilter,
@@ -29,7 +30,7 @@ type Workspace = ReturnType<typeof useSavedReviewWorkspace>;
 export function ReviewWorkspaceEditor({ workspace, guided = false }: { workspace: Workspace; guided?: boolean }) {
   const accountLabel = useReviewAccountLabel(workspace.selected);
   const me = usePrincipal()?.userId ?? null;
-  const [dialog, setDialog] = useState<"export" | "delete" | null>(null);
+  const [dialog, setDialog] = useState<"export" | "delete" | "interactive" | null>(null);
   const [invalidTiming, setInvalidTiming] = useState(false);
   const [resetTiming, setResetTiming] = useState(0);
   const community = useReviewCommunity(workspace);
@@ -45,6 +46,7 @@ export function ReviewWorkspaceEditor({ workspace, guided = false }: { workspace
     toggleScanMembership, changeScanMembership, access, conflict,
   } = workspace;
   if (!draft) return null;
+  const interactiveAvailable = Boolean(selected && me !== null && selected.owner_id === me && access.save && !selected.repair);
   const exportable = !guided && selected !== null && (publishDestinations(selected.owner_id, me, access.allowed).length > 0 || canDownload(selected.owner_id, me, access.allowed));
 
   const saveDisabled = busy || workspace.communityLoading || Boolean(conflict) || !access.save || invalidMcfDocument || invalidDraftClassification || invalidManualFilters || invalidTiming || invalidAudioPadding
@@ -157,6 +159,10 @@ export function ReviewWorkspaceEditor({ workspace, guided = false }: { workspace
         </>}
       </div>
       {selected && <div className="button-row saved-review-header-group saved-review-current-actions">
+        {interactiveAvailable && <button type="button" className="btn-primary compact-button"
+          disabled={busy || Boolean(conflict) || isReviewDraftDirty(draft)}
+          title={isReviewDraftDirty(draft) ? "Save or discard review changes first" : "Watch the video and edit filters as they play"}
+          onClick={() => { setError(null); setDialog("interactive"); }}>Interactive review</button>}
         {!guided && <ShareAction source={{ kind: "review", id: selected.id }} name={selected.name}
           disabled={busy || isReviewDraftDirty(draft)} />}
         {access.duplicate && <button
@@ -199,6 +205,7 @@ export function ReviewWorkspaceEditor({ workspace, guided = false }: { workspace
     {selected && dialog === "export" && <ExportDialog review={selected} reviews={reviews} exports={exports} allowed={access.allowed}
       exportAvailable={hasExportEvidence(selected)} onMcfIssues={workspace.setMcfPreflightIssues}
       onConflict={workspace.refreshAfterConflict} onPublished={() => void workspace.afterPublish()} onClose={() => setDialog(null)} />}
+    {selected && dialog === "interactive" && <InteractiveReview workspace={workspace} onClose={() => setDialog(null)} />}
     {selected && dialog === "delete" && <ReviewDeletionDialog review={selected} onClose={() => setDialog(null)}
       onDeleted={(result) => { setDialog(null); workspace.forgetDeletedReview(result.review_id, result.retained.length, result.removed.length); }} />}
     {showManualFilter && <ManualReviewFilterDialog

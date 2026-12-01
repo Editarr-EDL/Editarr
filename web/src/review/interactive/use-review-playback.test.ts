@@ -1,0 +1,49 @@
+import { renderHook, waitFor } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const api = vi.hoisted(() => ({
+  startReviewPlayback: vi.fn(),
+  stopReviewPlayback: vi.fn(async () => {}),
+  reportReviewPlayback: vi.fn(async () => {}),
+  reviewPlaybackUrl: vi.fn(() => "/api/review-playback/s1/stream/master.m3u8"),
+}));
+vi.mock("../../api/api-review-playback", () => api);
+vi.mock("hls.js", () => {
+  class Hls {
+    static isSupported() { return true; }
+    static Events = { ERROR: "error" };
+    on() {}
+    loadSource() {}
+    attachMedia() {}
+    destroy() {}
+  }
+  return { default: Hls };
+});
+
+import { useReviewPlaybackSession } from "./use-review-playback";
+
+describe("review playback session", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    api.startReviewPlayback.mockResolvedValue({ session_id: "s1", stream_path: "x", duration_seconds: 60,
+      audio_tracks: [{ index: 1, label: "English", language: "eng", is_default: true }, { index: 2, label: "Spanish", language: "spa", is_default: false }],
+      audio_stream_index: 1 });
+  });
+
+  it("restarts on a new quality or audio track and stops the session when the player closes", async () => {
+    const video = document.createElement("video");
+    const { result, rerender, unmount } = renderHook(({ quality, audio }) => useReviewPlaybackSession("review", quality, audio, video),
+      { initialProps: { quality: 1080 as 1080 | 720, audio: null as number | null } });
+    await waitFor(() => expect(result.current.status.kind).toBe("ready"));
+    expect(result.current.audio.tracks.map((track) => track.index)).toEqual([1, 2]);
+    rerender({ quality: 720, audio: null });
+    expect(api.stopReviewPlayback).toHaveBeenCalledWith("s1", false);
+    await waitFor(() => expect(api.startReviewPlayback).toHaveBeenLastCalledWith("review", 720, null));
+    await waitFor(() => expect(result.current.status.kind).toBe("ready"));
+    rerender({ quality: 720, audio: 2 });
+    expect(result.current.audio.tracks).toHaveLength(2);
+    await waitFor(() => expect(api.startReviewPlayback).toHaveBeenLastCalledWith("review", 720, 2));
+    unmount();
+    expect(api.stopReviewPlayback).toHaveBeenCalledTimes(3);
+  });
+});

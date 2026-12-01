@@ -1,0 +1,264 @@
+"""Play a saved review's media in the browser through a proxied Jellyfin session."""
+
+from __future__ import annotations
+
+import logging
+from typing import Literal
+
+from fastapi import APIRouter, Depends, Request, Response
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session
+
+from scanner import api as root
+from scanner.db import MediaItemRow, SavedReviewRow, get_db
+from scanner.integrations.jellyfin_errors import JellyfinError
+from scanner.integrations.jellyfin_hls import (
+    PLAYLIST_TYPES,
+    StreamPathRejected,
+    allowed_stream_path,
+    rewrite_playlist,
+    without_secrets,
+)
+from scanner.integrations.jellyfin_playback import JellyfinPlayback
+from scanner.modeling.model_core import ReviewWriteModel
+from scanner.persistence.repository.review_access import PREVIEW, ReviewAccess
+from scanner.runtime.review_playback_sessions import (
+    ReviewPlaybackSession,
+    new_session_id,
+    registry,
+)
+from scanner.security.access.grants import PrincipalAccess
+from scanner.security.access.request_access import request_access
+
+from .review_access import review_caller
+
+router = APIRouter()
+logger = logging.getLogger(__name__)
+_MAX_PLAYLIST_BYTES = 4 * 1024 * 1024
+
+
+class ReviewPlaybackStart(ReviewWriteModel):
+    max_height: Literal[480, 720, 1080] | None = None
+    # Jellyfin's stream index of the audio track; null lets Jellyfin choose.
+    audio_stream_index: int | None = Field(default=None, ge=0, le=1000, strict=True)
+
+
+class ReviewPlaybackAudioTrack(BaseModel):
+    index: int
+    label: str
+    language: str | None
+    is_default: bool
+
+
+class ReviewPlaybackStarted(BaseModel):
+    session_id: str
+    stream_path: str
+    duration_seconds: float | None
+    audio_tracks: list[ReviewPlaybackAudioTrack]
+    audio_stream_index: int | None
+
+
+class ReviewPlaybackProgress(ReviewWriteModel):
+    position_seconds: float = Field(ge=0, allow_inf_nan=False)
+    paused: bool
+
+
+def _device_id(user_id: int) -> str:
+    return f"editarr-review-{user_id}"
+
+
+def _playback(db: Session, device_id: str) -> JellyfinPlayback:
+    credentials = root.get_jellyfin_credentials(db)
+    if not credentials:
+        raise root._review_http_error("playback_unavailable", "Configure Jellyfin first", 409)
+    return JellyfinPlayback(*credentials, device_id=device_id)
+
+
+def _stop(db: Session, session: ReviewPlaybackSession) -> None:
+    try:
+        with _playback(db, session.device_id) as client:
+            client.stop(session.item_id, session.stream, session.position_seconds)
+    except Exception:  # noqa: BLE001 - stopping is best effort; Jellyfin also times out idle transcodes
+        pass
+
+
+def _owned_target(user_id: int):
+    def operation(db: Session, review_id: str) -> tuple[str, str | None]:
+        row = db.get(SavedReviewRow, review_id)
+        if row is None or row.owner_id is None or int(row.owner_id) != user_id:
+            raise root._review_http_error(
+                "review_owner_required", "Only the review's owner can play it interactively", 403
+            )
+        media = db.get(MediaItemRow, row.media_item_id)
+        return media.jellyfin_id, row.media_source_id or None
+
+    return operation
+
+
+def _jellyfin_user_id(caller: ReviewAccess) -> str | None:
+    """The caller's linked Jellyfin user, whose library access Jellyfin applies to playback."""
+    provider = caller.access.principal.account.provider
+    return provider.user_id.value if provider else None
+
+
+def _caller_session(request: Request) -> int | None:
+    return getattr(request.state.access_credential, "session_id", None)
+
+
+@router.post("/api/reviews/{review_id}/playback", response_model=ReviewPlaybackStarted)
+def api_start_review_playback(
+    review_id: str,
+    body: ReviewPlaybackStart,
+    request: Request,
+    caller: ReviewAccess = Depends(review_caller),
+):
+    """Start a Jellyfin transcode of the review's media version for its owner."""
+    user_id = int(caller.access.principal.user_id)
+    try:
+        item_id, media_source_id = caller.run(review_id, PREVIEW, _owned_target(user_id))
+    except ValueError as exc:
+        raise root._review_mutation_error(exc) from exc
+    jellyfin_user = _jellyfin_user_id(caller)
+    if jellyfin_user is None:
+        raise root._review_http_error(
+            "playback_requires_jellyfin_account", "Link your account to Jellyfin to play reviews"
+        )
+    device_id = _device_id(user_id)
+    try:
+        with _playback(caller.db, device_id) as client:
+            stream = client.start(
+                item_id, media_source_id, body.max_height, jellyfin_user, body.audio_stream_index
+            )
+            client.report("start", item_id, stream, 0.0, True)
+    except JellyfinError as exc:
+        logger.warning("Review playback could not start: %s", exc)
+        raise root._review_http_error("playback_unavailable", str(exc), 502) from exc
+    session = ReviewPlaybackSession(
+        id=new_session_id(),
+        user_id=user_id,
+        login_session_id=_caller_session(request),
+        review_id=review_id,
+        item_id=item_id,
+        device_id=device_id,
+        stream=stream,
+    )
+    for evicted in registry.add(session):
+        _stop(caller.db, evicted)
+    query = f"?{stream.playlist_query}" if stream.playlist_query else ""
+    return ReviewPlaybackStarted(
+        session_id=session.id,
+        stream_path=f"review-playback/{session.id}/stream/{stream.playlist_path}{query}",
+        duration_seconds=stream.duration_seconds,
+        audio_tracks=[
+            ReviewPlaybackAudioTrack(
+                index=track.index,
+                label=track.label,
+                language=track.language,
+                is_default=track.default,
+            )
+            for track in stream.audio_tracks
+        ],
+        audio_stream_index=stream.audio_stream_index,
+    )
+
+
+def _session(session_id: str, request: Request, access: PrincipalAccess) -> ReviewPlaybackSession:
+    session = registry.get(session_id, int(access.principal.user_id), _caller_session(request))
+    if session is None:
+        raise root._review_http_error(
+            "playback_session_not_found", "Playback session has ended", 404
+        )
+    return session
+
+
+@router.get("/api/review-playback/{session_id}/stream/{path:path}", include_in_schema=False)
+def api_review_playback_stream(
+    session_id: str,
+    path: str,
+    request: Request,
+    db: Session = Depends(get_db),
+    access: PrincipalAccess = Depends(request_access),
+):
+    """Proxy one HLS playlist or segment of the caller's own playback session."""
+    session = _session(session_id, request, access)
+    if not allowed_stream_path(path):
+        raise root._review_http_error(
+            "playback_session_not_found", "Playback stream not found", 404
+        )
+    query = without_secrets(request.url.query)
+    client = _playback(db, session.device_id)
+    try:
+        upstream = client.open_stream(session.item_id, path, query)
+    except JellyfinError as exc:
+        client.close()
+        raise root._review_http_error("playback_unavailable", str(exc), 502) from exc
+    content_type = (
+        upstream.headers.get("content-type", "application/octet-stream").split(";", 1)[0].strip()
+    )
+    headers = {"cache-control": "no-store"}
+    if path.endswith(".m3u8") or content_type.lower() in PLAYLIST_TYPES:
+        try:
+            raw = _read_limited(upstream)
+            body = rewrite_playlist(raw.decode("utf-8"), path, session.item_id)
+        except (StreamPathRejected, UnicodeDecodeError, ValueError) as exc:
+            logger.warning("Review playback refused a Jellyfin playlist %s: %s", path, exc)
+            raise root._review_http_error(
+                "playback_unavailable", "Jellyfin returned an invalid playlist", 502
+            ) from exc
+        finally:
+            upstream.close()
+            client.close()
+        return Response(body, media_type="application/vnd.apple.mpegurl", headers=headers)
+
+    def chunks():
+        try:
+            yield from upstream.iter_bytes(64 * 1024)
+        finally:
+            upstream.close()
+            client.close()
+
+    return StreamingResponse(chunks(), media_type=content_type, headers=headers)
+
+
+def _read_limited(response) -> bytes:
+    data = bytearray()
+    for chunk in response.iter_bytes(64 * 1024):
+        data.extend(chunk)
+        if len(data) > _MAX_PLAYLIST_BYTES:
+            raise ValueError("Playlist is too large")
+    return bytes(data)
+
+
+@router.post("/api/review-playback/{session_id}/progress", status_code=204)
+def api_review_playback_progress(
+    session_id: str,
+    body: ReviewPlaybackProgress,
+    request: Request,
+    db: Session = Depends(get_db),
+    access: PrincipalAccess = Depends(request_access),
+):
+    """Keep the session alive and report the position to Jellyfin."""
+    session = _session(session_id, request, access)
+    session.position_seconds = body.position_seconds
+    with _playback(db, session.device_id) as client:
+        client.report(
+            "progress", session.item_id, session.stream, body.position_seconds, body.paused
+        )
+    for expired in registry.expire():
+        _stop(db, expired)
+    return Response(status_code=204)
+
+
+@router.delete("/api/review-playback/{session_id}", status_code=204)
+def api_stop_review_playback(
+    session_id: str,
+    request: Request,
+    db: Session = Depends(get_db),
+    access: PrincipalAccess = Depends(request_access),
+):
+    """End the caller's playback session and its Jellyfin transcode."""
+    session = _session(session_id, request, access)
+    registry.remove(session.id)
+    _stop(db, session)
+    return Response(status_code=204)

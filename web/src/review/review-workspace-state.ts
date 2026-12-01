@@ -40,6 +40,7 @@ import { catalogReviewMcfDocument, focusMcfPreflightIssue } from "./review-works
 import { useReviewSelection } from "./review-selection";
 import { useReviewAccess, useReviewLifetime } from "./review-access";
 import { communitySaveFilters } from "./review-community";
+import { rebaseReviewDraft } from "./review-draft-rebase";
 import { validManualDraft } from "./review-manual-draft";
 
 export type SavedReviewPanelProps = {
@@ -246,7 +247,7 @@ export function useSavedReviewWorkspace({
       if (!isCurrent()) return;
       setConflict(null);
       setSelected(saved);
-      setDraft(replaceReviewDraftAfterSave(draft, saved));
+      setDraft((current) => rebaseReviewDraft(draft, current ?? draft, replaceReviewDraftAfterSave(draft, saved)));
       if (exportStatus && Object.values(exportStatus.exports).some((status) => status.review_id === saved.id)) {
         const afterSave = (format: ExportFormat) => {
           const summary = exportStatus.exports[format];

@@ -1,0 +1,243 @@
+"""Interactive review playback proxies its owner's Jellyfin HLS stream without the API key."""
+
+import json
+
+import httpx
+import pytest
+
+import scanner.api  # noqa: F401 - load the application before its route modules
+from scanner.http import review_playback_api
+from scanner.integrations import jellyfin_playback
+from scanner.integrations.jellyfin_hls import StreamPathRejected, rewrite_playlist
+from scanner.runtime.review_playback_sessions import registry
+from tests.multi_user_access_support import ADMIN, PEER_USER, USER
+from tests.test_review_access_http import app as review_app  # noqa: F401
+from tests.test_review_access_http import seeded_review
+
+SECRET = "SECRET-KEY"
+
+
+@pytest.fixture
+def jellyfin(monkeypatch):
+    calls: list[httpx.Request] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        path = request.url.path
+        if path.endswith("/PlaybackInfo"):
+            item = path.split("/")[2]
+            dashed = f"{item[:8]}-{item[8:12]}-{item[12:16]}-{item[16:20]}-{item[20:]}"
+            audio = json.loads(request.content).get("AudioStreamIndex", 1)
+            query = (
+                f"DeviceId=enc-device&MediaSourceId=src&AudioStreamIndex={audio}"
+                f"&PlaySessionId=ps1&api_key={SECRET}"
+            )
+            url = f"/videos/{dashed}/master.m3u8?{query}"
+            streams = [
+                {"Type": "Video", "Index": 0},
+                {
+                    "Type": "Audio",
+                    "Index": 1,
+                    "Language": "eng",
+                    "DisplayTitle": "English - AC3 5.1",
+                    "IsDefault": True,
+                },
+                {"Type": "Audio", "Index": 2, "Language": "spa", "DisplayTitle": "Spanish - AAC"},
+            ]
+            source = {
+                "Id": "src",
+                "RunTimeTicks": 600_000_000,
+                "TranscodingUrl": url,
+                "MediaStreams": streams,
+                "DefaultAudioStreamIndex": 1,
+            }
+            return httpx.Response(200, json={"PlaySessionId": "ps1", "MediaSources": [source]})
+        if path.endswith("/master.m3u8"):
+            child = f"main.m3u8?PlaySessionId=ps1&api_key={SECRET}"
+            body = f"#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\n{child}\n"
+            return httpx.Response(200, text=body, headers={"content-type": "application/x-mpegURL"})
+        if path.endswith("/main.m3u8"):
+            body = (
+                f'#EXTM3U\n#EXT-X-MAP:URI="hls1/main/-1.mp4?ApiKey={SECRET}"\n'
+                f"#EXTINF:3,\nhls1/main/0.ts?api_key={SECRET}&runtimeTicks=0\n"
+            )
+            return httpx.Response(200, text=body, headers={"content-type": "application/x-mpegURL"})
+        if path.endswith("/hls1/main/0.ts"):
+            return httpx.Response(
+                200, content=b"segment-bytes", headers={"content-type": "video/mp2t"}
+            )
+        return httpx.Response(204)
+
+    original = jellyfin_playback.JellyfinPlayback
+
+    def factory(server_url, api_key, device_id):
+        return original(
+            server_url,
+            api_key,
+            device_id,
+            client=httpx.Client(transport=httpx.MockTransport(handle)),
+        )
+
+    monkeypatch.setattr(review_playback_api, "JellyfinPlayback", factory)
+    monkeypatch.setattr(
+        review_playback_api.root, "get_jellyfin_credentials", lambda _db: ("http://jf.test", SECRET)
+    )
+    # Accounts here are not linked to a Jellyfin server; give each a stand-in Jellyfin user.
+    linked = {USER: "a" * 32, ADMIN: "b" * 32}
+    monkeypatch.setattr(
+        review_playback_api,
+        "_jellyfin_user_id",
+        lambda caller: linked.get(int(caller.access.principal.user_id)),
+    )
+    registry._sessions.clear()
+    yield calls
+    registry._sessions.clear()
+
+
+@pytest.fixture
+def app(review_app):  # noqa: F811
+    review_app.client.app.include_router(review_playback_api.router)
+    return review_app
+
+
+def start(app, user, review_id, max_height=720):
+    return app.send(
+        "POST",
+        f"/api/reviews/{review_id}/playback",
+        app.accounts.unsafe_cookie(user),
+        {"max_height": max_height},
+    )
+
+
+def test_owner_streams_transcode_without_api_key(app, jellyfin):
+    review = seeded_review(app, USER, "playback")
+    started = start(app, USER, review.id)
+    assert started.status_code == 200, started.text
+    payload = started.json()
+    assert payload["duration_seconds"] == 60
+    assert SECRET not in payload["stream_path"]
+    assert payload["stream_path"].startswith(
+        f"review-playback/{payload['session_id']}/stream/master.m3u8?"
+    )
+
+    info = next(call for call in jellyfin if call.url.path.endswith("/PlaybackInfo"))
+    profile = json.loads(info.content)
+    assert profile["MaxAudioChannels"] == 2
+    assert {
+        "Condition": "LessThanEqual",
+        "Property": "Height",
+        "Value": "720",
+        "IsRequired": True,
+    } in [
+        condition
+        for codec in profile["DeviceProfile"]["CodecProfiles"]
+        for condition in codec["Conditions"]
+    ]
+    assert f'Token="{SECRET}"' in info.headers["authorization"]
+    assert info.url.params["userId"] == "a" * 32
+
+    headers = app.accounts.cookie(USER)
+    master = app.send("GET", f"/api/{payload['stream_path']}", headers)
+    assert master.status_code == 200, master.text
+    assert SECRET not in master.text and "main.m3u8?PlaySessionId=ps1" in master.text
+    main = app.send(
+        "GET", f"/api/review-playback/{payload['session_id']}/stream/main.m3u8", headers
+    )
+    assert SECRET not in main.text
+    assert 'URI="hls1/main/-1.mp4"' in main.text and "hls1/main/0.ts?runtimeTicks=0" in main.text
+    segment = app.send(
+        "GET", f"/api/review-playback/{payload['session_id']}/stream/hls1/main/0.ts", headers
+    )
+    assert segment.status_code == 200 and segment.content == b"segment-bytes"
+    upstream = [call for call in jellyfin if call.url.path.endswith(".ts")][0]
+    assert (
+        SECRET not in str(upstream.url) and f'Token="{SECRET}"' in upstream.headers["authorization"]
+    )
+
+
+def test_owner_chooses_the_audio_track(app, jellyfin):
+    review = seeded_review(app, USER, "audio")
+    default = start(app, USER, review.id).json()
+    assert [
+        (track["index"], track["language"], track["is_default"])
+        for track in default["audio_tracks"]
+    ] == [
+        (1, "eng", True),
+        (2, "spa", False),
+    ]
+    assert default["audio_stream_index"] == 1
+    assert "AudioStreamIndex" not in json.loads(jellyfin[0].content)
+
+    chosen = app.send(
+        "POST",
+        f"/api/reviews/{review.id}/playback",
+        app.accounts.unsafe_cookie(USER),
+        {"max_height": 720, "audio_stream_index": 2},
+    )
+    assert chosen.status_code == 200, chosen.text
+    assert chosen.json()["audio_stream_index"] == 2
+    info = [call for call in jellyfin if call.url.path.endswith("/PlaybackInfo")][-1]
+    assert json.loads(info.content)["AudioStreamIndex"] == 2
+    assert info.url.params["audioStreamIndex"] == "2"
+
+
+def test_only_the_owner_may_start_or_use_a_session(app, jellyfin):
+    review = seeded_review(app, USER, "owner-only")
+    denied = start(app, ADMIN, review.id)
+    assert denied.status_code == 403, denied.text
+    assert denied.json()["detail"]["code"] == "review_owner_required"
+
+    session = start(app, USER, review.id).json()["session_id"]
+    foreign = app.send(
+        "GET", f"/api/review-playback/{session}/stream/master.m3u8", app.accounts.cookie(ADMIN)
+    )
+    assert foreign.status_code == 404
+    outside = app.send(
+        "GET", f"/api/review-playback/{session}/stream/stream.mkv", app.accounts.cookie(USER)
+    )
+    assert outside.status_code == 404
+
+
+def test_playback_needs_a_linked_jellyfin_account(app, jellyfin):
+    review = seeded_review(app, PEER_USER, "unlinked")
+    refused = start(app, PEER_USER, review.id)
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["detail"]["code"] == "playback_requires_jellyfin_account"
+    assert not any(call.url.path.endswith("/PlaybackInfo") for call in jellyfin)
+
+
+def test_stop_ends_the_jellyfin_transcode(app, jellyfin):
+    review = seeded_review(app, USER, "stop")
+    session = start(app, USER, review.id).json()["session_id"]
+    stopped = app.send(
+        "DELETE", f"/api/review-playback/{session}", app.accounts.unsafe_cookie(USER)
+    )
+    assert stopped.status_code == 204, stopped.text
+    ended = [call for call in jellyfin if call.method == "DELETE"]
+    assert ended and ended[0].url.params["playSessionId"] == "ps1"
+    assert ended[0].url.params["deviceId"] == "enc-device"
+    assert any(call.url.path == "/Sessions/Playing/Stopped" for call in jellyfin)
+    gone = app.send(
+        "GET", f"/api/review-playback/{session}/stream/master.m3u8", app.accounts.cookie(USER)
+    )
+    assert gone.status_code == 404
+
+
+def test_playlist_rewrite_keeps_uris_inside_the_item():
+    absolute = "#EXTM3U\nhttp://jf.test/videos/abc/hls1/main/1.ts?api_key=x&a=1\n"
+    assert rewrite_playlist(absolute, "main.m3u8", "abc").splitlines()[1] == "hls1/main/1.ts?a=1"
+    nested = rewrite_playlist("#EXTM3U\n../../main.m3u8\n", "hls1/main/x.m3u8", "abc")
+    assert nested.splitlines()[1] == "../../main.m3u8"
+    trickplay = (
+        "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nmain.m3u8?a=1\n"
+        '#EXT-X-IMAGE-STREAM-INF:BANDWIDTH=6601,URI="Trickplay/320/tiles.m3u8?api_key=x"\n'
+    )
+    assert rewrite_playlist(trickplay, "master.m3u8", "abc").splitlines()[1:] == [
+        "#EXT-X-STREAM-INF:BANDWIDTH=1",
+        "main.m3u8?a=1",
+    ]
+    with pytest.raises(StreamPathRejected):
+        rewrite_playlist('#EXTM3U\n#EXT-X-MAP:URI="../other.mp4"\n', "main.m3u8", "abc")
+    for escape in ["/videos/other/main.m3u8", "../../../secret.m3u8", "http://jf.test/Users"]:
+        with pytest.raises(StreamPathRejected):
+            rewrite_playlist(f"#EXTM3U\n{escape}\n", "main.m3u8", "abc")
