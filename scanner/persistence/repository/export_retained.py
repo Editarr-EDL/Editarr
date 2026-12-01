@@ -124,12 +124,17 @@ def prepare_retained_export(db, row, snapshot):
             value.id for value in review.base_filters if value.audio_padding_eligible
         ),
     )
-    duration = min(
-        (scan.duration_seconds for scan in scans.values() if scan.duration_seconds is not None),
-        default=None,
-    )
+    # Source scans can describe a different cut than the retained playback target.
+    duration = snapshot.get("duration_seconds")
+    if duration is None:
+        duration = min(
+            (scan.duration_seconds for scan in scans.values() if scan.duration_seconds is not None),
+            default=None,
+        )
     if row.format == ExportFormat.MCF and (
-        _mcf_document_issues(review.mcf_document, list(scans.values()))
+        _mcf_document_issues(
+            review.mcf_document, (), durations=[duration] if duration is not None else []
+        )
         or any(
             _mcf_filter_issues(value, position, duration)
             for position, value in enumerate(effective)
@@ -137,8 +142,6 @@ def prepare_retained_export(db, row, snapshot):
         )
     ):
         raise ReviewPolicyConflict("Retained MCF content is incomplete")
-    if duration is None and not scans:
-        duration = snapshot.get("duration_seconds")
     return render_review_export(review, prepared, row.format, duration)[0]
 
 

@@ -38,7 +38,8 @@ def test_legacy_upgrade_keeps_scores_and_exposes_unknown_provenance(tmp_path):
             assert response["release_version"] is None
             assert response["stage_coverage"] == []
             assert response["id"] == "legacy-scan-001"
-            assert _scan_finding_from_row(session.get(ScanFindingRow, 101)).confidence == 0.9
+            finding = _scan_finding_from_row(session.get(ScanFindingRow, 101), scan=scan)
+            assert finding.confidence == 0.9
             review_filter = session.get(ReviewFilterRow, ("review-legacy-001", "review-filter-001"))
             assert repository._review_filter(review_filter).confidence == 0.9
         with sqlite3.connect(path) as database:
@@ -81,7 +82,7 @@ def test_unknown_manual_confidence_and_partial_coverage_serialize(tmp_path):
             assert response["stage_coverage"][0]["intervals"] == [
                 {"start_seconds": 0.0, "end_seconds": 12.0}
             ]
-            finding = _scan_finding_from_row(session.get(ScanFindingRow, 101))
+            finding = _scan_finding_from_row(session.get(ScanFindingRow, 101), scan=scan)
             assert finding.model_dump()["confidence"] is None
             review = repository._review_filter(review_filter)
             assert ReviewFilterInput(

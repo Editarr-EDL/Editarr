@@ -22,7 +22,9 @@ curl --fail http://127.0.0.1:8787/health
 
 Initialization only creates a new database. It refuses an existing path, even an
 empty or unknown database. Do not rerun initialization to recover or upgrade.
-Startup requires a known current schema and never initializes or migrates it.
+Startup requires an initialized database with a known schema. When migrations
+are pending, startup verifies a snapshot and applies them before opening the
+HTTP listener.
 
 The checked-in configuration is disabled: health returns 200, while readiness,
 contributor routes and operator routes return 503. This is intentional, not a
@@ -114,9 +116,10 @@ capacity remain operational constraints. Capacity tests must use isolated storag
 
 ## Persistence and recovery
 
-Compose uses separate named volumes for `/data` and `/backups`. The running API
-mounts only data; the offline maintenance service mounts backups without service
-secrets or a listener. Rebuilding or replacing the image does not delete them.
+Compose uses separate named volumes for `/data`, `/backups`, `/online-backups`,
+and `/upgrade-backups`. The API mounts data, online backups, and pre-upgrade
+snapshots. The offline maintenance service mounts data and `/backups` without
+service secrets or a listener. Replacing the image preserves the volumes.
 Never use `docker compose down -v` as
 an upgrade or recovery operation. Do not move a live SQLite database to SMB/NFS
 or a cloud-synchronized directory.
@@ -126,8 +129,9 @@ Only one process serves the database; a second writer is refused. The lock is
 released after a crash without stale lock-file removal. Restart is automatic,
 but this is not a multi-host failover or high-availability deployment.
 
-Backups and upgrades currently require a short maintenance stop. Back up to a
-new destination; existing files are never overwritten:
+Manual offline backups require a short maintenance stop. Scheduled online
+backups run while the service is available. See [Online backups](#online-backups).
+Choose a new destination for each backup:
 
 ```sh
 docker compose -f community-service/compose.yaml stop community
@@ -142,6 +146,77 @@ transfer, protect configuration and signing secrets separately, and keep the
 decryption key independent. The backup volume on the same Mac is not disaster
 recovery. Keep independent encrypted copies according to the deployment’s
 recovery requirements. Manual snapshots have no automatic pruning or schedule.
+
+### Online backups
+
+The operator console's **Backups** page configures scheduled backups of the running
+service. They are confined to `COMMUNITY_BACKUP_ROOT`, which Compose sets to
+`/online-backups` (the `community-online-backups` volume). Without that variable,
+backups are disabled and the API reports `root: null`. The root must be an absolute,
+existing directory; it is resolved with `realpath` once, and every destination,
+backup file and staged copy must resolve inside it. A destination is a path relative
+to the root (absolute paths inside the root are accepted and stored relative); `..`,
+hidden names, any symlinked component and the reserved `staged` directory are
+refused. Directories are created `0700` and files `0600`.
+
+- **Schedule.** `hourly` runs at the minute of the configured UTC time, `every_6h`
+  at that time plus multiples of six hours, `daily` at that time, and `weekly` on
+  Sundays (UTC). The maintenance loop checks every minute. A slot that passed before
+  the configuration was saved never fires; a slot missed while the service was
+  stopped runs once after restart. Only one backup runs at a time; a manual run
+  during another answers `409 backup_running`. Runs left `running` by a stopped
+  process are recorded as failed with `interrupted`.
+- **Snapshot.** The SQLite online backup API copies the database through the
+  serving connection in small steps, so the event loop keeps serving requests and
+  writes made during the copy are included in one transaction-consistent snapshot.
+  The copy is switched to rollback journaling, written as a hidden partial file and
+  only renamed and fsynced after verification.
+- **Verification.** A worker thread runs the offline store checks on the copy:
+  `community-master-1` lineage, exact known schema version, and (unless disabled in
+  the UI) `PRAGMA integrity_check` and `foreign_key_check`. The SHA-256 is recorded.
+  Failures keep no file and record an error code (`snapshot_failed`,
+  `verification_failed`, `integrity_failed`, `destination_unwritable`,
+  `destination_full`, `destination_invalid`).
+- **Retention.** After each verified backup, the newest `keep_last` verified backups
+  and the newest backup of each of the newest `keep_weekly` UTC weeks (Monday start)
+  are kept; the newest verified backup is never pruned. Only files recorded for
+  online runs inside the root are deleted.
+- **Cleanup.** While no run is active, the minute check marks runs left `running` by
+  a stopped process as `interrupted` and removes their hidden
+  `.community-…sqlite.partial` files from the root, the configured destination and
+  (when no stage is in progress) `staged/`. Only that exact naming is removed, never
+  through symlinks. Failed and pruned run history is kept for 90 days and at most
+  200 rows; verified runs are never removed from history.
+- **Audit.** Saving configuration, starting a manual run and staging write
+  `moderation_actions` rows with resource `backup`. Every mutation needs the operator
+  Access session and the CSRF headers used by other operator actions.
+
+Download a verified backup from the console for off-device encryption and storage;
+it is streamed with `Cache-Control: no-store` and an `X-Backup-Sha256` header.
+Online backups on the same Mac are not disaster recovery.
+
+#### Restore from an online backup
+
+Restore stays offline. **Stage for restore** copies the backup to
+`/online-backups/staged/`, re-checks its SHA-256, schema and integrity, and returns
+the exact commands. Only the newest staged copy is kept: staging another backup
+removes older staged copies, and one stage runs at a time. For example:
+
+```sh
+docker compose -f community-service/compose.yaml stop community
+COMMUNITY_RESTORE_VOLUME=editarr-community-restore-1a2b3c4d docker compose -f community-service/compose.yaml run --rm --no-deps restore --confirm --source /online-backups/staged/community-20261125T033000Z-1a2b3c4d.sqlite --sha256 HEX
+```
+
+The `restore` maintenance service has no network, secrets or listener and mounts the
+online-backup volume read-only. `manage.mjs restore` refuses an existing database,
+verifies the source's SHA-256 and schema, copies it to `/data/community.sqlite` in
+the named new volume (`0600`), re-hashes the copy and opens it with the startup
+checks; a failed copy is removed. It prints `community_restore_complete
+schemaVersion=N`, plus `upgrade_required` for an older `community-master-1` version
+(then run the backup-first `upgrade` in that volume). Then follow
+[Isolated snapshot restore](#isolated-snapshot-restore) from the Compose override
+step, using the printed volume name, to start a disabled deployment and verify it
+before cutover.
 
 ### Retention And Offline Preview
 
@@ -174,8 +249,9 @@ cutover. Preserve the original volume, configuration and receipt key history.
 Restoring stale snapshots can roll back revocations, moderation, replay and
 operation state: recovery must account for that before access is enabled.
 
-Current schema is the **`community-master-1` baseline, version 1**
-(`0001_master_baseline.sql`). The master-filter-set refactor rebased the service
+Current schema is **`community-master-1` version 6** (`0001_master_baseline.sql`
+through `0006_operator_insights.sql`; see the
+[migrations README](../community-service/migrations/README.md)). The master-filter-set refactor rebased the service
 migrations ([contract §8](community-scan-service-contracts.md#8-storage-schema-service),
 [ADR 0002](adr/0002-community-master-filter-sets.md) D1). The owner explicitly
 authorized discarding the old community service store because it has no users;
@@ -196,51 +272,65 @@ Contributor identities are not carried over; contributors enroll again. This res
 applies only to the community service. It is never automatic, and later schema
 changes return to versioned, verified-backup-first upgrades.
 
-To upgrade to the current schema, build the reviewed image, stop the
-service, and run `docker compose -f community-service/compose.yaml run --rm --no-deps
-maintenance upgrade --confirm --destination /backups/NEW_FILE`.
-It first writes the pre-upgrade backup to `--destination` (a new filename) and
-verifies it, then runs an atomic migration. Unknown
-schemas are refused, and failed migrations roll back. Image rollback is safe only
-with a schema-compatible image; it is not a database downgrade.
+For offline recovery or manual maintenance, stop the service and run
+`docker compose -f community-service/compose.yaml run --rm --no-deps
+maintenance upgrade --confirm --destination /backups/NEW_FILE` with the
+reviewed image. This uses the same verified backup and migration transaction
+as normal startup.
 
 Legacy D1 stores and encrypted legacy archives belong to the retired lineage and
 cannot be restored into the current service. Keep them archived if they must be retained.
 
-### Image replacement and rollback
+### Automatic upgrades and rollback
 
-Record the running image ID/tag and volume names before maintenance. Keep the prior
-image locally; a mutable tag alone is not a rollback record. Build the reviewed tag,
-stop the API, take a verified snapshot with a new filename, then replace the container
-without removing volumes. All examples require the same Compose project and protected
-configuration/secret paths as the original installation:
+Run this from the reviewed checkout with a new image tag. Use the existing
+Compose project, protected configuration and secrets, and data volume override.
+Keep the previous image tag and ID for rollback.
 
 ```sh
-COMMUNITY_IMAGE_TAG=REVIEWED_TAG docker compose -f community-service/compose.yaml build
-docker compose -f community-service/compose.yaml stop community
-docker compose -f community-service/compose.yaml run --rm --no-deps maintenance backup --confirm --destination /backups/NEW_PRECHANGE.sqlite
-COMMUNITY_IMAGE_TAG=REVIEWED_TAG docker compose -f community-service/compose.yaml up -d --no-build --force-recreate community
-curl --fail http://127.0.0.1:8787/health
+COMMUNITY_IMAGE_TAG=REVIEWED_TAG docker compose -f community-service/compose.yaml up -d --build --wait community
 ```
 
-Check readiness and reviewed synthetic workflows before reopening ingress. A schema
-upgrade is a separate offline `maintenance upgrade` command using a new snapshot
-destination and the new image. Old/outdated/unknown schemas are refused by startup.
-On a failed upgrade, preserve its snapshot and database; the migration transaction
-rolls back. Do not initialize, stamp, delete WAL files or retry an occupied destination.
+The build runs the SQLite migration and startup upgrade tests on disposable
+databases before replacing the running container. During the restart the new
+container locks the live database, checks the existing schema, and writes a
+pre-upgrade snapshot under `/upgrade-backups` only if migrations are pending.
+The logged snapshot name has the form `pre-upgrade-vFROM-to-vTO-SHA256.sqlite`.
+Startup verifies the snapshot's schema, integrity, foreign keys, and exact row
+and BLOB contents. It then applies the migrations in one transaction and verifies
+the resulting schema, integrity, and foreign keys before commit.
+If startup retries with the same pre-upgrade data, it verifies and reuses that
+snapshot. Changes to the data produce a new snapshot.
+
+If backup verification fails, the database stays at its original version. If a
+migration fails, it rolls back and the verified snapshot stays available. In
+both cases the service refuses to start. Missing, unknown, future, and
+other-lineage databases also refuse startup. Once the listener starts,
+`/health` passes and an enabled instance returns 200 from `/ready`. Check public
+`/ready` to verify the tunnel after replacement.
+
+Compose provides the dedicated persistent `community-upgrade-backups` volume.
+For direct `docker run`, mount a persistent directory writable by UID 1000
+and set `COMMUNITY_UPGRADE_BACKUP_ROOT` to its absolute container path.
+Upgrade snapshots are private plaintext. Operators manage their retention
+independently of the console's online backup rotation.
 
 For a schema-compatible rollback, stop the API and recreate it with the recorded prior
 tag using `COMMUNITY_IMAGE_TAG=PRIOR_TAG docker compose -f community-service/compose.yaml
 up -d --no-build --force-recreate community`. If the prior image cannot open the current
 schema, do not downgrade the database in place. Use its matching verified snapshot
-in a new volume, with ingress disabled and source volumes retained.
+in a new volume, with ingress disabled and source volumes retained. In the
+isolated restore example, mount the project's `community-upgrade-backups`
+volume read-only at `/backups` to recover a pre-upgrade snapshot.
 
 ### Isolated snapshot restore
 
 Use an operator-reviewed current-schema snapshot and reviewed image. Stop the service,
 preserve the original data volume and set the protected configuration's `enabled` and
 `trustedTunnel` fields to false before staging recovery. Copy into a **new** named volume
-without overwriting any existing file. Replace uppercase placeholders deliberately:
+without overwriting any existing file. For an online backup, use the staged
+`restore` command above instead of this manual copy. Replace uppercase placeholders
+deliberately:
 
 ```sh
 docker volume create NEW_RECOVERY_VOLUME
@@ -305,28 +395,23 @@ may require a user session. Arrange operator access and UPS-assisted orderly shu
 accordingly. Verify UID 1000 readability after host/engine updates without printing
 configuration or secret contents. Check local restart and live provider connectivity independently.
 
+### Operator UI known limitations
+
+- The item runtime timeline has no vote-heat row, and moderation queue cards have no
+  closest-version hint; the operator API does not provide either yet.
+- A revision's change details (added, removed, retimed, recategorised) are blank when
+  retention has already pruned the stored snapshots for that revision and the one before it.
+- The Items list and the contributor leaderboard aggregate across the whole catalog on
+  each request, so they slow down as the catalog grows. Precomputed rollups would be needed
+  for large catalogs.
+- Any allowlisted operator can download a full online backup of the database.
+
 ## Verification
 
-```sh
-pnpm --dir community-service test
-docker compose -f community-service/compose.yaml build
-pnpm --dir community-service test:container
-COMMUNITY_RUNTIME_IMAGE=editarr-community:local node --test community-service/test/runtime/journeys.test.mjs community-service/test/runtime/service.test.mjs
-```
-
-The default test command includes unit, operator CLI and source-runtime checks.
-Verification covers the shared Node regressions, every supported SQLite schema
-upgrade, failed-upgrade rollback, signed publication over Node HTTP, exact BLOBs,
-idempotence, permission rejection, operator JWT/CSRF and container crash recovery.
-Container tests create and remove only uniquely named disposable test volumes.
-Real Discord/Access/tunnel setup, public activation, off-device recovery, large
-catalog performance and Mac cold-boot behavior remain deployment checks.
-
-Source journeys
-also require the repository Python `.venv` for actual downloaded-artifact import
-verification; build operator assets first with `pnpm --dir community-service assets`.
-Both build and test tooling use Node, locally owned runtime types, SQLite and esbuild.
-No provider deployment tool, generated Worker types or provider test pool is installed
-in either build or runtime stages. `test` runs unit, CLI and source-runtime checks;
-`test:unit` is the unit-only command. Tunnel/Access uses the separate `cloudflared`
-tool and remains the selected ingress/operator authentication integration.
+The Docker build checks the migration matrix and startup upgrade outcomes.
+The [Community service verification workflow](../.github/workflows/community-service.yml)
+also runs type checks, Node unit and CLI tests, signed HTTP journeys with mocked
+providers, cross-language artifact import, packaged container checks, and the
+operator browser suite. Container tests use uniquely named disposable volumes.
+Public ingress, live provider sign-in, off-device recovery, and host cold boot
+still depend on the deployment.

@@ -11,6 +11,12 @@ community-service/scripts/**
 !community-service/scripts/build-container.mjs
 !community-service/migrations/
 !community-service/migrations/**
+!community-service/test/
+community-service/test/**
+!community-service/test/runtime/
+community-service/test/runtime/**
+!community-service/test/runtime/schema.test.mjs
+!community-service/test/runtime/startup-upgrade.test.mjs
 !web/
 web/**
 !web/package.json
@@ -23,6 +29,7 @@ web/**
 !web/public/
 web/public/**
 !web/public/favicon-32.png
+!web/public/apple-touch-icon.png
 !web/src/
 !web/src/**
 **/node_modules/**

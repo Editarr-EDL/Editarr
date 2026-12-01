@@ -29,21 +29,19 @@ REJECTED = {
 }
 
 
-def publication_available(operation, connection) -> bool:
-    """An unsent submission remains bound to the installation that approved it."""
-    return bool(
-        connection
-        and connection.contributor_id is not None
-        and connection.contributor_id == operation.contributor_id
-        and (
-            operation.kind != "submission"
-            or connection.installation_id == operation.installation_id
-        )
-    )
+def publication_hold_reason(operation, connection) -> str | None:
+    """Identify whether unsent work needs its original connection or installation."""
+    if connection is None or connection.contributor_id is None:
+        return "not_connected"
+    if operation.kind == "submission" and connection.installation_id != operation.installation_id:
+        return "publication_installation_mismatch"
+    if connection.contributor_id != operation.contributor_id:
+        return "not_connected"
+    return None
 
 
-def publication_status(operation, payload, *, available=True) -> dict:
-    """Project authorized saved rows; disconnection holds unsent work without mutating it."""
+def publication_status(operation, payload, connection) -> dict:
+    """Project saved rows and their current connection holds without mutating them."""
     error_code = None if payload.error_code == "not_connected" else payload.error_code
     if operation.state == "acknowledged":
         state = "published"
@@ -55,9 +53,12 @@ def publication_status(operation, payload, *, available=True) -> dict:
         state = "paused"
     else:
         state = "pending"
-    held = not available and state in {"pending", "paused", "cancel_pending"}
-    if held and state == "pending":
-        state = "paused"
+    if state in {"pending", "paused", "cancel_pending"}:
+        hold_reason = publication_hold_reason(operation, connection)
+        if hold_reason is not None:
+            error_code = hold_reason
+            if state == "pending":
+                state = "paused"
     result = json.loads(payload.result_json) if payload.result_json else None
     return {
         "operationId": operation.operation_id,
@@ -70,6 +71,6 @@ def publication_status(operation, payload, *, available=True) -> dict:
         "state": state,
         "phase": "acknowledged" if result else operation.state,
         "cancelRequested": payload.cancel_requested,
-        "errorCode": "not_connected" if held else error_code,
+        "errorCode": error_code,
         "result": result,
     }

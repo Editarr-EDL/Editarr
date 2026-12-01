@@ -17,6 +17,8 @@ import { versionChoice, type PickerValue } from "./community-master-format";
 import { VersionPicker } from "./version-picker";
 import "../styles/community-sharing.css";
 
+const INSTALLATION_MISMATCH = "publication_installation_mismatch";
+
 const messages: Record<string, string> = {
   preview_not_configured: "Ask your Editarr instance operator to configure sharing limits.",
   not_connected: "Connect this installation in Settings before sharing.",
@@ -25,6 +27,7 @@ const messages: Record<string, string> = {
   preview_capacity: "Too many sharing summaries are open. Close unused dialogs and try again.",
   media_identity_required: "Enter a supported TMDB/TVDB association with the matching episode details.",
   publication_author_mismatch: "The signing identity changed. Review the updated summary before sharing.",
+  [INSTALLATION_MISMATCH]: "This saved approval belongs to a different Community installation. Retrying requires the original installation.",
   preview_invalid: "This selection cannot be shared. Check the classification, timing and audio source.",
   invalid_response: "The sharing preview couldn’t be read. Try preparing the summary again.",
   source_unavailable: "This source is unavailable or still running. Refresh after it settles.",
@@ -99,6 +102,7 @@ function SharingDialog({ source, initialName, onClose, returnFocusRef }: {
   const mayPublish = source.kind === "scan" ? publishScan : context?.sourceOwnerId === principal?.userId ? publishOwn : publishOther;
   const jobScope = job?.ownerId === principal?.userId ? "own" : "other";
   const jobHeld = job?.errorCode === "not_connected" && !(jobScope === "own" && context?.accessVerified);
+  const jobInstallationMismatch = job?.errorCode === INSTALLATION_MISMATCH;
   const mayCheck = useCan(`community.publications.check.${jobScope}`);
   const mayRetry = useCan(`community.publications.retry.${jobScope}`);
   const mayRetract = useCan(`community.publications.retract.${jobScope}`);
@@ -215,7 +219,9 @@ function SharingDialog({ source, initialName, onClose, returnFocusRef }: {
     if (!current()) return;
     acceptJob(accepted);
     const canRetryAccepted = accepted.ownerId === principal?.userId ? retryOwn : retryOther;
-    if (canRetryAccepted && current()) acceptJob(await retryPublication(accepted.operationId, lifetime.signal()));
+    if (canRetryAccepted && accepted.errorCode !== INSTALLATION_MISMATCH && current()) {
+      acceptJob(await retryPublication(accepted.operationId, lifetime.signal()));
+    }
   }
   function acceptJob(value: PublicationJob) {
     if (!current()) return;
@@ -297,7 +303,7 @@ function SharingDialog({ source, initialName, onClose, returnFocusRef }: {
       {job.result && <p>Published {new Date(job.result.committedAt * 1000).toLocaleString()}</p>}
       <div className="button-row">{mayCheck && <button type="button" className="btn-secondary" disabled={busy || job.state === "published" || jobHeld}
         onClick={() => void run(async () => acceptJob(await checkPublication(job.operationId, lifetime.signal())), "Checking publication...")}>Check outcome</button>}
-        {mayRetry && <button type="button" className="btn-primary" disabled={busy || !["pending", "paused"].includes(job.state) || job.cancelRequested || jobHeld}
+        {mayRetry && <button type="button" className="btn-primary" disabled={busy || !["pending", "paused"].includes(job.state) || job.cancelRequested || jobHeld || jobInstallationMismatch}
           onClick={() => void run(async () => acceptJob(await retryPublication(job.operationId, lifetime.signal())), "Publishing saved contribution...")}>Retry saved contribution</button>}
         {mayRetract && <button type="button" className="btn-secondary" disabled={cancelling || ["published", "cancelled", "cancel_pending"].includes(job.state)}
           onClick={() => void cancelJob()}>Cancel publication</button>}</div>

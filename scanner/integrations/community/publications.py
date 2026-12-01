@@ -27,7 +27,7 @@ from scanner.security.community_artifact_v3_signatures import submission_request
 from .client import CommunityClient
 from .master_service import MasterService, encode
 from .publication_status import REJECTED as _REJECTED
-from .publication_status import publication_available, publication_status
+from .publication_status import publication_hold_reason, publication_status
 from .submissions import PreparedSubmission, approve_submission
 from .transport import CommunityFailure
 
@@ -218,11 +218,7 @@ class PublicationOutbox:
         connection = identity_connection(
             self.db, self.client.home.credential_ref, operation.service_url, populate_existing=True
         )
-        output = publication_status(
-            operation,
-            payload,
-            available=publication_available(operation, connection),
-        )
+        output = publication_status(operation, payload, connection)
         self.db.rollback()
         return output
 
@@ -289,7 +285,7 @@ class PublicationOutbox:
                 operation.service_url,
                 populate_existing=True,
             )
-            if not publication_available(operation, connection):
+            if publication_hold_reason(operation, connection) is not None:
                 return self.status(operation_id)
             master = MasterService(self.client)
             identity = master.identity()

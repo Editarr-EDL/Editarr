@@ -77,12 +77,17 @@ def test_reconnect_keeps_prior_submissions_and_cannot_restore_stale_sharing_cons
         assert not connection.sharing_enabled
         assert connection.consented_at is None and connection.consent_version is None
 
-    result = app.ok(
-        "POST", f"/api/community/publications/{previous_operation}/retry", USER,
-        {"confirmed": True},
+    context = app.ok("GET", f"/api/community/sharing/sources/review/{review}", USER)
+    assert context["accessVerified"] is True
+    (held,) = context["jobs"]
+    assert (held["operationId"], held["contributorId"]) == (previous_operation, contributor)
+    assert (held["state"], held["phase"], held["errorCode"]) == (
+        "paused", "pending", "publication_installation_mismatch",
     )
-    assert result["state"] == "paused"
-    assert result["phase"] == "pending"
+    publication = f"/api/community/publications/{previous_operation}"
+    assert app.ok("GET", publication, USER) == held
+    assert app.ok("POST", publication + "/check", USER) == held
+    assert app.ok("POST", publication + "/retry", USER, {"confirmed": True}) == held
     assert service.posts == []
     with app.accounts.factory() as db:
         assert previous_publication(db) == original

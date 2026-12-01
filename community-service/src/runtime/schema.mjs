@@ -1,7 +1,7 @@
 import { DatabaseSync, backup } from 'node:sqlite';
-import { readFileSync, readdirSync, openSync, closeSync, chmodSync, existsSync, lstatSync, fsyncSync } from 'node:fs';
+import { readFileSync, readdirSync, openSync, closeSync, existsSync, lstatSync, fsyncSync, linkSync, mkdtempSync, rmSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { dirname } from 'node:path';
+import { dirname, join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { SqliteDatabase } from './sqlite.mjs';
 
@@ -10,7 +10,9 @@ export const migrationsDirectory = new URL('../../migrations/', import.meta.url)
 export const SCHEMA_LINEAGE = 'community-master-1';
 /** Refusal codes that are safe to print, so operators see why a store was not opened. */
 export const REPORTED_REFUSALS = new Set(['unsupported_database_lineage', 'database_upgrade_required',
-  'unknown_database_schema', 'unknown_database_version', 'database_missing_or_symlink', 'database_integrity_failed']);
+  'unknown_database_schema', 'unknown_database_version', 'database_missing_or_symlink', 'database_integrity_failed',
+  'upgrade_backup_root_unavailable', 'upgrade_backup_failed', 'database_upgrade_failed',
+  'restore_checksum_invalid', 'restore_checksum_mismatch', 'restore_destination_exists']);
 
 function migrations(root) {
   const names = readdirSync(root).filter(name => /^\d{4}_.+\.sql$/.test(name)).sort();
@@ -40,7 +42,7 @@ function verifyLineage(connection) {
   if (rows.length !== 1 || rows[0].lineage !== SCHEMA_LINEAGE) throw new Error('unsupported_database_lineage');
 }
 
-function verifySchema(connection, inventory) {
+function verifySchema(connection, inventory, integrity = true) {
   verifyLineage(connection);
   const version = connection.prepare('PRAGMA user_version').get().user_version;
   if (!Number.isSafeInteger(version) || version < 1 || version > inventory.length) throw new Error('unknown_database_version');
@@ -49,8 +51,20 @@ function verifySchema(connection, inventory) {
     for (const item of inventory.slice(0, version)) expected.exec(item.sql);
     if (!isDeepStrictEqual(schema(connection), schema(expected))) throw new Error('unknown_database_schema');
   } finally { expected.close(); }
-  verifyIntegrity(connection);
+  if (integrity) verifyIntegrity(connection);
   return version;
+}
+
+/**
+ * Verify a standalone snapshot file read-only: lineage, a known schema version with the exact
+ * expected schema, and (unless `integrity` is false) integrity and foreign keys. Returns its version.
+ */
+export function verifySnapshot(path, { integrity = true, root = migrationsDirectory } = {}) {
+  if (!existsSync(path) || !lstatSync(path).isFile() || lstatSync(path).isSymbolicLink()) throw new Error('database_missing_or_symlink');
+  const inventory = migrations(root);
+  const connection = new DatabaseSync(path, { readOnly: true });
+  try { return { version: verifySchema(connection, inventory, integrity), current: inventory.length }; }
+  finally { connection.close(); }
 }
 
 export function initializeDatabase(path, root = migrationsDirectory) {
@@ -77,16 +91,21 @@ export function openDatabase(path, root = migrationsDirectory, allowUpgrade = fa
   try {
     if (readOnly) database.connection.exec('BEGIN');
     const inventory = migrations(root);
-    const version = verifySchema(database.connection, inventory);
+    let version = verifySchema(database.connection, inventory);
     if (!allowUpgrade && version !== inventory.length) throw new Error('database_upgrade_required');
-    if (!readOnly) database.lockWriter();
-    verifySchema(database.connection, inventory);
+    if (!readOnly) {
+      database.lockWriter();
+      version = verifySchema(database.connection, inventory);
+      if (!allowUpgrade && version !== inventory.length) throw new Error('database_upgrade_required');
+    }
     return { database, inventory, version };
   } catch (error) { database.close(); throw error; }
 }
 
-function fingerprint(connection) {
-  return connection.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name").all().map(({ name }) => {
+/** Hash a known schema version and the exact logical row contents, including BLOBs. */
+export function databaseFingerprint({ connection }) {
+  const version = connection.prepare('PRAGMA user_version').get().user_version;
+  const tables = connection.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name").all().map(({ name }) => {
     const quoted = `"${name.replaceAll('"', '""')}"`;
     const columns = connection.prepare(`PRAGMA table_info(${quoted})`).all();
     const primary = columns.filter(column => column.pk).sort((left, right) => left.pk - right.pk);
@@ -106,36 +125,65 @@ function fingerprint(connection) {
     }
     return { name, count, digest: hash.digest('hex') };
   });
+  return createHash('sha256').update(JSON.stringify({ version, tables })).digest('hex');
 }
 
-export async function verifiedBackup(database, destination, inventory) {
-  const descriptor = openSync(destination, 'wx', 0o600);
-  closeSync(descriptor);
-  await backup(database.connection, destination, { rate: 1000 });
-  chmodSync(destination, 0o600);
-  const restored = new DatabaseSync(destination, { readOnly: true });
+function fsyncPath(path) {
+  const descriptor = openSync(path, 'r');
+  try { fsyncSync(descriptor); }
+  finally { closeSync(descriptor); }
+}
+
+function verifyBackupContents(path, inventory, fingerprint, fresh) {
+  const restored = new DatabaseSync(path, { readOnly: !fresh });
   try {
+    // A standalone snapshot must also open from a read-only volume without WAL sidecars.
+    const mode = restored.prepare(fresh ? 'PRAGMA journal_mode = DELETE' : 'PRAGMA journal_mode').get().journal_mode;
+    if (mode !== 'delete') throw new Error('backup_not_standalone');
     verifySchema(restored, inventory);
-    if (!isDeepStrictEqual(fingerprint(database.connection), fingerprint(restored))) throw new Error('backup_inventory_mismatch');
+    if (databaseFingerprint({ connection: restored }) !== fingerprint) throw new Error('backup_inventory_mismatch');
   } finally { restored.close(); }
-  for (const path of [destination, dirname(destination)]) {
-    const descriptor = openSync(path, 'r');
-    try { fsyncSync(descriptor); }
-    finally { closeSync(descriptor); }
+  fsyncPath(path);
+}
+
+/** Publish a durable snapshot after validation, or revalidate an identical snapshot on startup retry. */
+export async function verifiedBackup(database, destination, inventory, { sourceFingerprint } = {}) {
+  const directory = dirname(destination);
+  // Only the automatic, content-addressed destination may already exist.
+  const existing = sourceFingerprint && lstatSync(destination, { throwIfNoEntry: false });
+  if (existing) {
+    if (!existing.isFile()) throw new Error('backup_destination_invalid');
+    verifyBackupContents(destination, inventory, sourceFingerprint, false);
+    fsyncPath(directory);
+    return;
   }
+  const staging = mkdtempSync(join(directory, '.community-backup-'));
+  const snapshot = join(staging, 'snapshot.sqlite');
+  try {
+    closeSync(openSync(snapshot, 'wx', 0o600));
+    await backup(database.connection, snapshot, { rate: 1000 });
+    verifyBackupContents(snapshot, inventory, sourceFingerprint ?? databaseFingerprint(database), true);
+    linkSync(snapshot, destination);
+    fsyncPath(directory);
+  } finally { rmSync(staging, { recursive: true, force: true }); }
+}
+
+/** Verify the backup and migrate while the caller holds the same exclusive writer lock. */
+export async function upgradeOpenDatabase({ database, version, inventory }, destination, backupOptions) {
+  if (version === inventory.length) throw new Error('database_already_current');
+  try { await verifiedBackup(database, destination, inventory, backupOptions); }
+  catch (error) { throw new Error('upgrade_backup_failed', { cause: error }); }
+  database.connection.exec('BEGIN IMMEDIATE');
+  try {
+    for (const item of inventory.slice(version)) database.connection.exec(item.sql);
+    database.connection.exec(`PRAGMA user_version = ${inventory.length}`);
+    verifySchema(database.connection, inventory);
+    database.connection.exec('COMMIT');
+  } catch (error) { database.connection.exec('ROLLBACK'); throw error; }
 }
 
 export async function upgradeDatabase(path, destination, root = migrationsDirectory) {
-  const { database, version, inventory } = openDatabase(path, root, true);
-  try {
-    if (version === inventory.length) throw new Error('database_already_current');
-    await verifiedBackup(database, destination, inventory);
-    database.connection.exec('BEGIN IMMEDIATE');
-    try {
-      for (const item of inventory.slice(version)) database.connection.exec(item.sql);
-      database.connection.exec(`PRAGMA user_version = ${inventory.length}`);
-      verifySchema(database.connection, inventory);
-      database.connection.exec('COMMIT');
-    } catch (error) { database.connection.exec('ROLLBACK'); throw error; }
-  } finally { database.close(); }
+  const store = openDatabase(path, root, true);
+  try { await upgradeOpenDatabase(store, destination); }
+  finally { store.database.close(); }
 }

@@ -31,15 +31,17 @@ source-runtime journeys also require the local application and archive toolchain
 described below.
 `test:unit`, `test:operator-cli` and `test:runtime` run those layers separately.
 `build` and `build:container` both bundle the Node service and operator assets using
-esbuild. Image checks are separate: build Compose, then run `test:container` and the
-image journey command in the Docker guide. No provider deployment tool is installed.
+esbuild. Docker builds run migration and startup upgrade tests. The community
+service verification workflow also runs `test:container`, image journeys and
+browser tests.
 
 `preflight:container` validates reviewed enabled configuration and protected secrets
 after a build, without opening a database or activating anything. Disabled defaults
 fail closed. Schema, tunnel isolation and launch approval remain separate
 checks. For `dev`, explicitly select an initialized disposable database via
-`COMMUNITY_DATABASE`; the Node server defaults to loopback port 8787 and never creates
-or upgrades a database at startup. Use the Docker guide's maintenance workflow.
+`COMMUNITY_DATABASE`; the Node server defaults to loopback port 8787. An older
+supported database requires an absolute persistent `COMMUNITY_UPGRADE_BACKUP_ROOT`
+for automatic startup migration. Initial creation still uses maintenance `init`.
 Keep actual credentials/configuration outside the checkout. Old private local-state
 directories remain ignored for recovery; removing tooling does not delete their data.
 
@@ -153,7 +155,9 @@ the checkpoint's `lock` file; retain all action/page evidence.
 
 `pnpm test:operator-cli` runs Node subprocess/fake-transport tests. Live cloudflared/Access/session
 and binding-cookie compatibility require a live configuration check.
-Use offline Docker maintenance for backups and restores.
+Startup automatically creates verified upgrade backups. Use offline Docker
+maintenance for restores. Scheduled online
+backups are configured in the operator console (see the Docker guide's Online backups).
 
 ### Independent Service Backup
 
@@ -163,7 +167,8 @@ Stop the community container, then run offline maintenance `backup --confirm
 It verifies schema, integrity, foreign keys and exact row/BLOB fingerprints before
 completing a new snapshot. Protect configuration and receipt signing-key history
 separately. Snapshots are plaintext until independently encrypted; the same-machine
-backup volume does not prove disaster recovery. No schedule or retention is added.
+backup volume does not prove disaster recovery. Offline snapshots have no schedule
+or retention; [online backups](../docs/community-service-docker.md#online-backups) do.
 The former CLI `backup` command refuses with `container_maintenance_required` and
 cannot read provider credentials or make export requests. The dashboard cannot
 attest to operator-owned files and continues to report backup status unavailable.

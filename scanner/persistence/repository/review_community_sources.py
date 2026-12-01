@@ -27,6 +27,7 @@ from scanner.db import (
 from scanner.modeling.community_review_filters import served, snapshot_digest
 from scanner.models import ReviewCommunitySource
 
+from .community_import_targets import review_duration
 from .community_master_links import alignment_of, utcnow
 from .review_community_drafts import validate_draft
 from .review_community_filters import SourcePlan, entries_of, link_entries
@@ -271,13 +272,18 @@ def community_duration(db: Session, review: SavedReviewRow) -> float | None:
 
 
 def export_runtime(db: Session, review: SavedReviewRow, scans, probe=None) -> float | None:
-    """The runtime exports clip community filters to, in seconds.
+    """The shortest known runtime of the review's playback target, in seconds.
 
-    The shortest runtime among the review's scans; for a review without scans, the
-    shortest completed scan of its local versions, else `probe()` (the export probes
-    its media file; readers that must not touch media pass None).
+    Scan memberships use the measured target duration when an import was approved for
+    a different local version. Reviews without scans use the shortest known runtime of
+    their local versions, then `probe()` if the caller can read the media file.
     """
-    durations = [scan.duration_seconds for scan in scans if scan.duration_seconds is not None]
+    durations = [
+        duration
+        for scan in scans
+        if (duration := review_duration(scan, review.media_item_id, review.media_source_id))
+        is not None
+    ]
     if durations:
         return min(durations)
     if scans:
