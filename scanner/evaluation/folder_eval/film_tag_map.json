@@ -10,7 +10,7 @@
     "sexual/sexual_assault": ["violence/rape"],
     "violence/non_graphic": ["violence"],
     "violence/graphic": ["violence", "fear/hemophobia"],
-    "violence/gore": ["violence", "fear/hemophobia"],
+    "violence/gore": ["violence/gore", "fear/hemophobia"],
     "violence/disturbing_images": ["violence", "fear/death"],
     "drugs/drugs_legal": ["drugs"],
     "drugs/drugs_illegal": ["drugs"]

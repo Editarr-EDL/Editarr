@@ -235,7 +235,8 @@ def test_film_window_labels_padding_and_ambiguity():
     ]
     # Point event at 22 s padded to [19, 25] touches both 10-20 and 20-30 windows.
     first = tag_map.label_window(10, 20, tags)
-    assert first.expected == ["fear", "fear/hemophobia", "violence"] and first.scored
+    assert first.expected == ["fear", "fear/hemophobia", "violence", "violence/gore"]
+    assert first.scored
     assert tag_map.label_window(30, 40, tags).expected == []
     ambiguous = tag_map.label_window(40, 50, tags)
     assert ambiguous.expected == [] and not ambiguous.scored
