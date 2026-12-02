@@ -251,6 +251,7 @@ _MCF_1_1_1_ADDITIONS: dict[McfCategoryFamily, tuple[tuple[str, str], ...]] = {
     ),
     McfCategoryFamily.DISPENSABLE_SCENES: (("other", "Other"),),
     McfCategoryFamily.LANGUAGE: (("innuendo", "Innuendo"),),
+    McfCategoryFamily.NUDITY: (("immodesty", "Immodesty"),),
     McfCategoryFamily.SEX: (("sexualRape", "Rape"),),
     McfCategoryFamily.VIOLENCE: (("gore", "Gore"), ("abuse", "Abuse")),
 }

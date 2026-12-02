@@ -29,6 +29,17 @@ def seed_media_access_default(connection: Connection) -> None:
     )
 
 
+# Extensions appended after the first MCF 1.1.1 migration, by migration order.
+_LATER_EXTENSIONS = ("immodesty",)
+
+
+def _default_generation(subcategory: str) -> int:
+    """Order defaults as migrations appended them: legacy, MCF 1.1.1, then later tokens."""
+    if subcategory in _LATER_EXTENSIONS:
+        return 2 + _LATER_EXTENSIONS.index(subcategory)
+    return int(subcategory in MCF_1_1_1_CATEGORIES)
+
+
 def seed_filter_defaults(connection: Connection) -> None:
     """Install missing singleton and taxonomy defaults without changing existing values."""
     connection.execute(
@@ -36,9 +47,7 @@ def seed_filter_defaults(connection: Connection) -> None:
         {"id": 1, "revision": 0},
     )
     # Persisted default positions are stable across taxonomy extensions.
-    subcategories = sorted(
-        MCF_CATEGORY_TO_FAMILY, key=lambda subcategory: subcategory in MCF_1_1_1_CATEGORIES
-    )
+    subcategories = sorted(MCF_CATEGORY_TO_FAMILY, key=_default_generation)
     defaults = [
         {
             "settings_id": 1,

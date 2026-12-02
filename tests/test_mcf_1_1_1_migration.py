@@ -23,6 +23,7 @@ _CATEGORIES = (
     ("sex", "sexualRape"),
     ("violence", "gore"),
     ("violence", "abuse"),
+    ("nudity", "immodesty"),
 )
 _CLASSIFIED_TABLES = (
     "scan_findings",

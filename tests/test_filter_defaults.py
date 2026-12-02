@@ -216,9 +216,10 @@ def test_structured_settings_update_preserves_order_ids_and_canonicalizes_defaul
             first_rule.id,
         ]
         assert updated.selection_rules[1].label_contains == "bad word"
-        # Canonical order places the MCF 1.1.1 additions after the original tokens.
+        # Canonical order appends MCF 1.1.1 additions in migration order; immodesty is last.
         assert updated.severity_defaults[0].subcategory == McfCategory.commercial
-        assert updated.severity_defaults[-1].subcategory == McfCategory.abuse
+        assert updated.severity_defaults[-2].subcategory == McfCategory.abuse
+        assert updated.severity_defaults[-1].subcategory == McfCategory.immodesty
         assert (
             next(
                 item

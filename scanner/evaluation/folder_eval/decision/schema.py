@@ -90,6 +90,7 @@ TOKEN_SUBJECTS = {
     "ageism": "prejudice based on age",
     "other": "an otherwise dispensable scene",
     "innuendo": "suggestive sexual innuendo",
+    "immodesty": "revealing or provocative clothing, poses, or display without nudity",
     "sexualRape": "rape or sexual assault",
     "gore": "graphic gore, mutilation, or bodily injury",
     "abuse": "physical abuse or mistreatment of a person",

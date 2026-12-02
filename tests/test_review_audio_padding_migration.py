@@ -38,7 +38,7 @@ def test_0041_upgrade_preserves_legacy_audio_review_and_recovery(tmp_path):
         times = db.execute("SELECT start_seconds, end_seconds FROM review_filters").fetchone()
         assert times == (4.5, 6)
 
-    assert adoption._inspect_database(path) == adoption.REVIEW_AUDIO_PADDING_REVISION
+    assert adoption._inspect_database(path) == adoption.HEAD_REVISION
     with sqlite3.connect(path) as db:
         assert db.execute("SELECT audio_findings_unpadded FROM scans").fetchone() == (None,)
         times = db.execute("SELECT start_seconds, end_seconds FROM scan_findings").fetchone()

@@ -20,6 +20,7 @@ describe('MCF 1.1.1 classifications in community artifacts', () => {
       { category: 'violence', subcategory: 'abuse' },
       { category: 'language', subcategory: 'innuendo', action: 'mute', expression: 'Example phrase' },
       { category: 'sex', subcategory: 'sexualRape' },
+      { category: 'nudity', subcategory: 'immodesty' },
       { category: 'discrimination', subcategory: 'sizeism' },
       { category: 'discrimination', subcategory: 'ableism' },
       { category: 'discrimination', subcategory: 'ageism' },
@@ -33,7 +34,7 @@ describe('MCF 1.1.1 classifications in community artifacts', () => {
     const { snapshot } = await download(reader, result.versionId);
     const filters = [...snapshot.filters].sort((left, right) => left.startMs - right.startMs);
 
-    expect(result.outcome).toMatchObject({ newFilters: 9, supports: 9 });
+    expect(result.outcome).toMatchObject({ newFilters: 10, supports: 10 });
     expect(filters).toHaveLength(categories.length);
     expect(filters).toMatchObject(categories);
   });
@@ -41,6 +42,7 @@ describe('MCF 1.1.1 classifications in community artifacts', () => {
   it.each([
     ['sex', 'rape'],
     ['violence', 'sexualRape'],
+    ['sex', 'immodesty'],
   ])('rejects the mismatched pair %s/%s', async (category, subcategory) => {
     const value = artifact(author, { entries: [support('cue', 1_000, 3_000, { category, subcategory })] });
     const request = await submitRequest(author, await encode(value, author));

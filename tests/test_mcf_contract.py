@@ -63,7 +63,7 @@ def test_mcf_extended_registry_preserves_the_frozen_legacy_registry():
     assert {"advertBreak", "nameCalling", "crueltyToAnimals", "weapons"} <= set(tokens)
     extended_tokens = TypeAdapter(McfCategory).json_schema()["enum"]
     assert [token for token in extended_tokens if token not in MCF_1_1_1_CATEGORIES] == tokens
-    assert len(extended_tokens) == len(set(extended_tokens)) == 105
+    assert len(extended_tokens) == len(set(extended_tokens)) == 106
     assert [
         {
             "token": family.value,
@@ -128,7 +128,7 @@ def test_frontend_registry_contract_uses_the_single_backend_authority():
     registry = api_mcf_registry()
 
     assert [family.token for family in registry.families] == list(MCF_CATEGORY_REGISTRY)
-    assert sum(len(family.categories) for family in registry.families) == 105
+    assert sum(len(family.categories) for family in registry.families) == 106
     assert [
         (category.token.value, category.label)
         for family in registry.families
