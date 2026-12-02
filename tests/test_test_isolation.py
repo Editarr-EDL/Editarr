@@ -5,9 +5,13 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
+import pytest
+
+from scanner.runtime import native_lifecycle, process_control
+from scanner.runtime.ipc_root import IpcRootConfigurationError, ipc_root
 from scanner.runtime.runtime_paths import get_runtime_paths
 from scanner.settings.config import settings
-from tests.conftest import CLEARED_VARIABLES, ISOLATED_LOCATIONS, REAL_HOME_ENV
+from tests.conftest import CLEARED_VARIABLES, IPC_DIR_ENV, ISOLATED_LOCATIONS, REAL_HOME_ENV
 
 
 def _root() -> Path:
@@ -67,3 +71,46 @@ def test_settings_resolve_inside_the_scratch_root():
         paths.data_dir, paths.log_dir, paths.cache_dir, paths.config_dir,
     ):
         assert isolation_problem(Path(path), root, real_home) is None, path
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX control sockets only")
+def test_control_sockets_use_the_test_owned_ipc_root():
+    owned = Path(os.environ[IPC_DIR_ENV]).resolve()
+    production = Path("/tmp", f"editarr-ipc-{os.getuid()}").resolve()
+    assert not owned.is_relative_to(production)
+    assert ipc_root().resolve() == owned
+    endpoints = (
+        process_control.worker_control_path("12345678-scan", "token"),
+        process_control.controller_control_path(),
+        native_lifecycle._endpoint(get_runtime_paths(), "token"),
+    )
+    for endpoint in endpoints:
+        path = Path(endpoint).resolve()
+        assert path.is_relative_to(owned), path
+        assert not path.is_relative_to(production), path
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX control sockets only")
+def test_ipc_root_override_must_be_short_absolute_and_private(tmp_path, monkeypatch):
+    owned = Path(os.environ[IPC_DIR_ENV])
+    for value in ("relative/eipc", "/tmp/" + "x" * 40):
+        monkeypatch.setenv(IPC_DIR_ENV, value)
+        with pytest.raises(IpcRootConfigurationError):
+            ipc_root()
+    shared = owned / "shared"
+    shared.mkdir(mode=0o755)
+    shared.chmod(0o755)
+    monkeypatch.setenv(IPC_DIR_ENV, str(shared))
+    with pytest.raises(IpcRootConfigurationError, match="0700"):
+        ipc_root()
+    link = owned / "link"
+    link.symlink_to(tmp_path)
+    monkeypatch.setenv(IPC_DIR_ENV, str(link))
+    with pytest.raises(IpcRootConfigurationError, match="real directory"):
+        ipc_root()
+    created = owned / "new"
+    monkeypatch.setenv(IPC_DIR_ENV, str(created))
+    assert ipc_root() == created
+    assert created.stat().st_mode & 0o777 == 0o700
+    monkeypatch.delenv(IPC_DIR_ENV)
+    assert ipc_root() == Path("/tmp", f"editarr-ipc-{os.getuid()}")

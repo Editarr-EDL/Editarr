@@ -15,6 +15,7 @@ from scanner.security.access.capability_ids import Capability as C
 from scanner.security.access.overrides import OverrideEffect
 from tests.multi_user_access_support import USER
 from tests.scan_job_boundary_support import synthetic_video as synthetic_video
+from tests.subprocess_environment import environment_without_editarr_settings
 from tests.test_scan_access_http import app as app
 
 
@@ -28,9 +29,7 @@ def test_separate_worker_rechecks_live_authority(app, synthetic_video, mode):
         assert repository.reserve_scan_worker(db, scan_id, token="boundary-worker-token")
     data = app.accounts.configuration.data_dir
     checkout = Path(__file__).resolve().parents[1]
-    environment = {
-        key: value for key, value in os.environ.items() if not key.startswith("EDITARR_")
-    }
+    environment = environment_without_editarr_settings()
     environment.update(
         EDITARR_DATA_DIR=str(data),
         EDITARR_LOG_DIR=str(data / "child-logs"),

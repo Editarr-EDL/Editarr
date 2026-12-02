@@ -15,6 +15,7 @@ import httpx
 
 from tests.community_e2e_app import JELLYFIN_ITEM
 from tests.jellyfin_setup_fake import ADMIN, ADMIN_PASSWORD, setup_body
+from tests.subprocess_environment import environment_without_editarr_settings
 
 
 class Installation:
@@ -24,9 +25,7 @@ class Installation:
         directory = directory.resolve()
         self.directory = directory
         self.local = local
-        environment = {
-            key: value for key, value in os.environ.items() if not key.startswith("EDITARR_")
-        }
+        environment = environment_without_editarr_settings()
         environment.update(
             EDITARR_DATA_DIR=str(directory),
             EDITARR_COMMUNITY_SERVICE_URL="https://community.example",

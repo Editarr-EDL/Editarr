@@ -7,6 +7,8 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+from tests.subprocess_environment import IPC_DIR_ENV
+
 REAL_HOME_ENV = "EDITARR_TESTS_REAL_HOME"
 # Per-user locations redirected into the scratch root (relative paths). HOME covers
 # POSIX; USERPROFILE, APPDATA and LOCALAPPDATA cover Windows, where Path.home() reads
@@ -55,6 +57,7 @@ def _isolate_user_locations() -> Path:
     directories. The EDITARR_* path overrides are cleared rather than set, so the
     default-path logic under test resolves inside the scratch home. The real home is
     kept in EDITARR_TESTS_REAL_HOME for tools such as docker that need their config.
+    EDITARR_IPC_DIR is always replaced with a private short directory for sockets.
     """
     root = Path(tempfile.mkdtemp(prefix="editarr-tests-"))
     atexit.register(shutil.rmtree, root, ignore_errors=True)
@@ -69,10 +72,25 @@ def _isolate_user_locations() -> Path:
         os.environ[name] = str(path)
     for name in CLEARED_VARIABLES:
         os.environ.pop(name, None)
+    os.environ[IPC_DIR_ENV] = _private_ipc_directory()
     return root
 
 
+def _private_ipc_directory() -> str:
+    """Create this process's short, owner-only control-socket root under /tmp.
+
+    Without it, worker, controller and launcher sockets would share the installed
+    app's /tmp/editarr-ipc-<uid> namespace. Each pytest process (including every
+    xdist worker) replaces any inherited value with its own directory, and
+    subprocesses inherit it through os.environ.
+    """
+    ipc = tempfile.mkdtemp(prefix="eipc-", dir="/tmp" if os.name == "posix" else None)
+    atexit.register(shutil.rmtree, ipc, ignore_errors=True)
+    return ipc
+
+
 ISOLATED_ROOT = _isolate_user_locations()
+IPC_ROOT = os.environ[IPC_DIR_ENV]
 
 import pytest  # noqa: E402
 
@@ -129,3 +147,8 @@ def _fresh_migration_mode(request):
     _use_real_migrations = request.node.get_closest_marker("real_migrations") is not None
     yield
     _use_real_migrations = False
+
+
+def pytest_unconfigure(config):
+    """Remove the socket root even when an xdist worker exits without atexit."""
+    shutil.rmtree(IPC_ROOT, ignore_errors=True)

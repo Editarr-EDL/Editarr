@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import subprocess
 import sys
 from datetime import UTC, datetime, timedelta
@@ -27,6 +26,7 @@ from scanner.settings.config import Settings
 from scanner.settings.deployment_config import DeploymentSnapshot, parse_base_url
 from tests.jellyfin_setup_fake import install, setup_body
 from tests.multi_user_access_support import add_linked_owner
+from tests.subprocess_environment import environment_without_editarr_settings
 
 
 def test_direct_api_import_mounts_its_resolved_prefix(tmp_path):
@@ -34,9 +34,7 @@ def test_direct_api_import_mounts_its_resolved_prefix(tmp_path):
     runtime_temp = tmp_path / "runtime"
     home.mkdir()
     runtime_temp.mkdir()
-    environment = {
-        key: value for key, value in os.environ.items() if not key.upper().startswith("EDITARR_")
-    }
+    environment = environment_without_editarr_settings()
     environment.update(
         EDITARR_DATA_DIR=str(tmp_path / "data"),
         EDITARR_BASE_URL="https://editarr.test/media/editarr",
