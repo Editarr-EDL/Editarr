@@ -195,6 +195,11 @@ export function seedReviewDraftAudioPadding(draft: ReviewDraft, seconds: number)
   };
 }
 
+/** A signature of a draft's editable content; revision and policy tokens are excluded. */
+export function reviewDraftContentKey(draft: ReviewDraft): string {
+  return contentState(draft);
+}
+
 export function isReviewDraftDirty(draft: ReviewDraft): boolean {
   return contentState(draft) !== draft.baseline;
 }

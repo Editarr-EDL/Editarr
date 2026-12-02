@@ -35,7 +35,10 @@ describe("interactive review autosave", () => {
     expect(current.save).toHaveBeenCalledTimes(1);
 
     rerender({ value: { ...current, busy: true } });
-    rerender({ value: { ...current, busy: false, error: "Server unavailable" } });
+    // A refused save refreshes the draft's revision tokens, producing a new draft object
+    // with the same content; that must not be saved again.
+    const refreshed = { ...current.draft!, revision: 7, policy_revision: 3 };
+    rerender({ value: { ...current, draft: refreshed, busy: false, error: "Server unavailable" } });
     act(() => { vi.advanceTimersByTime(AUTOSAVE_DELAY_MS * 3); });
     expect(current.save).toHaveBeenCalledTimes(1);
     expect(result.current).toEqual({ kind: "failed", message: "Server unavailable" });

@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 
-import { isReviewDraftDirty } from "../review-draft";
+import { isReviewDraftDirty, reviewDraftContentKey } from "../review-draft";
 import type { useSavedReviewWorkspace } from "../review-workspace-state";
 
 type Workspace = ReturnType<typeof useSavedReviewWorkspace>;
@@ -25,29 +25,32 @@ export function autosaveBlocker(workspace: Workspace): string | null {
 }
 
 /** Save the selected review shortly after each valid edit.
- * A failed attempt is not retried until the draft changes again.
+ * A failed attempt is not retried until the draft's content changes again. Content is
+ * compared rather than draft identity, because a refused save refreshes the draft's
+ * revision tokens without changing what would be sent.
  */
 export function useReviewAutosave(workspace: Workspace): AutosaveState {
   const { draft, busy, conflict, save, selected, error } = workspace;
-  const attempted = useRef<typeof draft>(null);
+  const attempted = useRef<string | null>(null);
   const saveRef = useRef(save);
   saveRef.current = save;
   const blocker = autosaveBlocker(workspace);
   const dirty = Boolean(draft && selected && isReviewDraftDirty(draft));
+  const content = draft ? reviewDraftContentKey(draft) : null;
 
   useEffect(() => {
-    if (!dirty || busy || conflict || blocker || !draft || attempted.current === draft) return;
+    if (!dirty || busy || conflict || blocker || !content || attempted.current === content) return;
     const timer = window.setTimeout(() => {
-      attempted.current = draft;
+      attempted.current = content;
       void saveRef.current();
     }, AUTOSAVE_DELAY_MS);
     return () => window.clearTimeout(timer);
-  }, [draft, dirty, busy, conflict, blocker]);
+  }, [content, dirty, busy, conflict, blocker]);
 
   if (conflict) return { kind: "conflict" };
   if (busy) return { kind: "saving" };
   if (!dirty) return { kind: "saved" };
   if (blocker) return { kind: "blocked", message: blocker };
-  if (attempted.current === draft && error) return { kind: "failed", message: error };
+  if (attempted.current === content && error) return { kind: "failed", message: error };
   return { kind: "pending" };
 }
