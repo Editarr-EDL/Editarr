@@ -321,12 +321,15 @@ function communityEdit(target: ReviewFilter, patch: Partial<ReviewFilter>) {
  * severity, action or, for a language filter, label (its word or phrase) marks it
  * `community_edited`. A label change marks `label_edited` immediately so the display follows
  * the relabel; restoring the loaded label restores its loaded flag (keeping the draft clean).
+ * A saved filter's provenance (its source and source scan, finding or community filter) is
+ * immutable on the server, so such changes are ignored; only unsaved manual filters may change it.
  */
 export function updateReviewFilter(draft: ReviewDraft, filterId: string, patch: Partial<ReviewFilter>): ReviewDraft {
   if (draft.newManualFilters.some((filter) => filter.id === filterId)) {
     return { ...draft, newManualFilters: draft.newManualFilters.map((filter) =>
       filter.id === filterId ? { ...filter, ...patch, id: filterId } : filter) };
   }
+  patch = withoutProvenance(patch);
   const pair = draft.filterBases[filterId];
   const target = draft.filters.find((filter) => filter.id === filterId);
   if (target?.community_source_id && communityEdit(target, patch)) {
@@ -346,6 +349,15 @@ export function updateReviewFilter(draft: ReviewDraft, filterId: string, patch: 
       ...pair, base: { ...pair.base, ...patch, id: filterId },
     } } : draft.filterBases,
   };
+}
+
+const PROVENANCE_FIELDS = ["source", "source_scan_id", "source_finding_id", "community_source_id", "community_filter_id"] as const;
+
+function withoutProvenance(patch: Partial<ReviewFilter>): Partial<ReviewFilter> {
+  if (!PROVENANCE_FIELDS.some((field) => field in patch)) return patch;
+  const kept = { ...patch };
+  for (const field of PROVENANCE_FIELDS) delete kept[field];
+  return kept;
 }
 
 export function deleteReviewFilter(draft: ReviewDraft, filterId: string): ReviewDraft {

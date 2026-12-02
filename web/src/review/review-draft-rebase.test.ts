@@ -46,4 +46,21 @@ describe("rebasing a draft after an in-flight save", () => {
     expect(rebased.filters.find((row) => row.id === "m")?.severity).toBe("high");
     expect(rebased.newManualFilters.map((row) => row.id)).toEqual(["n"]);
   });
+
+  it("keeps a saved filter's provenance when its action changed during its first save", () => {
+    const sent = stageManualReviewFilter(createReviewDraft(review, review.name), { ...manual, source: "audio", edit_action: "mute", mcf_channel: "audio" });
+    const current = updateReviewFilter(sent, "m", { edit_action: "skip", source: "visual", mcf_channel: "video" });
+    const savedManual = { ...filter("m", 40), ...manual, source: "audio", edit_action: "mute", source_scan_id: "manual" };
+    const saved = { ...review, revision: 3, filters: [...review.filters, savedManual] } as SavedReview;
+    const rebased = rebaseReviewDraft(sent, current, replaceReviewDraftAfterSave(sent, saved));
+    const row = rebased.filters.find((item) => item.id === "m")!;
+    expect([row.source, row.edit_action, row.mcf_channel]).toEqual(["audio", "skip", "video"]);
+  });
+
+  it("ignores provenance changes on saved filters but not on unsaved manual ones", () => {
+    const draft = stageManualReviewFilter(createReviewDraft(review, review.name), manual);
+    const saved = updateReviewFilter(draft, "a", { source: "visual", source_scan_id: "other", start_seconds: 1.5 });
+    expect(saved.filters.find((item) => item.id === "a")).toMatchObject({ source: "audio", source_scan_id: "scan-1", start_seconds: 1.5 });
+    expect(updateReviewFilter(draft, "m", { source: "audio" }).newManualFilters[0].source).toBe("audio");
+  });
 });
