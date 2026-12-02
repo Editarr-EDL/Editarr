@@ -9,6 +9,7 @@ import type { LibraryView, SortDirection } from "./catalog-types";
 import { PosterSizeControl, SortMenu, ViewToggle, usePosterSize, useStickyToolbar } from "./library-controls";
 import { SortableHeader } from "./library-table";
 import { LibraryBreadcrumbs, type Breadcrumb } from "./media-detail";
+import { libraryRoute, seasonRoute, seriesRoute } from "./item-breadcrumbs";
 import { formatRating } from "./media-display";
 import { MediaCard, PosterGrid } from "./media-card";
 
@@ -72,9 +73,6 @@ function ChildBrowser({ eyebrow, title, crumbs, noun, items, wide, onOpen, empty
   </div>;
 }
 
-const libraryRoute = (library: JellyfinLibrary) => `library/${encodeURIComponent(library.id)}`;
-const seriesRoute = (library: JellyfinLibrary, seriesId: string) => `${libraryRoute(library)}/series/${encodeURIComponent(seriesId)}`;
-
 /** Load a series and browse its seasons. */
 export function SeriesSeasonsPage({ library, seriesId }: { library: JellyfinLibrary; seriesId: string }) {
   const [series, setSeries] = useState<JellyfinMediaItem | null>(null);
@@ -91,8 +89,8 @@ export function SeriesSeasonsPage({ library, seriesId }: { library: JellyfinLibr
   if (error) return <EmptyPage title="Seasons unavailable" body={error} />;
   if (!series) return <div className="content-page"><p className="loading-state">Loading seasons…</p></div>;
   return <ChildBrowser eyebrow="Series" title={series.name} noun="Season" items={seasons} wide={false}
-    crumbs={[{ label: library.name, route: libraryRoute(library) }, { label: series.name }]}
-    onOpen={(season) => navigate(`${seriesRoute(library, seriesId)}/season/${encodeURIComponent(season.id)}`)}
+    crumbs={[{ label: library.name, route: libraryRoute(library.id) }, { label: series.name }]}
+    onOpen={(season) => navigate(seasonRoute(library.id, seriesId, season.id))}
     empty={{ title: "No seasons available", body: "Jellyfin did not return any seasons for this series." }} />;
 }
 
@@ -113,7 +111,7 @@ export function SeasonEpisodesPage({ library, seriesId, seasonId }: { library: J
   if (error) return <EmptyPage title="Episodes unavailable" body={error} />;
   if (!season) return <div className="content-page"><p className="loading-state">Loading episodes…</p></div>;
   return <ChildBrowser eyebrow="Season" title={season.name} noun="Episode" items={episodes} wide
-    crumbs={[{ label: library.name, route: libraryRoute(library) }, { label: series?.name || "Series", route: seriesRoute(library, seriesId) }, { label: season.name }]}
-    onOpen={(episode) => navigate(`${seriesRoute(library, seriesId)}/season/${encodeURIComponent(seasonId)}/item/${encodeURIComponent(episode.id)}`)}
+    crumbs={[{ label: library.name, route: libraryRoute(library.id) }, { label: series?.name || "Series", route: seriesRoute(library.id, seriesId) }, { label: season.name }]}
+    onOpen={(episode) => navigate(`${seasonRoute(library.id, seriesId, seasonId)}/item/${encodeURIComponent(episode.id)}`)}
     empty={{ title: "No episodes available", body: "Jellyfin did not return any episodes for this season." }} />;
 }

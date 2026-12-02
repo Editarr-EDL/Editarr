@@ -11,6 +11,7 @@ import { writeUserValue } from "../shared/user-storage";
 import { MediaDetailPage } from "./media-detail-page";
 import { SeriesSeasonsPage } from "./series-pages";
 import { LibraryBreadcrumbs, MediaDetail } from "./media-detail";
+import { libraryRoute, useEpisodeParentCrumbs } from "./item-breadcrumbs";
 
 type ItemRoute = Extract<Route, { kind: "library" | "title" }>;
 type ExplicitVersion = { historical: HistoricalVersion }
@@ -23,6 +24,8 @@ interface PageProps {
   onReplace: (path: string) => void;
   onDirtyChange: (dirty: boolean) => void;
   onUnavailable: () => void;
+  /** Reports the library of the shown item, or null until it is known. */
+  onLibraryChange?: (libraryId: string | null) => void;
 }
 
 function HistoricalReview({ id }: { id: string }) {
@@ -78,7 +81,7 @@ function explicitVersion(identity: EditarrItem, versionId: string): ExplicitVers
   return sourceAvailable ? { item, sourceId } : null;
 }
 
-export function StableItemPage({ route, libraries, onNavigate, onReplace, onDirtyChange, onUnavailable }: PageProps) {
+export function StableItemPage({ route, libraries, onNavigate, onReplace, onDirtyChange, onUnavailable, onLibraryChange }: PageProps) {
   const legacyLibrary = route.kind === "library" ? route.libraryId : null;
   const requestedVersion = route.kind === "title" ? route.versionId : undefined;
   const titleId = route.kind === "title" ? route.titleId : null;
@@ -91,6 +94,9 @@ export function StableItemPage({ route, libraries, onNavigate, onReplace, onDirt
   }>();
   const { identity, exactVersion, failed } = state?.routeKey === routeKey ? state : {};
   usePageTitle(identity?.name || "Library");
+  const itemLibraryId = identity?.active_item?.library_id ?? legacyLibrary;
+  const parentCrumbs = useEpisodeParentCrumbs(identity?.active_item, itemLibraryId ?? undefined);
+  useEffect(() => { onLibraryChange?.(itemLibraryId ?? null); }, [itemLibraryId, onLibraryChange]);
   useEffect(() => {
     let active = true;
     const request = titleId ? fetchEditarrItem(titleId, requestedVersion)
@@ -139,8 +145,8 @@ export function StableItemPage({ route, libraries, onNavigate, onReplace, onDirt
     ?? (identity.active_items.find((item) => item.id === activeId) || identity.active_item);
   const initialSourceId = exactLive ? exactLive.sourceId : recorded?.active_media_source_id;
   const library = libraries.find((entry) => entry.id === activeItem?.library_id);
-  const libraryCrumb = library ? { label: library.name, route: `library/${encodeURIComponent(library.id)}` } : null;
-  const crumbs = [...(libraryCrumb ? [libraryCrumb] : []), { label: identity.name }];
+  const libraryCrumb = library ? { label: library.name, route: libraryRoute(library.id) } : null;
+  const crumbs = [...(libraryCrumb ? [libraryCrumb, ...parentCrumbs] : []), { label: identity.name }];
   if (activeItem?.item_type === "Series" && library) {
     return <SeriesSeasonsPage library={library} seriesId={activeItem.id} />;
   }
