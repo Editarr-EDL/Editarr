@@ -1,0 +1,46 @@
+/* Interactive review filter editor: the audio/video type choice and the controls it unlocks. */
+.ife .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.ife-type { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.ife-type-q { grid-column: 1 / -1; display: flex; align-items: baseline; justify-content: space-between; gap: 8px; color: #c6cdd9; font-size: 12.5px; font-weight: 650; }
+.ife-type-q small { color: #9098a7; font-weight: 500; text-align: right; }
+.ife-type-card {
+  position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 2px 12px;
+  padding: 14px 34px 14px 14px; border: 1px solid #46526a; border-radius: 10px; color: #e6e9ef; background: #1f2530; text-align: left;
+  transition: padding .2s, background .2s, border-color .2s;
+}
+.ife-type-card .ic { grid-row: span 3; font-size: 26px; line-height: 1; }
+.ife-type-card b { font-size: 15px; }
+.ife-type-card .blurb { color: #b9c0cc; font-size: 12px; }
+.ife-type-card .enf { font-size: 11px; font-weight: 700; letter-spacing: .02em; }
+.ife-type-card.audio { --type: #e0a83a; --type-bg: #3a2c12; }
+.ife-type-card.visual { --type: #7fa4ff; --type-bg: #1d2b4a; }
+.ife-type-card.audio .enf { color: #ffd98a; }
+.ife-type-card.visual .enf { color: #a9c2ff; }
+.ife-type-card::after { content: ""; position: absolute; top: 12px; right: 12px; width: 14px; height: 14px; border: 2px solid #6b7488; border-radius: 50%; }
+.ife-type-card:hover:not(:disabled) { border-color: #8dafef; background: #243049; }
+.ife-type-card:focus-visible { outline: 2px solid #8dafef; outline-offset: 2px; }
+.ife-type-card[aria-checked="true"] { border-color: var(--type); background: var(--type-bg); box-shadow: inset 0 0 0 1px var(--type); }
+.ife-type-card[aria-checked="true"]::after { border-color: currentColor; background: radial-gradient(circle, currentColor 0 3px, transparent 4px); }
+.ife-type-card:disabled { cursor: default; opacity: 1; }
+.ife-type.pending .ife-type-card { border-color: rgb(255 209 102 / 55%); box-shadow: 0 0 0 3px rgb(255 209 102 / 7%); }
+.ife-type.chosen .ife-type-card { gap: 0 8px; padding: 7px 30px 7px 10px; }
+.ife-type.chosen .ife-type-card .ic { grid-row: span 2; font-size: 17px; }
+.ife-type.chosen .ife-type-card b { font-size: 13px; }
+.ife-type.chosen .ife-type-card .blurb { display: none; }
+.ife-type.chosen .ife-type-card::after { top: 50%; transform: translateY(-50%); }
+.ife-type.chosen .ife-type-card[aria-checked="false"] { opacity: .7; }
+.ife-type.chosen .ife-type-card[aria-checked="false"]:disabled { opacity: .45; }
+.ife-type-hint {
+  display: flex; align-items: center; gap: 8px; margin: 0; padding: 8px 10px; border: 1px dashed #6a5a2e; border-radius: 8px;
+  color: #f3dc9b; background: rgb(255 209 102 / 6%); font-size: 12.5px; animation: ife-nudge 1.4s ease-in-out infinite alternate;
+}
+@keyframes ife-nudge { to { transform: translateY(-2px); } }
+@media (prefers-reduced-motion: reduce) { .ife-type-hint { animation: none; } }
+/* The gate only disables its controls; its children stay laid out by the editor. */
+.ife-gate { display: contents; }
+.ife-gate:disabled > :not(legend) { opacity: .34; filter: grayscale(1); user-select: none; }
+.ife-gate:disabled :is(button, input, select, textarea):disabled { opacity: 1; }
+.ir-theater.ir-editing .ife-type, .ir-theater.ir-editing .ife-type-hint { grid-column: 1 / -1; }
+@media (max-width: 420px) {
+  .ife-type.pending { grid-template-columns: minmax(0, 1fr); }
+}

@@ -7,9 +7,9 @@ import type { ManualFilterDraft } from "../review-manual-draft";
 import { manualDraftRows, validManualDraft } from "../review-manual-draft";
 import type { useSavedReviewWorkspace } from "../review-workspace-state";
 import type { RangeOptions } from "./interactive-filter-editor";
-import type { TimeWindow } from "./interactive-model";
+import type { FilterType, TimeWindow } from "./interactive-model";
 import {
-  FRAME_SECONDS, RANGE_LEAD_SECONDS, RESUME_BEFORE_SECONDS, clampWindow, filterEnd, filtersAt, focusWindow, newManualFilter,
+  FRAME_SECONDS, RANGE_LEAD_SECONDS, RESUME_BEFORE_SECONDS, clampWindow, filterEnd, filterTypePatch, filtersAt, focusWindow, newManualFilter,
 } from "./interactive-model";
 import type { RangeLoop } from "./use-player-clock";
 import { usePlayerClock } from "./use-player-clock";
@@ -54,6 +54,8 @@ export function restoreFilter(draft: ReviewDraft, deleted: DeletedFilter): Revie
 const newId = () => globalThis.crypto?.randomUUID?.() ?? `manual-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
 /** State and actions of the interactive review: playback mode, editing, range testing, and undo.
+ * A new filter stays local and out of the draft, so it is neither shown as an edit nor saved,
+ * until its type (audio or video) is chosen.
  * @param workspace The saved review workspace whose draft is edited.
  * @param video The player element.
  * @param mediaDuration Duration from the playback session or catalog.
@@ -61,7 +63,9 @@ const newId = () => globalThis.crypto?.randomUUID?.() ?? `manual-${Date.now()}-$
 export function useInteractiveReview(workspace: Workspace, video: HTMLVideoElement | null, mediaDuration: number) {
   const draft = workspace.draft!;
   const { setDraft } = workspace;
-  const filters = useMemo(() => [...draft.filters, ...manualDraftRows(draft.newManualFilters)], [draft.filters, draft.newManualFilters]);
+  const [pending, setPending] = useState<ManualFilterDraft | null>(null);
+  const filters = useMemo(() => [...draft.filters, ...manualDraftRows(pending ? [...draft.newManualFilters, pending] : draft.newManualFilters)],
+    [draft.filters, draft.newManualFilters, pending]);
   const padding = draft.audioPaddingSeconds;
   const [enforce, setEnforce] = useState(true);
   const [editing, setEditing] = useState<{ id: string; isNew: boolean } | null>(null);
@@ -73,6 +77,9 @@ export function useInteractiveReview(workspace: Workspace, video: HTMLVideoEleme
   const duration = mediaDuration || video?.duration || 0;
   const [window, setWindow] = useState<TimeWindow>(() => clampWindow(0, INITIAL_WINDOW_SECONDS, duration || INITIAL_WINDOW_SECONDS));
   const editingFilter = editing ? filters.find((filter) => filter.id === editing.id) ?? null : null;
+  const editingUntyped = Boolean(editing && pending?.id === editing.id);
+  const pendingId = useRef<string | null>(null);
+  pendingId.current = pending?.id ?? null;
 
   const range: RangeLoop | null = useMemo(() => {
     if (!rangePlaying || !editingFilter) return null;
@@ -107,19 +114,31 @@ export function useInteractiveReview(workspace: Workspace, video: HTMLVideoEleme
   };
 
   const update = useCallback((id: string, patch: Partial<ReviewFilter>) => {
-    setDraft((current) => {
-      if (!current) return current;
-      const manual = current.newManualFilters.find((filter) => filter.id === id);
-      const linked = manual && patch.edit_action
-        ? { source: patch.edit_action === "mute" ? "audio" as const : "visual" as const, mcf_channel: patch.edit_action === "mute" ? "audio" as const : "video" as const }
-        : {};
-      return updateReviewFilter(current, id, { ...patch, ...linked });
-    });
+    // A filter without a type is not editable yet.
+    if (id === pendingId.current) return;
+    setDraft((current) => current ? updateReviewFilter(current, id, patch) : current);
   }, [setDraft]);
+
+  /** Set a filter's type, with the action and MCF channel it implies; a new filter joins the draft. */
+  const chooseType = (id: string, type: FilterType) => {
+    const patch = filterTypePatch(type);
+    if (pending?.id !== id) { update(id, patch); return; }
+    const typed = { ...pending, ...patch };
+    setDraft((current) => current ? { ...current, newManualFilters: [...current.newManualFilters, typed] } : current);
+    setPending(null);
+  };
+
+  const discardPending = () => {
+    setPending(null);
+    setEditing(null);
+    setRangePlaying(false);
+    setEditError(null);
+  };
 
   const startEdit = (id: string) => {
     const filter = filters.find((item) => item.id === id);
     if (!filter) return;
+    if (pending && pending.id !== id) setPending(null);
     video?.pause();
     setRangePlaying(false);
     setEditError(null);
@@ -134,7 +153,7 @@ export function useInteractiveReview(workspace: Workspace, video: HTMLVideoEleme
     video?.pause();
     const id = newId();
     const manual = newManualFilter(id, clock.time, duration);
-    setDraft((current) => current ? { ...current, newManualFilters: [...current.newManualFilters, manual] } : current);
+    setPending(manual);
     setRangePlaying(false);
     setEditError(null);
     setEditing({ id, isNew: true });
@@ -144,6 +163,7 @@ export function useInteractiveReview(workspace: Workspace, video: HTMLVideoEleme
 
   const finishEdit = () => {
     if (!editing) return;
+    if (editingUntyped) { discardPending(); return; }
     const manual = draft.newManualFilters.find((filter) => filter.id === editing.id);
     if (manual && !validManualDraft(manual)) {
       setEditError("Choose a category and subcategory, or delete this filter.");
@@ -158,6 +178,7 @@ export function useInteractiveReview(workspace: Workspace, video: HTMLVideoEleme
   };
 
   const remove = (id: string) => {
+    if (pending?.id === id) { discardPending(); return; }
     const { deleted: removed } = removeFilter(draft, id);
     setDraft((current) => current ? deleteReviewFilter(current, id) : current);
     if (editing?.id === id) { setEditing(null); setRangePlaying(false); setEditError(null); }
@@ -179,7 +200,7 @@ export function useInteractiveReview(workspace: Workspace, video: HTMLVideoEleme
   }, [deleted]);
 
   const toggleRange = () => {
-    if (!editingFilter || !video) return;
+    if (!editingFilter || !video || editingUntyped) return;
     if (rangePlaying) { video.pause(); setRangePlaying(false); return; }
     const lead = rangeOptions.lead ? RANGE_LEAD_SECONDS : 0;
     seek(editingFilter.start_seconds - lead);
@@ -200,18 +221,19 @@ export function useInteractiveReview(workspace: Workspace, video: HTMLVideoEleme
 
   const actions = useRef({ togglePlay, toggleRange, step, addFilter, startEdit, finishEdit, remove, setEditing });
   actions.current = { togglePlay, toggleRange, step, addFilter, startEdit, finishEdit, remove, setEditing };
-  const state = useRef({ editingFilter, active, selectedId, time: clock.time, cuesEditable: workspace.access.field("cues") });
-  state.current = { editingFilter, active, selectedId, time: clock.time, cuesEditable: workspace.access.field("cues") };
+  const state = useRef({ editingFilter, editingUntyped, active, selectedId, time: clock.time, cuesEditable: workspace.access.field("cues") });
+  state.current = { editingFilter, editingUntyped, active, selectedId, time: clock.time, cuesEditable: workspace.access.field("cues") };
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
       const target = event.target as HTMLElement | null;
       if (target?.closest("input, textarea, select, [contenteditable='true']")) return;
       const run = actions.current;
-      const { editingFilter: current, active: now, selectedId: chosen, time, cuesEditable } = state.current;
+      const { editingFilter: current, editingUntyped: untyped, active: now, selectedId: chosen, time, cuesEditable: editable } = state.current;
+      const cuesEditable = editable && !untyped;
       const handled = (() => {
         switch (event.key) {
-          case " ": if (current) run.toggleRange(); else run.togglePlay(); return true;
+          case " ": if (current && !untyped) run.toggleRange(); else run.togglePlay(); return true;
           case "ArrowLeft": run.step(event.shiftKey ? -10 : -1); return true;
           case "ArrowRight": run.step(event.shiftKey ? 10 : 1); return true;
           case ",": run.step(-FRAME_SECONDS); return true;
@@ -235,8 +257,8 @@ export function useInteractiveReview(workspace: Workspace, video: HTMLVideoEleme
   }, [update, duration]);
 
   return {
-    filters, padding, duration, clock, active, activeIds, enforce, setEnforce, editing, editingFilter, editError,
+    filters, padding, duration, clock, active, activeIds, enforce, setEnforce, editing, editingFilter, editingUntyped, editError,
     selectedId, window, setWindow, range, rangePlaying, rangeOptions, setRangeOptions, deleted,
-    seek, togglePlay, update, startEdit, addFilter, finishEdit, remove, undoDelete, toggleRange, selectFilter, step,
+    seek, togglePlay, update, chooseType, startEdit, addFilter, finishEdit, remove, undoDelete, toggleRange, selectFilter, step,
   };
 }

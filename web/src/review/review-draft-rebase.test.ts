@@ -21,6 +21,8 @@ const review = {
   filters: [filter("a", 1), filter("b", 10), filter("c", 20)],
 } as unknown as SavedReview;
 
+const manualScan = { scan: { id: "manual", manual: true }, role: "both" };
+
 const manual = { id: "m", source: "visual", category: "violence", subcategory: "gore", severity: null, mcf_channel: null,
   mcf_comment: null, label: null, details: null, group_key: null, start_seconds: 40, end_seconds: 42, edit_action: "skip" } as const;
 
@@ -47,17 +49,28 @@ describe("rebasing a draft after an in-flight save", () => {
     expect(rebased.newManualFilters.map((row) => row.id)).toEqual(["n"]);
   });
 
-  it("keeps a saved filter's provenance when its action changed during its first save", () => {
+  it("keeps a manual filter's type change made during its first save", () => {
     const sent = stageManualReviewFilter(createReviewDraft(review, review.name), { ...manual, source: "audio", edit_action: "mute", mcf_channel: "audio" });
     const current = updateReviewFilter(sent, "m", { edit_action: "skip", source: "visual", mcf_channel: "video" });
     const savedManual = { ...filter("m", 40), ...manual, source: "audio", edit_action: "mute", source_scan_id: "manual" };
-    const saved = { ...review, revision: 3, filters: [...review.filters, savedManual] } as SavedReview;
+    const saved = { ...review, revision: 3, scans: [manualScan], filters: [...review.filters, savedManual] } as SavedReview;
     const rebased = rebaseReviewDraft(sent, current, replaceReviewDraftAfterSave(sent, saved));
     const row = rebased.filters.find((item) => item.id === "m")!;
-    expect([row.source, row.edit_action, row.mcf_channel]).toEqual(["audio", "skip", "video"]);
+    expect([row.source, row.edit_action, row.mcf_channel]).toEqual(["visual", "skip", "video"]);
   });
 
-  it("ignores provenance changes on saved filters but not on unsaved manual ones", () => {
+  it("keeps a saved manual filter's type change but never a detected filter's", () => {
+    const savedManual = { ...filter("m", 40), ...manual, source: "audio", edit_action: "mute", source_scan_id: "manual" };
+    const withManual = { ...review, scans: [manualScan], filters: [...review.filters, savedManual] } as SavedReview;
+    const sent = createReviewDraft(withManual, review.name);
+    const retype = { source: "visual", edit_action: "skip", mcf_channel: "video" } as const;
+    const current = updateReviewFilter(updateReviewFilter(sent, "m", retype), "a", retype);
+    const rebased = rebaseReviewDraft(sent, current, replaceReviewDraftAfterSave(sent, { ...withManual, revision: 3 }));
+    expect(rebased.filters.find((item) => item.id === "m")).toMatchObject(retype);
+    expect(rebased.filters.find((item) => item.id === "a")).toMatchObject({ source: "audio", edit_action: "skip" });
+  });
+
+  it("ignores provenance changes on saved detected filters but not on manual ones", () => {
     const draft = stageManualReviewFilter(createReviewDraft(review, review.name), manual);
     const saved = updateReviewFilter(draft, "a", { source: "visual", source_scan_id: "other", start_seconds: 1.5 });
     expect(saved.filters.find((item) => item.id === "a")).toMatchObject({ source: "audio", source_scan_id: "scan-1", start_seconds: 1.5 });

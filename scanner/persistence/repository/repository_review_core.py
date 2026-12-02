@@ -343,9 +343,16 @@ def _filter_rows_from_inputs(
     review_id: str,
     memberships: dict[str, ReviewScanMembershipRow],
     filters: list[ReviewFilterInput],
+    validate_only: bool = False,
 ) -> list[ReviewFilterRow]:
-    """Validate filter inputs against memberships and build storage rows."""
+    """Validate filter inputs against memberships and build storage rows.
+
+    Saves store a new manual finding for each manual filter whose type changed.
+    With `validate_only`, previews accept that change without writing anything; the
+    returned rows are transient and keep the original finding ID.
+    """
     from .review_filter_tracking import cue_provenance, source_cue_flags
+    from .review_manual_retype import checked_provenance
 
     valid_ids = {scan_id for scan_id in memberships}
     if len({value.id for value in filters}) != len(filters):
@@ -376,17 +383,11 @@ def _filter_rows_from_inputs(
         if value.source_scan_id not in valid_ids:
             raise ReviewMembershipError("Review filters must reference a review membership")
         previous = existing.get(value.id)
-        provenance = (value.source_scan_id, value.source_finding_id, value.source)
-        if previous is not None and provenance != (
-            previous.source_scan_id,
-            previous.source_finding_id,
-            previous.source,
-        ):
-            raise ReviewMembershipError("Review filter provenance is immutable")
         membership = memberships[value.source_scan_id]
         source_scan = db.get(ScanRow, value.source_scan_id)
         if source_scan is None:
             raise ReviewMembershipError("Review filter source scan is unavailable")
+        value, retyped = checked_provenance(db, source_scan, previous, value, validate_only)
         recovered_manual = (
             value.source_finding_id is None
             and previous is not None
@@ -402,14 +403,21 @@ def _filter_rows_from_inputs(
             )
             .one_or_none()
         )
-        if not recovered_manual and (finding is None or finding.source != value.source):
+        if not recovered_manual and finding is None:
+            raise ReviewMembershipError("Review filter provenance is invalid")
+        if retyped is not None:
+            finding = retyped
+        if not recovered_manual and finding.source != value.source:
             raise ReviewMembershipError("Review filter provenance is invalid")
         if review is not None:
             validate_target_role(
                 verified_target(db, source_scan, review.media_item_id, review.media_source_id),
                 value.mcf_channel or ("audio" if value.source == "audio" else "video"),
             )
-        if recovered_manual or not verified_both_channel(source_scan, finding):
+        # A save extends the manual membership to cover a retyped filter's new type.
+        if retyped is None and (
+            recovered_manual or not verified_both_channel(source_scan, finding)
+        ):
             if value.source == "audio" and membership.role not in {"audio", "both"}:
                 raise ReviewMembershipError("Audio filters require an audio membership")
             if value.source == "visual" and membership.role not in {"video", "both"}:

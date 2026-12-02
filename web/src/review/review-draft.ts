@@ -43,6 +43,8 @@ export interface ReviewDraft extends ReviewContent {
   removedSnapshots: Record<string, ReviewFilter[]>;
   /** Freshness token for each newly included link; saved snapshots use their source UUIDs. */
   communityDraftTokens: Record<string, string>;
+  /** The saved review's manual scans, whose filters may change between audio and video. */
+  manualScanIds: string[];
 }
 
 function clone<T>(value: T): T {
@@ -180,6 +182,7 @@ export function createReviewDraft(
     baselineState: clone(content),
     removedSnapshots: {},
     communityDraftTokens: {},
+    manualScanIds: (review?.scans ?? []).filter((reference) => reference.scan.manual).map((reference) => reference.scan.id),
   };
 }
 
@@ -322,16 +325,17 @@ function communityEdit(target: ReviewFilter, patch: Partial<ReviewFilter>) {
  * `community_edited`. A label change marks `label_edited` immediately so the display follows
  * the relabel; restoring the loaded label restores its loaded flag (keeping the draft clean).
  * A saved filter's provenance (its source and source scan, finding or community filter) is
- * immutable on the server, so such changes are ignored; only unsaved manual filters may change it.
+ * immutable on the server, so such changes are ignored, except that a manual filter (see
+ * `isManualReviewFilter`) may change its source between audio and video.
  */
 export function updateReviewFilter(draft: ReviewDraft, filterId: string, patch: Partial<ReviewFilter>): ReviewDraft {
   if (draft.newManualFilters.some((filter) => filter.id === filterId)) {
     return { ...draft, newManualFilters: draft.newManualFilters.map((filter) =>
       filter.id === filterId ? { ...filter, ...patch, id: filterId } : filter) };
   }
-  patch = withoutProvenance(patch);
-  const pair = draft.filterBases[filterId];
   const target = draft.filters.find((filter) => filter.id === filterId);
+  patch = withoutProvenance(patch, Boolean(target && isManualReviewFilter(draft, target)));
+  const pair = draft.filterBases[filterId];
   if (target?.community_source_id && communityEdit(target, patch)) {
     patch = { ...patch, community_edited: true };
   }
@@ -353,11 +357,18 @@ export function updateReviewFilter(draft: ReviewDraft, filterId: string, patch: 
 
 const PROVENANCE_FIELDS = ["source", "source_scan_id", "source_finding_id", "community_source_id", "community_filter_id"] as const;
 
-function withoutProvenance(patch: Partial<ReviewFilter>): Partial<ReviewFilter> {
-  if (!PROVENANCE_FIELDS.some((field) => field in patch)) return patch;
+function withoutProvenance(patch: Partial<ReviewFilter>, sourceEditable: boolean): Partial<ReviewFilter> {
+  const fields = PROVENANCE_FIELDS.filter((field) => !(sourceEditable && field === "source"));
+  if (!fields.some((field) => field in patch)) return patch;
   const kept = { ...patch };
-  for (const field of PROVENANCE_FIELDS) delete kept[field];
+  for (const field of fields) delete kept[field];
   return kept;
+}
+
+/** Whether a filter was added by hand (unsaved, or saved in a manual scan) rather than detected or shared. */
+export function isManualReviewFilter(draft: ReviewDraft, filter: Pick<ReviewFilter, "id" | "source_scan_id" | "community_source_id">): boolean {
+  if (draft.newManualFilters.some((manual) => manual.id === filter.id)) return true;
+  return !filter.community_source_id && Boolean(filter.source_scan_id && draft.manualScanIds.includes(filter.source_scan_id));
 }
 
 export function deleteReviewFilter(draft: ReviewDraft, filterId: string): ReviewDraft {

@@ -5,10 +5,12 @@ import type { PlaybackQuality } from "../../api/api-review-playback";
 import { useMcfRegistry } from "../../shared/mcf-registry";
 import { readUserValue, writeUserValue } from "../../shared/user-storage";
 import { ReviewConflict } from "../review-conflict";
+import { isManualReviewFilter } from "../review-draft";
 import { validManualDraft } from "../review-manual-draft";
 import type { useSavedReviewWorkspace } from "../review-workspace-state";
 import { InteractiveFilterEditor } from "./interactive-filter-editor";
 import { InteractiveFilterList } from "./interactive-filter-list";
+import { filterTypeOf, fixedTypeNote } from "./interactive-filter-type";
 import { clampWindow, formatTimecode } from "./interactive-model";
 import { InteractivePlayer } from "./interactive-player";
 import { TheaterOverlay } from "./interactive-theater";
@@ -107,7 +109,7 @@ export function InteractiveReview({ workspace, onClose }: { workspace: Workspace
     else review.setWindow(clampWindow(clock.time - seconds * 0.2, clock.time + seconds * 0.8, duration));
   };
 
-  const togglePlay = () => { if (editingFilter) review.toggleRange(); else review.togglePlay(); };
+  const togglePlay = () => { if (editingFilter && !review.editingUntyped) review.toggleRange(); else review.togglePlay(); };
   const saveStatus = <SaveStatus state={autosave} />;
   const listProps = {
     filters: review.filters, registry, padding: review.padding, duration, time: clock.time, playing: clock.playing,
@@ -118,12 +120,18 @@ export function InteractiveReview({ workspace, onClose }: { workspace: Workspace
   const timeline = (compact: boolean) => <InteractiveTimeline filters={review.filters} registry={registry} padding={review.padding}
     duration={duration} time={clock.time} playing={clock.playing} window={compact ? clampWindow(0, duration, duration) : review.window}
     onWindowChange={compact ? () => {} : review.setWindow} follow={!compact && follow} activeIds={review.activeIds}
-    selectedId={review.selectedId} editingId={editingFilter?.id ?? null} range={review.range} cuesEditable={cuesEditable}
+    selectedId={review.selectedId} editingId={editingFilter?.id ?? null} range={review.range} cuesEditable={cuesEditable && !review.editingUntyped}
     compact={compact} onSeek={review.seek} onSelect={review.selectFilter} onEdit={review.startEdit}
     onRetime={(id, start, end) => { review.update(id, { start_seconds: start, end_seconds: end }); }} />;
+  const editingRequired = Boolean(editingFilter && requiredIds.has(editingFilter.id));
+  const typeNote = editingFilter && fixedTypeNote(editingFilter,
+    review.editingUntyped || Boolean(workspace.draft && isManualReviewFilter(workspace.draft, editingFilter)), editingRequired);
   const editor = editingFilter && <InteractiveFilterEditor filter={editingFilter} isNew={review.editing?.isNew ?? false}
+    type={review.editingUntyped ? null : filterTypeOf(editingFilter)} typeNote={typeNote}
+    typeEditable={review.editingUntyped || (!typeNote && cuesEditable && filtersEditable)}
+    onTypeChange={(type) => review.chooseType(editingFilter.id, type)}
     registry={registry} registryError={registryError} time={clock.time} duration={duration} rangePlaying={review.rangePlaying}
-    rangeOptions={review.rangeOptions} severityLocked={Boolean(lockedSeverities[editingFilter.id])} required={requiredIds.has(editingFilter.id)}
+    rangeOptions={review.rangeOptions} severityLocked={Boolean(lockedSeverities[editingFilter.id])} required={editingRequired}
     metadataEditable={metadataEditable} cuesEditable={cuesEditable} filtersEditable={filtersEditable}
     onRangeOptionsChange={review.setRangeOptions} onToggleRange={review.toggleRange}
     onChange={(patch) => review.update(editingFilter.id, patch)} onSeek={review.seek}

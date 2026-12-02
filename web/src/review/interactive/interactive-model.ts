@@ -136,3 +136,13 @@ export function newManualFilter(id: string, time: number, duration: number): Man
     confidence: null, edit_action: "mute", selected: true,
   };
 }
+
+/** What a filter covers: an audible word or sound, or something seen on screen. */
+export type FilterType = "audio" | "visual";
+
+/** The fields a filter type sets together: audio filters mute and video filters skip. */
+export function filterTypePatch(type: FilterType): Pick<ReviewFilter, "source" | "edit_action" | "mcf_channel"> {
+  return type === "audio"
+    ? { source: "audio", edit_action: "mute", mcf_channel: "audio" }
+    : { source: "visual", edit_action: "skip", mcf_channel: "video" };
+}

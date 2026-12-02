@@ -2,6 +2,8 @@
 
 import uuid
 
+import pytest
+
 from scanner import repository
 from scanner.db import MediaItemRow, ReviewFilterRow, ScanFindingRow, ScanRow
 from scanner.formats.community.codec import ResourceBounds
@@ -261,3 +263,129 @@ def test_label_provenance_uses_a_constant_number_of_queries(monkeypatch):
     # One batched source-finding query per 1000 filters, never one per filter.
     small_findings, small_total = counts[3]
     assert counts[1200] == (small_findings + 1, small_total + 1)
+
+
+def _manual_audio_review(db, tmp_path, monkeypatch):
+    media_path = tmp_path / "movie.mkv"
+    media_path.write_bytes(b"video")
+    db.get(MediaItemRow, "media").path = str(media_path)
+    source_scan = db.get(ScanRow, "scan")
+    source_scan.source_path = source_scan.resolved_local_path = str(media_path)
+    db.commit()
+    monkeypatch.setattr(repository, "get_video_duration", lambda _path: 100.0)
+    draft = NewManualReviewFilter(
+        id=str(uuid.uuid4()),
+        source="audio",
+        category="language",
+        subcategory="swearing",
+        start_seconds=6,
+        end_seconds=7,
+        edit_action="mute",
+        mcf_channel="audio",
+        label="word",
+        details=None,
+        group_key=None,
+    )
+    return _create(
+        db,
+        memberships=[ReviewScanMembership(scan_id="scan", role="audio")],
+        new_manual_filters=[draft],
+    )
+
+
+def _retyped(row, source):
+    action, channel = ("mute", "audio") if source == "audio" else ("skip", "video")
+    values = {"source": source, "edit_action": action, "mcf_channel": channel}
+    return type(row).model_validate(row.model_dump() | values)
+
+
+def test_manual_filter_switches_type_without_changing_a_shared_finding(tmp_path, monkeypatch):
+    with review_db() as db:
+        review = _manual_audio_review(db, tmp_path, monkeypatch)
+        generated, manual = review.filters
+        copied = repository.duplicate_saved_review(
+            db,
+            review.id,
+            ReviewDuplicate(
+                name="Copy",
+                revision=review.revision,
+                policy_revision=review.policy_revision,
+                policy_owner_id=review.policy_owner_id,
+            ),
+        )
+        shared = manual.source_finding_id
+
+        video = _save(db, review, [generated, _retyped(manual, "visual")])
+        stored = repository.get_saved_review(db, review.id)
+        moved = next(row for row in stored.filters if row.id == manual.id)
+        assert (moved.source, moved.edit_action, moved.mcf_channel) == ("visual", "skip", "video")
+        assert moved.source_finding_id != shared
+        assert db.get(ScanFindingRow, moved.source_finding_id).source == "visual"
+        assert db.get(ScanFindingRow, shared).source == "audio"
+        roles = {value.scan_id: value.role for value in stored.memberships}
+        assert roles[moved.source_scan_id] == "both"
+        assert db.get(ScanRow, moved.source_scan_id).scan_video is True
+
+        back = _save(db, video, [generated, _retyped(moved, "audio")])
+        returned = next(row for row in back.filters if row.id == manual.id)
+        assert (returned.source, returned.edit_action, returned.mcf_channel) == (
+            "audio",
+            "mute",
+            "audio",
+        )
+
+        copy_manual = next(row for row in copied.filters if row.source_finding_id == shared)
+        edited = copy_manual.model_copy(update={"start_seconds": 6.5})
+        others = [row for row in copied.filters if row.id != copy_manual.id]
+        saved_copy = _save(db, copied, [*others, edited])
+        kept = next(row for row in saved_copy.filters if row.id == copy_manual.id)
+        assert (kept.source, kept.source_finding_id, kept.start_seconds) == ("audio", shared, 6.5)
+
+
+def test_detected_filter_type_stays_fixed(tmp_path, monkeypatch):
+    with review_db() as db:
+        review = _manual_audio_review(db, tmp_path, monkeypatch)
+        generated, manual = review.filters
+        with pytest.raises(repository.ReviewMembershipError, match="only manual filters"):
+            _save(db, review, [_retyped(generated, "visual"), manual])
+
+
+def test_previewing_a_manual_type_change_stores_no_finding(tmp_path, monkeypatch):
+    from scanner.modeling.model_reviews import FilterDefaultsApplyRequest
+    from scanner.persistence.repository.review_policy_apply import apply_review_defaults
+
+    with review_db() as db:
+        review = _manual_audio_review(db, tmp_path, monkeypatch)
+        generated, manual = review.filters
+        drafts = [ReviewFilterInput(**row.model_dump()) for row in (generated, manual)]
+        drafts[1] = _retyped(drafts[1], "visual")
+        before = db.query(ScanFindingRow).count()
+
+        for _ in range(3):
+            applied = apply_review_defaults(
+                db,
+                review.id,
+                FilterDefaultsApplyRequest(
+                    filters=drafts,
+                    review_id=review.id,
+                    policy_owner_id=review.policy_owner_id,
+                    policy_revision=review.policy_revision,
+                ),
+            )
+            db.commit()
+        retimed = repository.retime_saved_review_draft(
+            db, review.id, _request(review, filters=drafts, new_manual_filters=[])
+        )
+        db.commit()
+        assert db.query(ScanFindingRow).count() == before
+
+        for preview in (applied.filters[1], retimed.filters[1]):
+            assert (preview.source, preview.source_finding_id) == (
+                "visual",
+                manual.source_finding_id,
+            )
+        saved = _save(db, review, [generated, applied.filters[1]])
+        moved = next(row for row in saved.filters if row.id == manual.id)
+        assert moved.source == "visual"
+        assert moved.source_finding_id != manual.source_finding_id
+        assert db.query(ScanFindingRow).count() == before + 1

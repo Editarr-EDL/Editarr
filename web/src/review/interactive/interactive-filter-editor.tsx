@@ -1,8 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 
 import type { McfRegistry } from "../../api/api-mcf-types";
 import type { ReviewFilter } from "../../api/api-review-types";
 import { McfClassificationFields, McfRegistryStatus } from "../review-mcf";
+import { FilterTypeChoice } from "./interactive-filter-type";
+import type { FilterType } from "./interactive-model";
 import { FRAME_SECONDS, classificationLabel, formatTimecode, parseTimecode, snapToFrame } from "./interactive-model";
 
 export interface RangeOptions { lead: boolean; apply: boolean; loop: boolean }
@@ -10,6 +12,12 @@ export interface RangeOptions { lead: boolean; apply: boolean; loop: boolean }
 export interface FilterEditorProps {
   filter: ReviewFilter;
   isNew: boolean;
+  /** The filter's type, or null for a new filter whose type is not chosen yet; every other control waits for it. */
+  type: FilterType | null;
+  typeEditable: boolean;
+  /** Why the type cannot change, shown beside it. */
+  typeNote: string | null;
+  onTypeChange: (type: FilterType) => void;
   registry: McfRegistry | null;
   registryError: string | null;
   time: number;
@@ -56,9 +64,10 @@ function TimeField({ label, value, disabled, onCommit, onMark, onNudge }: {
   </div>;
 }
 
-/** Edit one filter while playback is paused: fine timing, range testing, and classification. */
+/** Edit one filter while playback is paused: its type, fine timing, range testing, and classification. */
 export function InteractiveFilterEditor(props: FilterEditorProps) {
-  const { filter, duration, onChange, onSeek } = props;
+  const { filter, duration, onChange, onSeek, type } = props;
+  const hintId = useId();
   const end = filter.end_seconds ?? duration;
   const setStart = (seconds: number) => {
     const start = Math.min(Math.max(0, snapToFrame(seconds)), end - FRAME_SECONDS);
@@ -72,10 +81,16 @@ export function InteractiveFilterEditor(props: FilterEditorProps) {
   };
   const options = props.rangeOptions;
   const description = filter.mcf_comment ?? filter.details ?? "";
+  const kicker = !props.isNew ? "Edit filter" : type ? `New ${type === "audio" ? "audio" : "video"} filter` : "New filter";
   return <section className="ife" aria-label={props.isNew ? "New filter" : "Edit filter"}>
     <header className="ife-head">
-      <div><span className="ife-kicker">{props.isNew ? "New filter" : "Edit filter"}</span><h3>{classificationLabel(props.registry, filter)}</h3></div>
+      <div><span className="ife-kicker">{kicker}</span><h3>{classificationLabel(props.registry, filter)}</h3></div>
     </header>
+    <FilterTypeChoice value={type} editable={props.typeEditable} note={props.typeNote} onChange={props.onTypeChange} />
+    {!type && <p className="ife-type-hint" id={hintId}><span aria-hidden="true">↑</span>
+      <span><b>Choose audio or video to continue.</b> Timing, classification and Done unlock next. Discard stays available.</span></p>}
+    <fieldset className="ife-gate" disabled={!type} aria-describedby={type ? undefined : hintId}>
+    <legend className="sr-only">{type ? "Filter details" : "Filter details (choose audio or video first)"}</legend>
     <fieldset className="ife-section" disabled={!props.cuesEditable}>
       <legend className="sr-only">Timing</legend>
       <TimeField label="Start" value={filter.start_seconds} disabled={!props.cuesEditable}
@@ -95,11 +110,6 @@ export function InteractiveFilterEditor(props: FilterEditorProps) {
       {props.registry
         ? <McfClassificationFields controlId={`Filter ${filter.id}`} registry={props.registry} value={filter} onChange={onChange} severityLocked={props.severityLocked} />
         : <McfRegistryStatus error={props.registryError} />}
-      <div className="field"><span>Action</span><div className="ife-segment" role="radiogroup" aria-label="Action">
-        {(["mute", "skip"] as const).map((action) => <button key={action} type="button" role="radio" aria-checked={filter.edit_action === action}
-          disabled={!props.cuesEditable} className={filter.edit_action === action ? "on" : ""}
-          onClick={() => onChange({ edit_action: action })}>{action === "mute" ? "Mute audio" : "Skip video"}</button>)}
-      </div></div>
       <label className="field"><span>Details</span><input aria-label="Details" value={filter.label ?? ""}
         placeholder="Short label, such as the word or scene" onChange={(event) => onChange({ label: event.target.value || null })} /></label>
       <label className="field"><span>Description</span><textarea aria-label="Description" rows={2} value={description}
@@ -107,10 +117,13 @@ export function InteractiveFilterEditor(props: FilterEditorProps) {
     </fieldset>
     <label className="ife-enabled"><input type="checkbox" checked={filter.selected} disabled={!props.filtersEditable || props.required}
       onChange={(event) => onChange({ selected: event.target.checked })} /> Enabled — enforce during filtered playback</label>
+    </fieldset>
     <footer className="ife-foot">
-      <button type="button" className="danger-button compact-button" onClick={props.onDelete} disabled={!props.cuesEditable || props.required}>Delete filter</button>
-      <span className="ife-keys">Space plays the range · , . step a frame · I / O set start / end · Esc done</span>
-      <button type="button" className="btn-primary" onClick={props.onDone}>Done · resume playback</button>
+      {type
+        ? <button type="button" className="danger-button compact-button" onClick={props.onDelete} disabled={!props.cuesEditable || props.required}>Delete filter</button>
+        : <button type="button" className="danger-button compact-button" onClick={props.onDelete}>Discard</button>}
+      <span className="ife-keys">{type ? "Space plays the range · , . step a frame · I / O set start / end · Esc done" : "Space plays · , . step a frame · Esc discards"}</span>
+      <button type="button" className="btn-primary" onClick={props.onDone} disabled={!type}>Done · resume playback</button>
     </footer>
   </section>;
 }
