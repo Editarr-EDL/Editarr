@@ -118,6 +118,7 @@ from scanner.persistence.seeds import (
     seed_filter_defaults,
     seed_media_access_default,
 )
+from scanner.persistence.sqlite_busy import SQLITE_BUSY_TIMEOUT_SECONDS
 from scanner.runtime.maintenance import DatabaseMaintenance
 from scanner.runtime.runtime_paths import ensure_user_private_directory
 from scanner.settings.config import settings
@@ -140,9 +141,12 @@ def initialize_sqlite_connection(connection, _record):
 
 def get_engine():
     ensure_user_private_directory(settings.data_dir)
-    engine = create_engine(settings.database_url, connect_args={"check_same_thread": False})
-    maintenance = DatabaseMaintenance(settings.data_dir)
     url = make_url(settings.database_url)
+    connect_args: dict[str, object] = {"check_same_thread": False}
+    if url.get_backend_name() == "sqlite":
+        connect_args["timeout"] = SQLITE_BUSY_TIMEOUT_SECONDS
+    engine = create_engine(settings.database_url, connect_args=connect_args)
+    maintenance = DatabaseMaintenance(settings.data_dir)
     database_path = (
         Path(url.database)
         if url.get_backend_name() == "sqlite" and url.database not in (None, ":memory:")

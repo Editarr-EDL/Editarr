@@ -6,6 +6,8 @@ from contextlib import contextmanager
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from .sqlite_busy import retry_on_sqlite_lock
+
 
 @contextmanager
 def write_lock(db: Session) -> Iterator[None]:
@@ -13,11 +15,16 @@ def write_lock(db: Session) -> Iterator[None]:
 
     Begins with BEGIN IMMEDIATE unless writes the caller already staged hold the
     lock, and drops rows loaded before it. No other writer commits until the caller
-    commits or rolls back; a raised refusal rolls back.
+    commits or rolls back; a raised refusal rolls back. A busy BEGIN IMMEDIATE is
+    safe to retry after a rollback because nothing was read or written under it.
     """
     db.flush()
     if not db.connection().connection.driver_connection.in_transaction:
-        db.execute(text("BEGIN IMMEDIATE"))
+        retry_on_sqlite_lock(
+            lambda: db.execute(text("BEGIN IMMEDIATE")),
+            "write lock acquisition",
+            before_retry=db.rollback,
+        )
     db.expire_all()
     try:
         yield
