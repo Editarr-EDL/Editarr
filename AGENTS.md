@@ -8,6 +8,9 @@ that specific reset and is not a substitute for a migration.
 
 ## Installed Editarr and scanner
 
+When asked to operate or automate Editarr, read the
+[Editarr skill](.github/skills/editarr/SKILL.md) and follow its links to the API and CLI workflows.
+
 Before taking any action that could interfere with the installed Editarr app or
 scanner, check the live installation for running scans and queued jobs using a
 read-only check. If no scans are running and the queue is empty, proceed without

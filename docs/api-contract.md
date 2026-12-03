@@ -2,7 +2,8 @@
 
 This file describes Editarr’s API behavior and where to find its schemas.
 For permission evaluation and export layout, see the
-[multi-user contracts](multi-user-contracts.md).
+[multi-user contracts](multi-user-contracts.md). For agent setup, workflow examples,
+and CLI and browser handoffs, see the [automation guide](agent-automation.md).
 
 Editarr publishes its live OpenAPI document at `/openapi.json`. All paths below are
 application-relative: with Base URL `https://example.com/editarr`, `/api/scans` means
