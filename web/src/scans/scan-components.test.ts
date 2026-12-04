@@ -14,9 +14,10 @@ function coverage(
   stage: string,
   status: ScanStageCoverage["status"],
   scannerVersion: string | null = null,
+  executionId = "attempt-1",
 ): ScanStageCoverage {
   return {
-    stage, execution_id: "attempt-1", status, source: "generated",
+    stage, execution_id: executionId, status, source: "generated",
     release_version: null, scanner_behavior_version: scannerVersion, build_revision: null,
     model_id: null, model_revision: null, model_digest: null, quantization: null,
     effective_settings: null, intervals: null, sampling_seconds: null,
@@ -39,6 +40,81 @@ describe("scan provenance summary", () => {
     });
     expect(summary).toMatch(/Remux-2160p · Scanner scanner-1$/);
     expect(summary).not.toMatch(/visual[_:]|unknown|complete/i);
+  });
+
+  it("omits unknown audio provenance and its scanner placeholder", () => {
+    const summary = scanOptionsSummary({
+      ...scan, scan_audio: true, scan_video: false, scanner_behavior_version: " Unknown ",
+      stage_coverage: [coverage("audio_qwen", "unknown"), coverage("audio_scan", "unknown")],
+    });
+    expect(summary).not.toMatch(/Coverage|audio_qwen:|audio_scan:|Scanner unknown/i);
+  });
+
+  it("omits resolved visual retries and scenes with no remaining enrichment work", () => {
+    const finished = "attempt-0";
+    const failed = "attempt-9";
+    const cached = { skip_reason: "cached_result" };
+    const noInputs = { skip_reason: "no_inputs" };
+    const summary = scanOptionsSummary({
+      ...scan,
+      stage_coverage: [
+        coverage("visual", "complete", "scanner-1", finished),
+        coverage("visual", "partial", "scanner-1", failed),
+        coverage("visual_qwen", "unknown", "scanner-1", finished),
+        coverage("visual_qwen", "partial", "scanner-1", failed),
+        { ...coverage("visual_qwen:scene_0000", "partial", "scanner-1", finished), effective_settings: cached },
+        coverage("visual_qwen:scene_0000", "complete", "scanner-1", failed),
+        { ...coverage("visual_qwen:scene_0001", "partial", "scanner-1", finished), effective_settings: cached },
+        { ...coverage("visual_qwen:scene_0002", "disabled", "scanner-1", finished), effective_settings: noInputs },
+        coverage("visual_qwen:scene_0003", "complete", "scanner-1", finished),
+        coverage("visual_qwen:scene_0003", "partial", "scanner-1", failed),
+      ],
+    });
+    expect(summary).toMatch(/Remux-2160p · Scanner scanner-1$/);
+    expect(summary).not.toMatch(/visual[_:]|unknown|partial|disabled/i);
+  });
+
+  it("shows one partial visual enrichment summary for completed and unresolved scenes", () => {
+    const summary = scanOptionsSummary({
+      ...scan,
+      stage_coverage: [
+        coverage("visual", "partial"),
+        coverage("visual", "partial", null, "attempt-2"),
+        coverage("visual_qwen", "partial"),
+        coverage("visual_qwen:scene_0000", "complete"),
+        coverage("visual_qwen:scene_0001", "partial"),
+        coverage("visual_qwen:scene_0002", "failed"),
+      ],
+    });
+    expect(summary).toMatch(/Remux-2160p · visual: partial, visual_qwen: partial$/);
+  });
+
+  it("keeps scene failures when no completed visual execution resolves competing attempts", () => {
+    const summary = scanOptionsSummary({
+      ...scan,
+      stage_coverage: [
+        coverage("visual_qwen", "complete"),
+        coverage("visual_qwen:scene_0000", "complete"),
+        coverage("visual_qwen:scene_0000", "failed", null, "attempt-2"),
+        { ...coverage("visual_qwen:scene_0001", "disabled"), effective_settings: { skip_reason: "no_inputs" } },
+      ],
+    });
+    expect(summary).toMatch(/Remux-2160p · visual_qwen: failed$/);
+  });
+
+  it("retains prior incomplete scene evidence when cache reuse cannot establish coverage", () => {
+    const summary = scanOptionsSummary({
+      ...scan,
+      stage_coverage: [
+        coverage("visual", "complete", null, "attempt-2"),
+        coverage("visual_qwen:scene_0000", "failed"),
+        {
+          ...coverage("visual_qwen:scene_0000", "partial", null, "attempt-2"),
+          effective_settings: { skip_reason: "cached_result" },
+        },
+      ],
+    });
+    expect(summary).toMatch(/Remux-2160p · visual_qwen: partial$/);
   });
 
   it("keeps actionable coverage and prefers the recorded scan-level version", () => {
