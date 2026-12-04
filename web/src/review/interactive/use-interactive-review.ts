@@ -36,8 +36,24 @@ export function removeFilter(draft: ReviewDraft, id: string): { draft: ReviewDra
   return { draft: deleteReviewFilter(draft, id), deleted: { row, manual, base: draft.filterBases[id], index } };
 }
 
-/** Put a deleted filter back where it was. */
+/** Put a deleted filter back where it was.
+ * A new manual filter that a save persisted after its deletion returns as the saved row, keeping its edits,
+ * so the next save does not submit its ID as new again. */
 export function restoreFilter(draft: ReviewDraft, deleted: DeletedFilter): ReviewDraft {
+  const savedIndex = deleted.manual ? draft.baselineState.filters.findIndex((filter) => filter.id === deleted.row.id) : -1;
+  if (deleted.manual && savedIndex >= 0) {
+    const saved = draft.baselineState.filters[savedIndex];
+    const preceding = draft.baselineState.filters.slice(0, savedIndex).reverse()
+      .find((row) => draft.filters.some((filter) => filter.id === row.id));
+    const at = preceding ? draft.filters.findIndex((filter) => filter.id === preceding.id) + 1 : 0;
+    const base = draft.baselineState.filterBases[saved.id];
+    const filters = [...draft.filters];
+    filters.splice(at, 0, saved);
+    const restored = { ...draft, filters, filterBases: base ? { ...draft.filterBases, [saved.id]: base } : draft.filterBases };
+    const edits = Object.fromEntries(Object.entries(deleted.manual).filter(([key, value]) => key !== "id" && value !== undefined
+      && JSON.stringify(value) !== JSON.stringify((saved as unknown as Record<string, unknown>)[key])));
+    return Object.keys(edits).length ? updateReviewFilter(restored, saved.id, edits) : restored;
+  }
   if (deleted.manual) {
     const manual = [...draft.newManualFilters];
     manual.splice(Math.min(deleted.index, manual.length), 0, deleted.manual);

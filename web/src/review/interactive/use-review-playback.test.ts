@@ -46,4 +46,28 @@ describe("review playback session", () => {
     unmount();
     expect(api.stopReviewPlayback).toHaveBeenCalledTimes(3);
   });
+
+  it("drops a replaced session's resume when the next stream loads", async () => {
+    const video = document.createElement("video");
+    const play = vi.spyOn(video, "play").mockResolvedValue(undefined);
+    Object.defineProperty(video, "paused", { configurable: true, get: () => false });
+    const seeks: number[] = [];
+    let time = 0;
+    Object.defineProperty(video, "currentTime", { configurable: true, get: () => time, set: (value: number) => { seeks.push(value); time = value; } });
+    const { result, rerender } = renderHook(({ quality }) => useReviewPlaybackSession("review", quality, null, video),
+      { initialProps: { quality: 1080 as 1080 | 720 | 480 } });
+    await waitFor(() => expect(result.current.status.kind).toBe("ready"));
+    time = 30;
+    rerender({ quality: 720 });
+    await waitFor(() => expect(api.startReviewPlayback).toHaveBeenLastCalledWith("review", 720, null));
+    await waitFor(() => expect(result.current.status.kind).toBe("ready"));
+    time = 12;
+    rerender({ quality: 480 });
+    await waitFor(() => expect(api.startReviewPlayback).toHaveBeenLastCalledWith("review", 480, null));
+    await waitFor(() => expect(result.current.status.kind).toBe("ready"));
+
+    video.dispatchEvent(new Event("loadedmetadata"));
+    expect(seeks).toEqual([12]);
+    expect(play).toHaveBeenCalledTimes(1);
+  });
 });

@@ -33,6 +33,7 @@ export function useReviewPlaybackSession(reviewId: string, quality: PlaybackQual
     let sessionId: string | null = null;
     let destroy: (() => void) | null = null;
     let keepalive: number | undefined;
+    let removeRestore: (() => void) | null = null;
     const { position, playing: wasPlaying } = resumeAt.current;
     setStatus({ kind: "starting" });
     const stop = (unloading = false) => { if (sessionId) void stopReviewPlayback(sessionId, unloading).catch(() => {}); sessionId = null; };
@@ -45,10 +46,13 @@ export function useReviewPlaybackSession(reviewId: string, quality: PlaybackQual
         if (cancelled) { stop(); return; }
         const url = reviewPlaybackUrl(started);
         const restore = () => {
+          removeRestore = null;
+          if (cancelled) return;
           if (position > 0) video.currentTime = position;
           if (wasPlaying) void video.play().catch(() => {});
         };
         video.addEventListener("loadedmetadata", restore, { once: true });
+        removeRestore = () => video.removeEventListener("loadedmetadata", restore);
         const { default: Hls } = await loadHls();
         if (cancelled) return;
         if (Hls.isSupported()) {
@@ -82,6 +86,7 @@ export function useReviewPlaybackSession(reviewId: string, quality: PlaybackQual
       resumeAt.current = { position: video.currentTime, playing: !video.paused };
       window.removeEventListener("pagehide", onPageHide);
       window.clearInterval(keepalive);
+      removeRestore?.();
       destroy?.();
       stop();
     };

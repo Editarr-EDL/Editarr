@@ -160,8 +160,9 @@ export function ReviewWorkspaceEditor({ workspace, guided = false }: { workspace
       </div>
       {selected && <div className="button-row saved-review-header-group saved-review-current-actions">
         {interactiveAvailable && <button type="button" className="btn-primary compact-button"
-          disabled={busy || Boolean(conflict) || isReviewDraftDirty(draft)}
-          title={isReviewDraftDirty(draft) ? "Save or discard review changes first" : "Watch the video and edit filters as they play"}
+          disabled={busy || Boolean(conflict) || !access.preview || isReviewDraftDirty(draft)}
+          title={!access.preview ? "Your account cannot play review previews"
+            : isReviewDraftDirty(draft) ? "Save or discard review changes first" : "Watch the video and edit filters as they play"}
           onClick={() => { setError(null); setDialog("interactive"); }}>Interactive review</button>}
         {!guided && <ShareAction source={{ kind: "review", id: selected.id }} name={selected.name}
           disabled={busy || isReviewDraftDirty(draft)} />}

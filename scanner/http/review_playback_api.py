@@ -96,8 +96,15 @@ def _stop(credentials: tuple[str, str] | None, session: ReviewPlaybackSession) -
     try:
         with JellyfinPlayback(*credentials, device_id=session.device_id) as client:
             client.stop(session.item_id, session.stream, session.position_seconds)
-    except Exception:  # noqa: BLE001 - stopping is best effort; Jellyfin also times out idle transcodes
-        pass
+    except Exception as exc:  # noqa: BLE001 - best effort; Jellyfin also times out idle transcodes
+        logger.warning("Review playback could not stop its Jellyfin transcode: %s", exc)
+
+
+def end_sessions(sessions: list[ReviewPlaybackSession]) -> None:
+    """Stop the Jellyfin transcodes of sessions already removed from the registry."""
+    credentials = _release(root.get_session_factory()())
+    for session in sessions:
+        _stop(credentials, session)
 
 
 def _jellyfin_user_id(caller: ReviewAccess) -> str | None:

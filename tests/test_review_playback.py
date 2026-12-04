@@ -2,6 +2,8 @@
 
 import json
 import sqlite3
+import threading
+import time
 from contextlib import closing
 from pathlib import Path
 
@@ -20,7 +22,8 @@ from scanner.persistence.repository.media_identity_store import (
     observe_sampled_version,
 )
 from scanner.runtime.media_fingerprints import sampled_media_fingerprint
-from scanner.runtime.review_playback_sessions import registry
+from scanner.runtime.review_playback_sessions import IDLE_SECONDS, registry
+from scanner.runtime.review_playback_sweeper import ReviewPlaybackSweeper
 from scanner.security.access.capability_ids import Capability as C
 from scanner.security.access.overrides import OverrideEffect
 from tests.multi_user_access_support import ADMIN, PEER_USER, USER
@@ -282,6 +285,96 @@ def test_revoked_access_ends_an_active_session(app, jellyfin, revoke, status):
         {"position_seconds": 1, "paused": True},
     )
     assert gone.status_code == 404
+
+
+def _abandon(session_id: str) -> None:
+    registry._sessions[session_id].touched -= IDLE_SECONDS + 1
+
+
+def test_sweeper_ends_abandoned_sessions_without_client_traffic(app, jellyfin, monkeypatch):
+    monkeypatch.setattr(
+        review_playback_api.root, "get_session_factory", lambda: app.accounts.factory
+    )
+    review = seeded_review(app, USER, "abandoned")
+    idle = start(app, USER, review.id).json()["session_id"]
+    live = start(app, ADMIN, seeded_review(app, ADMIN, "live").id).json()["session_id"]
+    _abandon(idle)
+    sweeper = ReviewPlaybackSweeper(review_playback_api.end_sessions)
+
+    assert [session.id for session in sweeper.tick()] == [idle]
+    assert set(registry._sessions) == {live}
+    assert [call.url.params["playSessionId"] for call in jellyfin if call.method == "DELETE"] == [
+        "ps1"
+    ]
+    assert sweeper.stop()
+    assert registry._sessions == {}
+    assert len([call for call in jellyfin if call.method == "DELETE"]) == 2
+
+
+def test_sweeper_survives_jellyfin_errors(app, jellyfin, monkeypatch):
+    monkeypatch.setattr(
+        review_playback_api.root, "get_session_factory", lambda: app.accounts.factory
+    )
+    review = seeded_review(app, USER, "unreachable")
+    _abandon(start(app, USER, review.id).json()["session_id"])
+
+    def unreachable(request: httpx.Request) -> None:
+        raise httpx.ConnectError("Jellyfin is offline", request=request)
+
+    jellyfin.on_request = unreachable
+    assert len(ReviewPlaybackSweeper(review_playback_api.end_sessions).tick()) == 1
+    assert registry._sessions == {}
+
+
+def test_sweeper_keeps_running_after_a_failed_sweep():
+    ended = threading.Event()
+    attempts = []
+
+    class Sessions:
+        def expire(self):
+            return ["session"]
+
+        def clear(self):
+            return []
+
+    def end_sessions(sessions):
+        attempts.append(sessions)
+        if len(attempts) == 1:
+            raise RuntimeError("database unavailable")
+        ended.set()
+
+    sweeper = ReviewPlaybackSweeper(end_sessions, sessions=Sessions(), poll_seconds=0.01)
+    sweeper.start()
+    try:
+        assert ended.wait(5)
+    finally:
+        assert sweeper.stop()
+
+
+def test_sweeper_stop_is_bounded_when_jellyfin_hangs():
+    hung = threading.Event()
+    release = threading.Event()
+
+    class Sessions:
+        def expire(self):
+            return ["idle"]
+
+        def clear(self):
+            return ["remaining"]
+
+    def end_sessions(_sessions):
+        hung.set()
+        release.wait(30)
+
+    sweeper = ReviewPlaybackSweeper(end_sessions, sessions=Sessions(), poll_seconds=0.01)
+    sweeper.start()
+    try:
+        assert hung.wait(5)
+        began = time.monotonic()
+        assert sweeper.stop(timeout=0.3) is False
+        assert time.monotonic() - began < 1
+    finally:
+        release.set()
 
 
 def test_replaced_file_refuses_to_start(app, jellyfin):

@@ -127,9 +127,9 @@ export function StableItemPage({ route, libraries, onNavigate, onReplace, onDirt
       }
       setState({ routeKey, identity: result, exactVersion });
       const library = displayedItem(titleItemId, result, exactVersion).activeItem?.library_id || legacyLibrary;
-      if (library) writeUserValue(`library-last-route.${library}`, editarrItemRoute(
-        result.title_id, requestedVersion || result.selected_version_id || undefined,
-      ));
+      // An explicit version or live item from the route wins over the title's selected version.
+      if (library) writeUserValue(`library-last-route.${library}`, editarrItemRoute(result.title_id,
+        requestedVersion || (titleItemId ? undefined : result.selected_version_id || undefined), titleItemId || undefined));
       // A library route naming a media source (from a notification) opens that exact version.
       const sourceVersion = sourceId ? result.current_versions?.find((version) =>
         version.item_id === itemId && version.media_source_id === sourceId)?.version_id : undefined;

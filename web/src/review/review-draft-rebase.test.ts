@@ -84,6 +84,25 @@ describe("rebasing a draft after an in-flight save", () => {
     expect(rebased.filters.find((item) => item.id === "a")).toMatchObject({ source: "audio", edit_action: "skip" });
   });
 
+  it("restores a new manual filter deleted during its first save as the saved row", () => {
+    const sent = stageManualReviewFilter(createReviewDraft(review, review.name), manual);
+    const edited = updateReviewFilter(sent, "m", { severity: "high" });
+    const { draft: current, deleted } = removeFilter(edited, "m");
+    const savedManual = { ...filter("m", 40), ...manual, source_scan_id: "manual", source_finding_id: 7 };
+    const saved = { ...review, revision: 3, scans: [manualScan], filters: [filter("a", 1), filter("b", 10), savedManual, filter("c", 20)] } as SavedReview;
+    const rebased = rebaseReviewDraft(sent, current, replaceReviewDraftAfterSave(sent, saved));
+    expect(rebased.filters.some((row) => row.id === "m")).toBe(false);
+
+    const undone = restoreFilter(rebased, deleted!);
+    expect(undone.newManualFilters).toEqual([]);
+    expect(undone.filters.map((row) => row.id)).toEqual(["a", "b", "m", "c"]);
+    expect(undone.filters[2]).toMatchObject({ source_scan_id: "manual", source_finding_id: 7, severity: "high" });
+    expect(undone.filterBases.m).toBeDefined();
+    expect(isReviewDraftDirty(undone)).toBe(true);
+    expect(isReviewDraftDirty(restoreFilter(rebaseReviewDraft(sent, removeFilter(sent, "m").draft,
+      replaceReviewDraftAfterSave(sent, saved)), removeFilter(sent, "m").deleted!))).toBe(false);
+  });
+
   it("ignores provenance changes on saved detected filters but not on manual ones", () => {
     const draft = stageManualReviewFilter(createReviewDraft(review, review.name), manual);
     const saved = updateReviewFilter(draft, "a", { source: "visual", source_scan_id: "other", start_seconds: 1.5 });

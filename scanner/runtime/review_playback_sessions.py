@@ -78,6 +78,13 @@ class ReviewPlaybackRegistry:
         with self._lock:
             return self._expire_locked()
 
+    def clear(self) -> list[ReviewPlaybackSession]:
+        """Remove and return every session, for the caller to stop."""
+        with self._lock:
+            sessions = list(self._sessions.values())
+            self._sessions.clear()
+            return sessions
+
     def _expire_locked(self) -> list[ReviewPlaybackSession]:
         now = self._clock()
         stale = [key for key, value in self._sessions.items() if now - value.touched > IDLE_SECONDS]
