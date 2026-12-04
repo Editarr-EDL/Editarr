@@ -4,6 +4,11 @@ Editarr asks Jellyfin for an HLS transcode that every browser can play (H.264
 video, stereo AAC audio) at a chosen maximum height, then proxies the stream so
 the API key stays on the server. Session reports let Jellyfin track and clean up
 the transcode like any other client's playback.
+
+Every request names Editarr's review device in the `MediaBrowser` authorization,
+which is how Jellyfin builds its session list. With an API key, Jellyfin shows the
+key's name as the client and attributes the session to no user, so review seeking
+never changes the user's watch state; the device ID names the linked user instead.
 """
 
 from __future__ import annotations
@@ -25,6 +30,8 @@ from .jellyfin_server_url import normalize_server_url
 logger = logging.getLogger(__name__)
 
 TICKS_PER_SECOND = 10_000_000
+CLIENT_NAME = "Editarr"
+DEVICE_NAME = "Editarr Interactive Review"
 # Maximum bitrate for each offered height; None keeps the source resolution.
 QUALITY_BITRATES: dict[int | None, int] = {
     None: 140_000_000,
@@ -81,6 +88,11 @@ class PlaybackStream:
     audio_stream_index: int | None = None
 
 
+def review_device_id(jellyfin_user_id: str) -> str:
+    """The stable Jellyfin device ID of one linked user's interactive review playback."""
+    return f"editarr-review-{jellyfin_user_id.replace('-', '').lower()}"
+
+
 def _condition(prop: str, condition: str, value: str) -> dict[str, object]:
     return {"Condition": condition, "Property": prop, "Value": value, "IsRequired": True}
 
@@ -98,7 +110,7 @@ def device_profile(max_height: int | None, bitrate: int) -> dict[str, object]:
     if max_height is not None:
         video.append(_condition("Height", "LessThanEqual", str(max_height)))
     return {
-        "Name": "Editarr Review",
+        "Name": DEVICE_NAME,
         "MaxStreamingBitrate": bitrate,
         "MaxStaticBitrate": bitrate,
         "DirectPlayProfiles": [],
@@ -167,8 +179,8 @@ class JellyfinPlayback:
     def headers(self, accept: str = "application/json") -> dict[str, str]:
         return {
             "Authorization": media_browser_authorization(
-                Client="Editarr",
-                Device="Editarr Review",
+                Client=CLIENT_NAME,
+                Device=DEVICE_NAME,
                 DeviceId=self.device_id,
                 Version=__version__,
                 Token=self.api_key,

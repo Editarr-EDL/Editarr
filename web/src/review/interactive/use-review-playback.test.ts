@@ -85,6 +85,24 @@ describe("review playback session", () => {
     expect(seeks).toEqual([30, 45]);
   });
 
+  it("reports play and pause to Jellyfin as they happen, not only on the keepalive", async () => {
+    const video = document.createElement("video");
+    let paused = true;
+    Object.defineProperty(video, "paused", { configurable: true, get: () => paused });
+    Object.defineProperty(video, "currentTime", { configurable: true, get: () => 12 });
+    const { result, unmount } = renderHook(() => useReviewPlaybackSession("review", 1080, null, video));
+    await waitFor(() => expect(result.current.status.kind).toBe("ready"));
+    paused = false;
+    video.dispatchEvent(new Event("playing"));
+    expect(api.reportReviewPlayback).toHaveBeenLastCalledWith("s1", 12, false);
+    paused = true;
+    video.dispatchEvent(new Event("pause"));
+    expect(api.reportReviewPlayback).toHaveBeenLastCalledWith("s1", 12, true);
+    unmount();
+    video.dispatchEvent(new Event("playing"));
+    expect(api.reportReviewPlayback).toHaveBeenCalledTimes(2);
+  });
+
   it("stops the session and keepalive on a fatal stream error, and retry starts a new session", async () => {
     const setInterval = vi.spyOn(window, "setInterval");
     const clearInterval = vi.spyOn(window, "clearInterval");

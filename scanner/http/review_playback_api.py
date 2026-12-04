@@ -21,7 +21,7 @@ from scanner.integrations.jellyfin_hls import (
     rewrite_playlist,
     without_secrets,
 )
-from scanner.integrations.jellyfin_playback import JellyfinPlayback
+from scanner.integrations.jellyfin_playback import JellyfinPlayback, review_device_id
 from scanner.modeling.model_core import ReviewWriteModel
 from scanner.persistence.repository.review_access import ReviewAccess
 from scanner.runtime.review_playback_sessions import (
@@ -64,10 +64,6 @@ class ReviewPlaybackStarted(BaseModel):
 class ReviewPlaybackProgress(ReviewWriteModel):
     position_seconds: float = Field(ge=0, allow_inf_nan=False)
     paused: bool
-
-
-def _device_id(user_id: int) -> str:
-    return f"editarr-review-{user_id}"
 
 
 def _release(db: Session) -> tuple[str, str] | None:
@@ -135,7 +131,7 @@ def api_start_review_playback(
         raise root._review_http_error(
             "playback_requires_jellyfin_account", "Link your account to Jellyfin to play reviews"
         )
-    device_id = _device_id(user_id)
+    device_id = review_device_id(jellyfin_user)
     credentials = _credentials(caller.db)
     try:
         with JellyfinPlayback(*credentials, device_id=device_id) as client:

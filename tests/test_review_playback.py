@@ -1,17 +1,20 @@
 """Interactive review playback proxies its owner's Jellyfin HLS stream without the API key."""
 
 import json
+import re
 import sqlite3
 import threading
 import time
 from contextlib import closing
 from pathlib import Path
+from urllib.parse import unquote
 
 import httpx
 import pytest
 from sqlalchemy import event
 
 import scanner.api  # noqa: F401 - load the application before its route modules
+from scanner import __version__
 from scanner.db import SavedReviewRow, get_db
 from scanner.http import review_playback_api
 from scanner.integrations import jellyfin_playback
@@ -32,6 +35,14 @@ from tests.test_review_access_http import app as review_app  # noqa: F401
 from tests.test_review_access_http import seeded_review
 
 SECRET = "SECRET-KEY"
+DEVICE = f"editarr-review-{'a' * 32}"
+
+
+def identity(request: httpx.Request) -> dict[str, str]:
+    """The fields of a request's `MediaBrowser` authorization header."""
+    scheme, _, fields = request.headers["authorization"].partition(" ")
+    assert scheme == "MediaBrowser"
+    return {name: unquote(value) for name, value in re.findall(r'(\w+)="([^"]*)"', fields)}
 
 
 class JellyfinCalls(list):
@@ -54,8 +65,10 @@ def jellyfin(monkeypatch):
             item = path.split("/")[2]
             dashed = f"{item[:8]}-{item[8:12]}-{item[12:16]}-{item[16:20]}-{item[20:]}"
             audio = json.loads(request.content).get("AudioStreamIndex", 1)
+            # Jellyfin names the transcode after the device in the authorization header.
+            device = identity(request)["DeviceId"]
             query = (
-                f"DeviceId=enc-device&MediaSourceId=src&AudioStreamIndex={audio}"
+                f"DeviceId={device}&MediaSourceId=src&AudioStreamIndex={audio}"
                 f"&PlaySessionId=ps1&api_key={SECRET}"
             )
             url = f"/videos/{dashed}/master.m3u8?{query}"
@@ -185,6 +198,50 @@ def test_owner_streams_transcode_without_api_key(app, jellyfin):
     )
 
 
+def test_every_jellyfin_request_identifies_editarr_review_playback(app, jellyfin):
+    review = seeded_review(app, USER, "identity")
+    payload = start(app, USER, review.id).json()
+    base = f"/api/review-playback/{payload['session_id']}"
+    headers = app.accounts.cookie(USER)
+    assert app.send("GET", f"/api/{payload['stream_path']}", headers).status_code == 200
+    assert app.send("GET", f"{base}/stream/main.m3u8", headers).status_code == 200
+    assert app.send("GET", f"{base}/stream/hls1/main/0.ts", headers).status_code == 200
+    progress = app.send(
+        "POST",
+        f"{base}/progress",
+        app.accounts.unsafe_cookie(USER),
+        {"position_seconds": 2, "paused": False},
+    )
+    assert progress.status_code == 204, progress.text
+    stopped = app.send("DELETE", base, app.accounts.unsafe_cookie(USER))
+    assert stopped.status_code == 204, stopped.text
+
+    requests = {(call.method, call.url.path.rsplit("/", 1)[-1]): call for call in jellyfin}
+    assert set(requests) == {
+        ("POST", "PlaybackInfo"),
+        ("GET", "master.m3u8"),
+        ("GET", "main.m3u8"),
+        ("GET", "0.ts"),
+        ("POST", "Playing"),
+        ("POST", "Progress"),
+        ("POST", "Stopped"),
+        ("DELETE", "ActiveEncodings"),
+    }
+    expected = {
+        "Client": "Editarr",
+        "Device": "Editarr Interactive Review",
+        "DeviceId": DEVICE,
+        "Version": __version__,
+        "Token": SECRET,
+    }
+    for call in requests.values():
+        assert identity(call) == expected, call.url
+        assert "x-emby-token" not in call.headers and SECRET not in str(call.url)
+    stream = requests["GET", "master.m3u8"]
+    assert stream.url.params["DeviceId"] == DEVICE
+    assert requests["DELETE", "ActiveEncodings"].url.params["deviceId"] == DEVICE
+
+
 def test_owner_chooses_the_audio_track(app, jellyfin):
     review = seeded_review(app, USER, "audio")
     default = start(app, USER, review.id).json()
@@ -245,7 +302,7 @@ def test_stop_ends_the_jellyfin_transcode(app, jellyfin):
     assert stopped.status_code == 204, stopped.text
     ended = [call for call in jellyfin if call.method == "DELETE"]
     assert ended and ended[0].url.params["playSessionId"] == "ps1"
-    assert ended[0].url.params["deviceId"] == "enc-device"
+    assert ended[0].url.params["deviceId"] == DEVICE
     assert any(call.url.path == "/Sessions/Playing/Stopped" for call in jellyfin)
     gone = app.send(
         "GET", f"/api/review-playback/{session}/stream/master.m3u8", app.accounts.cookie(USER)

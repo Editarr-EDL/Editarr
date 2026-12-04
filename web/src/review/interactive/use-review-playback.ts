@@ -65,10 +65,19 @@ export function useReviewPlaybackSession(reviewId: string, quality: PlaybackQual
           if (wasPlaying) void video.play().catch(() => {});
         };
         const nativeError = () => fail("The stream stopped. Try a lower quality or retry.");
+        // Report play and pause at once so Jellyfin's dashboard follows the player between keepalives.
+        const report = () => {
+          if (sessionId) void reportReviewPlayback(sessionId, video.currentTime, video.paused)
+            .catch(() => fail("The playback session ended. Retry to continue."));
+        };
         video.addEventListener("loadedmetadata", restore, { once: true });
+        video.addEventListener("playing", report);
+        video.addEventListener("pause", report);
         removeListeners = () => {
           video.removeEventListener("loadedmetadata", restore);
           video.removeEventListener("error", nativeError);
+          video.removeEventListener("playing", report);
+          video.removeEventListener("pause", report);
         };
         const { default: Hls } = await loadHls();
         if (cancelled) return;
@@ -89,10 +98,7 @@ export function useReviewPlaybackSession(reviewId: string, quality: PlaybackQual
         if (ended) return;
         setStatus({ kind: "ready", duration: started.duration_seconds });
         setAudio({ tracks: started.audio_tracks, selected: started.audio_stream_index });
-        keepalive = window.setInterval(() => {
-          if (sessionId) void reportReviewPlayback(sessionId, video.currentTime, video.paused)
-            .catch(() => fail("The playback session ended. Retry to continue."));
-        }, KEEPALIVE_MS);
+        keepalive = window.setInterval(report, KEEPALIVE_MS);
       } catch (reason) {
         fail(reason instanceof Error ? reason.message : "Unable to start playback.");
       }
