@@ -4,6 +4,7 @@ import { createPortal } from "react-dom";
 import type { PlaybackQuality } from "../../api/api-review-playback";
 import { useMcfRegistry } from "../../shared/mcf-registry";
 import { readUserValue, writeUserValue } from "../../shared/user-storage";
+import { useModalFocus } from "../../ui/use-modal-focus";
 import { ReviewConflict } from "../review-conflict";
 import { isManualReviewFilter } from "../review-draft";
 import { validManualDraft } from "../review-manual-draft";
@@ -53,6 +54,8 @@ function SaveStatus({ state }: { state: AutosaveState }) {
 export function InteractiveReview({ workspace, onClose }: { workspace: Workspace; onClose: () => void }) {
   const selected = workspace.selected!;
   const root = useRef<HTMLDivElement>(null);
+  // Focus the view itself, not its first button, so Space plays instead of pressing Close.
+  const trapTab = useModalFocus(root, { initialFocus: "dialog" });
   const [video, setVideo] = useState<HTMLVideoElement | null>(null);
   const [quality, setQuality] = useState<PlaybackQuality>(storedQuality);
   const [theater, setTheater] = useState(false);
@@ -60,7 +63,7 @@ export function InteractiveReview({ workspace, onClose }: { workspace: Workspace
   const [follow, setFollow] = useState(true);
   const audioKey = `${AUDIO_KEY}:${workspace.item.id}:${workspace.mediaSourceId ?? ""}`;
   const [audioChoice, setAudioChoice] = useState<number | null>(() => storedAudio(audioKey));
-  const { status, audio } = useReviewPlaybackSession(selected.id, quality, audioChoice, video);
+  const { status, audio, retry } = useReviewPlaybackSession(selected.id, quality, audioChoice, video);
   const version = workspace.item.versions?.find((item) => item.id === workspace.mediaSourceId);
   const catalogDuration = version?.duration_seconds ?? workspace.item.duration_seconds ?? 0;
   const duration = (status.kind === "ready" && status.duration) || catalogDuration || 0;
@@ -144,7 +147,7 @@ export function InteractiveReview({ workspace, onClose }: { workspace: Workspace
   </div>;
 
   return createPortal(<div ref={root} className={`ir${theater ? " ir-theater" : ""}${editingFilter ? " ir-editing" : ""}`}
-    role="dialog" aria-modal="true" aria-label="Interactive review">
+    role="dialog" aria-modal="true" aria-label="Interactive review" tabIndex={-1} onKeyDown={trapTab}>
     <header className="ir-head">
       <div className="ir-title"><h2>{workspace.draft?.name ?? selected.name}</h2><span>{workspace.item.name}</span></div>
       {saveStatus}
@@ -162,7 +165,7 @@ export function InteractiveReview({ workspace, onClose }: { workspace: Workspace
           enforce={review.enforce} active={review.active} editingFilter={editingFilter} rangePlaying={review.rangePlaying}
           quality={quality} theater={theater} cuesEditable={cuesEditable} onQualityChange={changeQuality}
           audioTracks={audio.tracks} audioStreamIndex={audio.selected} onAudioChange={changeAudio}
-          onEnforceChange={review.setEnforce} onTogglePlay={togglePlay} onStep={review.step} onAdd={review.addFilter} onTheater={toggleTheater}
+          onRetry={retry} onEnforceChange={review.setEnforce} onTogglePlay={togglePlay} onStep={review.step} onAdd={review.addFilter} onTheater={toggleTheater}
           overlay={theater && !editingFilter && <TheaterOverlay filters={review.filters} active={review.active} registry={registry}
             padding={review.padding} duration={duration} time={clock.time} requiredIds={requiredIds} filtersEditable={filtersEditable}
             cuesEditable={cuesEditable} onEdit={review.startEdit} onDelete={review.remove} onSeek={review.seek}

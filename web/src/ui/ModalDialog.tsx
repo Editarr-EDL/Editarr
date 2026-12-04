@@ -1,13 +1,6 @@
 import { useEffect, useRef, type ReactNode, type RefObject } from "react";
 
-const modalFocusableSelector = [
-  "button:not([disabled])",
-  "input:not([disabled])",
-  "select:not([disabled])",
-  "textarea:not([disabled])",
-  "[href]",
-  "[tabindex]:not([tabindex='-1'])",
-].join(", ");
+import { useModalFocus } from "./use-modal-focus";
 
 export function ModalDialog({
   labelledBy,
@@ -37,51 +30,19 @@ export function ModalDialog({
     return () => document.removeEventListener("keydown", escape);
   }, [onClose]);
 
-  useEffect(() => {
-    const previouslyFocused = returnFocusRef?.current || (
-      document.activeElement instanceof HTMLElement ? document.activeElement : null
-    );
-    const frame = window.requestAnimationFrame(() => {
-      const dialog = dialogRef.current;
-      // A late frame must not pull back focus that Tab already moved into the dialog.
-      if (!dialog || dialog.contains(document.activeElement)) return;
-      (dialog.querySelector<HTMLElement>(modalFocusableSelector) || dialog).focus();
-    });
-    return () => {
-      window.cancelAnimationFrame(frame);
-      if (previouslyFocused?.isConnected) previouslyFocused.focus();
-    };
-  }, [returnFocusRef]);
+  const trapTab = useModalFocus(dialogRef, { returnFocusRef });
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLElement>) => {
-    if (event.key !== "Escape" && event.key !== "Tab") return;
+    if (event.key === "Tab") {
+      trapTab(event);
+      return;
+    }
     // An open tooltip or menu inside the dialog already handled this Escape.
-    if (event.key === "Escape" && event.defaultPrevented) return;
+    if (event.key !== "Escape" || event.defaultPrevented) return;
     // Nested dialogs share this keydown as it bubbles, so only the innermost one handles it.
     event.preventDefault();
     event.stopPropagation();
-    if (event.key === "Escape") {
-      onClose?.();
-      return;
-    }
-    const modals = document.querySelectorAll<HTMLElement>('[role="dialog"][aria-modal="true"]');
-    const topmost = modals[modals.length - 1];
-    if (topmost && topmost !== dialogRef.current) {
-      (topmost.querySelector<HTMLElement>(modalFocusableSelector) || topmost).focus();
-      return;
-    }
-    const focusable = Array.from(
-      dialogRef.current?.querySelectorAll<HTMLElement>(modalFocusableSelector) || [],
-    );
-    if (!focusable.length) {
-      dialogRef.current?.focus();
-      return;
-    }
-    const currentIndex = focusable.indexOf(document.activeElement as HTMLElement);
-    const nextIndex = event.shiftKey
-      ? (currentIndex <= 0 ? focusable.length - 1 : currentIndex - 1)
-      : (currentIndex < 0 || currentIndex === focusable.length - 1 ? 0 : currentIndex + 1);
-    focusable[nextIndex].focus();
+    onClose?.();
   };
 
   return <div className="modal-backdrop" role="presentation">

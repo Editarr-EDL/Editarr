@@ -4,6 +4,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ReviewFilter } from "../../api/api-review-types";
 import type { FilterEditorProps } from "./interactive-filter-editor";
 import { InteractiveFilterEditor } from "./interactive-filter-editor";
+import { FilterTypeChoice } from "./interactive-filter-type";
+import { ModalDialog } from "../../ui/ModalDialog";
 
 const filter: ReviewFilter = {
   id: "f", source_scan_id: "scan", source_finding_id: 1, source: "audio", category: null, subcategory: null, severity: null,
@@ -61,4 +63,25 @@ describe("interactive filter editor type", () => {
     expect(props.onTypeChange).not.toHaveBeenCalled();
     expect(screen.getByLabelText("Start time")).toBeEnabled();
   });
+});
+
+it("keeps the modal Tab trap off the unselected type card", () => {
+  const onChange = vi.fn();
+  render(<ModalDialog labelledBy="heading" onClose={vi.fn()}>
+    <h2 id="heading">Filter</h2>
+    <FilterTypeChoice value="audio" editable note={null} onChange={onChange} />
+    <button type="button">Done</button>
+  </ModalDialog>);
+  const audio = screen.getByRole("radio", { name: /Audio/ });
+  const video = screen.getByRole("radio", { name: /Video/ });
+  const done = screen.getByRole("button", { name: "Done" });
+  expect(video).toHaveAttribute("tabindex", "-1");
+  audio.focus();
+  fireEvent.keyDown(audio, { key: "Tab" });
+  expect(done).toHaveFocus();
+  fireEvent.keyDown(done, { key: "Tab", shiftKey: true });
+  expect(audio).toHaveFocus();
+  fireEvent.keyDown(audio, { key: "Tab", shiftKey: true });
+  expect(done).toHaveFocus();
+  expect(onChange).not.toHaveBeenCalled();
 });

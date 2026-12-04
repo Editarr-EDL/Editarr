@@ -1,8 +1,13 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { createReviewDraft, updateReviewFilter } from "../review-draft";
+import { createReviewDraft, reviewDraftContentKey, updateReviewFilter } from "../review-draft";
 import type { SavedReview } from "../../api/api-review-types";
+vi.mock("../review-draft", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../review-draft")>();
+  return { ...actual, reviewDraftContentKey: vi.fn(actual.reviewDraftContentKey) };
+});
+
 import { AUTOSAVE_DELAY_MS, useReviewAutosave } from "./use-review-autosave";
 
 const saved = {
@@ -42,6 +47,16 @@ describe("interactive review autosave", () => {
     act(() => { vi.advanceTimersByTime(AUTOSAVE_DELAY_MS * 3); });
     expect(current.save).toHaveBeenCalledTimes(1);
     expect(result.current).toEqual({ kind: "failed", message: "Server unavailable" });
+  });
+
+  it("serializes the draft only when it changes, not on playback-only renders", () => {
+    const current = workspace();
+    const { rerender } = renderHook(({ value }) => useReviewAutosave(value), { initialProps: { value: current } });
+    vi.mocked(reviewDraftContentKey).mockClear();
+    for (let frame = 0; frame < 5; frame += 1) rerender({ value: { ...current } });
+    expect(reviewDraftContentKey).not.toHaveBeenCalled();
+    rerender({ value: { ...current, draft: updateReviewFilter(current.draft!, "a", { severity: "low" }) } });
+    expect(reviewDraftContentKey).toHaveBeenCalledTimes(1);
   });
 
   it("waits for an unclassified new filter instead of saving", () => {

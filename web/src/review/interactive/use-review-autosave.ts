@@ -1,6 +1,6 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 
-import { isReviewDraftDirty, reviewDraftContentKey } from "../review-draft";
+import { reviewDraftContentKey } from "../review-draft";
 import type { useSavedReviewWorkspace } from "../review-workspace-state";
 
 type Workspace = ReturnType<typeof useSavedReviewWorkspace>;
@@ -27,7 +27,8 @@ export function autosaveBlocker(workspace: Workspace): string | null {
 /** Save the selected review shortly after each valid edit.
  * A failed attempt is not retried until the draft's content changes again. Content is
  * compared rather than draft identity, because a refused save refreshes the draft's
- * revision tokens without changing what would be sent.
+ * revision tokens without changing what would be sent. The content key is computed once per
+ * draft object, so renders that leave the draft alone (such as the playback clock) skip it.
  */
 export function useReviewAutosave(workspace: Workspace): AutosaveState {
   const { draft, busy, conflict, save, selected, error } = workspace;
@@ -35,8 +36,9 @@ export function useReviewAutosave(workspace: Workspace): AutosaveState {
   const saveRef = useRef(save);
   saveRef.current = save;
   const blocker = autosaveBlocker(workspace);
-  const dirty = Boolean(draft && selected && isReviewDraftDirty(draft));
-  const content = draft ? reviewDraftContentKey(draft) : null;
+  const content = useMemo(() => draft ? reviewDraftContentKey(draft) : null, [draft]);
+  // Equivalent to isReviewDraftDirty, reusing the cached key instead of serializing again.
+  const dirty = Boolean(draft && selected && content !== draft.baseline);
 
   useEffect(() => {
     if (!dirty || busy || conflict || blocker || !content || attempted.current === content) return;

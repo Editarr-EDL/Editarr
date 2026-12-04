@@ -28,6 +28,8 @@ export interface PlayerProps {
   audioTracks: ReviewPlaybackAudioTrack[];
   audioStreamIndex: number | null;
   onAudioChange: (index: number) => void;
+  /** Start a new playback session after an error. */
+  onRetry: () => void;
   onEnforceChange: (enforce: boolean) => void;
   onTogglePlay: () => void;
   onStep: (seconds: number) => void;
@@ -61,7 +63,9 @@ export function InteractivePlayer(props: PlayerProps) {
         {props.rangePlaying && " · playing range"}
       </div>}
       {props.status.kind === "starting" && <div className="ipl-status">Starting Jellyfin playback…</div>}
-      {props.status.kind === "error" && <div className="ipl-status error" role="alert">{props.status.message}</div>}
+      {props.status.kind === "error" && <div className="ipl-status error" role="alert">
+        {props.status.message} <button type="button" className="btn-secondary compact-button" onClick={props.onRetry}>Retry</button>
+      </div>}
       {props.overlay}
     </div>
     <div className="ipl-transport">
