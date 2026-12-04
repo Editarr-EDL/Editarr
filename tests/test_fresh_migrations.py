@@ -32,7 +32,7 @@ def test_fresh_migration_matches_supported_schema(tmp_path):
         assert inspect(engine).get_table_names().count("alembic_version") == 1
         with engine.connect() as connection:
             assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar() == (
-                "0042_review_audio_padding"
+                "0043_mcf_immodesty"
             )
     finally:
         engine.dispose()
@@ -78,7 +78,7 @@ def test_repeat_upgrade_and_explicit_seeding_are_idempotent(tmp_path):
             assert connection.execute(text("SELECT count(*) FROM filter_settings")).scalar() == 1
             assert (
                 connection.execute(text("SELECT count(*) FROM mcf_severity_defaults")).scalar()
-                == 105
+                == 106
             )
             assert connection.execute(text("SELECT count(*) FROM alembic_version")).scalar() == 1
     finally:

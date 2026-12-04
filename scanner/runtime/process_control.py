@@ -29,6 +29,7 @@ from pathlib import Path
 from threading import Event, Thread
 from typing import Any
 
+from scanner.runtime.ipc_root import control_socket_directory
 from scanner.runtime.process_control_windows import (
     _JOB_OBJECT_QUERY as _JOB_OBJECT_QUERY,
 )
@@ -64,7 +65,7 @@ from scanner.runtime.process_control_windows import (
 from scanner.runtime.process_control_windows import (
     _WindowsPipeConnection as _WindowsPipeConnection,
 )
-from scanner.runtime.runtime_paths import ensure_user_private_directory, get_runtime_paths
+from scanner.runtime.runtime_paths import get_runtime_paths
 
 from .worker_checkpoint_lease import checkpoint_writer_may_be_running
 
@@ -139,17 +140,9 @@ def controller_control_path() -> Path | str:
 
 
 def _socket_root(temp_dir: Path, name: str) -> Path:
-    """Use the runtime temp root unless an AF_UNIX kernel path would overflow."""
+    """Use the runtime temp root unless ``EDITARR_IPC_DIR`` or the AF_UNIX limit applies."""
 
-    candidate = temp_dir / name
-    # macOS permits 104 bytes for a socket pathname.  Keep a margin for the
-    # endpoint name.  The fallback is still an owner-private OS temp directory.
-    if os.name == "posix" and len(os.fsencode(str(candidate))) > 55:
-        # TMPDIR itself is often a long per-user macOS path.  AF_UNIX has a
-        # fixed kernel limit, so use a unique owner-private directory directly
-        # beneath the OS temporary root only for the socket namespace.
-        candidate = Path("/tmp") / f"editarr-ipc-{os.getuid()}" / name
-    return ensure_user_private_directory(candidate)
+    return control_socket_directory(temp_dir, name)
 
 
 def worker_job_name(scan_id: str, token: str) -> str:

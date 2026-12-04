@@ -3,8 +3,11 @@
 import atexit
 import os
 import shutil
+import subprocess
 import tempfile
 from pathlib import Path
+
+from tests.subprocess_environment import IPC_DIR_ENV
 
 REAL_HOME_ENV = "EDITARR_TESTS_REAL_HOME"
 # Per-user locations redirected into the scratch root (relative paths). HOME covers
@@ -27,6 +30,24 @@ CLEARED_VARIABLES = (
 )
 
 
+def _keep_real_uv_cache() -> None:
+    """Pin uv's shared package cache before HOME and XDG_CACHE_HOME are redirected.
+
+    The cache holds no Editarr data; packaging tests run `uv build --offline` and need
+    the cached build backend, which an empty scratch cache cannot provide.
+    """
+    if os.environ.get("UV_CACHE_DIR") or not (uv := shutil.which("uv")):
+        return
+    try:
+        cache = subprocess.run(
+            [uv, "cache", "dir"], check=True, capture_output=True, text=True, timeout=30
+        ).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return
+    if cache:
+        os.environ["UV_CACHE_DIR"] = cache
+
+
 def _isolate_user_locations() -> Path:
     """Point every per-user Editarr location at a private scratch root.
 
@@ -36,10 +57,12 @@ def _isolate_user_locations() -> Path:
     directories. The EDITARR_* path overrides are cleared rather than set, so the
     default-path logic under test resolves inside the scratch home. The real home is
     kept in EDITARR_TESTS_REAL_HOME for tools such as docker that need their config.
+    EDITARR_IPC_DIR is always replaced with a private short directory for sockets.
     """
     root = Path(tempfile.mkdtemp(prefix="editarr-tests-"))
     atexit.register(shutil.rmtree, root, ignore_errors=True)
     os.environ.setdefault(REAL_HOME_ENV, str(Path.home()))
+    _keep_real_uv_cache()
     locations = dict(ISOLATED_LOCATIONS)
     if os.name == "nt":
         locations.update(TEMP="tmp", TMP="tmp")
@@ -49,10 +72,25 @@ def _isolate_user_locations() -> Path:
         os.environ[name] = str(path)
     for name in CLEARED_VARIABLES:
         os.environ.pop(name, None)
+    os.environ[IPC_DIR_ENV] = _private_ipc_directory()
     return root
 
 
+def _private_ipc_directory() -> str:
+    """Create this process's short, owner-only control-socket root under /tmp.
+
+    Without it, worker, controller and launcher sockets would share the installed
+    app's /tmp/editarr-ipc-<uid> namespace. Each pytest process (including every
+    xdist worker) replaces any inherited value with its own directory, and
+    subprocesses inherit it through os.environ.
+    """
+    ipc = tempfile.mkdtemp(prefix="eipc-", dir="/tmp" if os.name == "posix" else None)
+    atexit.register(shutil.rmtree, ipc, ignore_errors=True)
+    return ipc
+
+
 ISOLATED_ROOT = _isolate_user_locations()
+IPC_ROOT = os.environ[IPC_DIR_ENV]
 
 import pytest  # noqa: E402
 
@@ -109,3 +147,8 @@ def _fresh_migration_mode(request):
     _use_real_migrations = request.node.get_closest_marker("real_migrations") is not None
     yield
     _use_real_migrations = False
+
+
+def pytest_unconfigure(config):
+    """Remove the socket root even when an xdist worker exits without atexit."""
+    shutil.rmtree(IPC_ROOT, ignore_errors=True)

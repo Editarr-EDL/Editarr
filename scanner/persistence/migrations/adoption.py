@@ -73,7 +73,8 @@ REVIEW_COMMUNITY_SOURCES_REVISION = "0039_review_community_sources"
 REVIEW_COMMUNITY_FILTERS_REVISION = "0040_review_community_filters"
 MCF_1_1_1_REVISION = "0041_mcf_1_1_1"
 REVIEW_AUDIO_PADDING_REVISION = "0042_review_audio_padding"
-HEAD_REVISION = REVIEW_AUDIO_PADDING_REVISION
+MCF_IMMODESTY_REVISION = "0043_mcf_immodesty"
+HEAD_REVISION = MCF_IMMODESTY_REVISION
 JOURNAL_NAME = "migration-upgrade.json"
 
 
@@ -166,6 +167,7 @@ def _inspect_database(path: Path) -> str | None:
                 [(REVIEW_COMMUNITY_SOURCES_REVISION,)],
                 [(REVIEW_COMMUNITY_FILTERS_REVISION,)],
                 [(MCF_1_1_1_REVISION,)],
+                [(REVIEW_AUDIO_PADDING_REVISION,)],
                 [(HEAD_REVISION,)],
             ):
                 raise ValueError(f"Unsupported database revision: {revisions!r}")

@@ -16,6 +16,7 @@ import pytest
 
 from scanner.settings.deployment_config import DeploymentStore, resolve_deployment_snapshot
 from tests.jellyfin_setup_fake import serve, setup_body
+from tests.subprocess_environment import environment_without_editarr_settings
 
 
 def _snapshot(tmp_path, **updates):
@@ -53,9 +54,7 @@ def standalone_process(tmp_path: Path):
             (data / "deployment.json").write_text(
                 json.dumps({"version": 1, "port": port}), encoding="utf-8"
             )
-        environment = {
-            key: value for key, value in os.environ.items() if not key.startswith("EDITARR_")
-        }
+        environment = environment_without_editarr_settings()
         environment.update(
             {
                 "EDITARR_DATA_DIR": str(data),

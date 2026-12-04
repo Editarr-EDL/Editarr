@@ -84,6 +84,16 @@ TOKEN_SUBJECTS = {
     "desecration": "desecration of a sacred place or object",
     "emotionalViolence": "threats, intimidation, or emotional abuse",
     "weapons": "weapons such as guns or knives being used or brandished",
+    # MCF 1.1.1 additions.
+    "sizeism": "prejudice based on body size or weight",
+    "ableism": "prejudice based on disability",
+    "ageism": "prejudice based on age",
+    "other": "an otherwise dispensable scene",
+    "innuendo": "suggestive sexual innuendo",
+    "immodesty": "revealing or provocative clothing, poses, or display without nudity",
+    "sexualRape": "rape or sexual assault",
+    "gore": "graphic gore, mutilation, or bodily injury",
+    "abuse": "physical abuse or mistreatment of a person",
 }
 
 

@@ -208,6 +208,7 @@ def _validate_retime_filter_provenance(
     root._filter_rows_from_inputs(
         db, review_id=review.id, memberships=memberships,
         filters=[value for value in filters if value.community_source_id is None],
+        validate_only=True,
     )
     community_rows(
         db, review, kept_plans(review),

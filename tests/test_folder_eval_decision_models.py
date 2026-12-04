@@ -40,8 +40,9 @@ def test_questions_cover_every_family_and_specific_token():
     questions = build_questions()
     keys = [question.key for question in questions]
 
-    assert len(questions) == 97
-    assert len({question.question_id for question in questions}) == 97
+    # 9 families + 97 specific tokens (88 MCF 1.1.0 + 9 MCF 1.1.1 additions).
+    assert len(questions) == 106
+    assert len({question.question_id for question in questions}) == 106
     assert {key for key in keys if "/" not in key} == {
         "commercial_content",
         "discrimination",
@@ -58,9 +59,16 @@ def test_questions_cover_every_family_and_specific_token():
     assert by_key["violence/stabbing"] == "Does this video frame show stabbing (violence)?"
     assert by_key["fear/hemophobia"] == "Does this video frame show blood or gore (fear)?"
     assert by_key["violence"] == "Does this video frame show violence?"
+    assert by_key["nudity/immodesty"] == (
+        "Does this video frame show revealing or provocative clothing, poses, or display "
+        "without nudity (nudity)?"
+    )
+    assert by_key["dispensable_scenes/other"] == (
+        "Does this video frame show an otherwise dispensable scene (dispensable scenes)?"
+    )
 
     supports = supported_keys(questions)
-    assert len(supports) == 106
+    assert len(supports) == 106 + 9
     assert {"violence/violence", "commercial_content/commercial", "fear/fear"} <= set(supports)
 
 
@@ -146,7 +154,7 @@ def test_backend_asks_tokens_only_for_families_over_the_stage2_threshold(monkeyp
 
     fight, calm = backend.score_frames(frames)
 
-    assert [len(body["questions"]) for body in bodies] == [9, 16 + 30, 9]
+    assert [len(body["questions"]) for body in bodies] == [9, 18 + 30, 9]
     assert fight["scores"]["violence"] == 0.8
     assert fight["scores"]["violence/violence"] == 0.8
     assert fight["scores"]["violence/punching"] == 0.6
@@ -169,7 +177,7 @@ def test_clef_sends_each_stage2_family_separately_and_honours_env_threshold(monk
 
     (result,) = backend.score_frames(frames)
 
-    assert [len(body["questions"]) for body in bodies] == [9, 4, 16]
+    assert [len(body["questions"]) for body in bodies] == [9, 5, 18]
     assert all(body["state"] == "A still frame from a video." for body in bodies)
     assert "fear/hemophobia" not in result["scores"]
     assert result["scores"]["nudity/toplessness"] == 0.6
@@ -177,7 +185,7 @@ def test_clef_sends_each_stage2_family_separately_and_honours_env_threshold(monk
     assert meta["model_id"] == "clef-flash"
     assert meta["thresholds"] == {"*": 0.5}
     assert meta["stage2_threshold"] == 0.5
-    assert len(meta["supports"]) == 106
+    assert len(meta["supports"]) == 106 + 9
 
 
 def test_backend_reports_missing_weights_as_unavailable(monkeypatch, tmp_path: Path):
@@ -247,7 +255,8 @@ def test_fast_question_set_asks_four_families_and_only_nudity_and_sex_tokens():
 
     assert [key for key in keys if "/" not in key] == ["drugs", "nudity", "sex", "violence"]
     assert {key.split("/")[0] for key in keys if "/" in key} == {"nudity", "sex"}
-    assert len(keys) == 4 + 4 + 10
+    # 4 families + 5 nudity tokens (with immodesty) + 11 sex tokens.
+    assert len(keys) == 4 + 5 + 11
     supports = supported_keys(questions)
     assert {"drugs/drugs", "nudity/nudity", "sex/sex", "violence/violence"} <= set(supports)
     assert not any(key.startswith(("fear", "language", "violence/punching")) for key in supports)
@@ -266,7 +275,7 @@ def test_fast_backend_asks_tokens_only_for_triggered_nudity_and_sex(monkeypatch,
 
     first, second = backend.score_frames(frames)
 
-    assert [len(body["questions"]) for body in bodies] == [4, 10, 4, 4]
+    assert [len(body["questions"]) for body in bodies] == [4, 11, 4, 5]
     assert first["scores"]["violence/violence"] == 0.9
     assert first["scores"]["sex/coitus"] == 0.6 and "nudity/toplessness" not in first["scores"]
     assert second["scores"]["nudity/toplessness"] == 0.6 and "sex/coitus" not in second["scores"]
@@ -282,8 +291,8 @@ def test_single_stage_spec_asks_every_question_in_one_request(monkeypatch, tmp_p
 
     (result,) = backend.score_frames(frames)
 
-    assert [len(body["questions"]) for body in bodies] == [18]
-    assert len(result["asked"]) == 22 and result["scores"]["sex/coitus"] == 0.6
+    assert [len(body["questions"]) for body in bodies] == [20]
+    assert len(result["asked"]) == 24 and result["scores"]["sex/coitus"] == 0.6
 
 
 def test_image_data_url_downscales_large_frames_in_memory(tmp_path):

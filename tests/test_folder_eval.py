@@ -37,7 +37,7 @@ def rules() -> LabelRules:
         ("video/Violent Scene Dataset/Violence_Undetermined_Category/a.mp4", ["violence"], False),
         (
             "video/Violent Scene Dataset/Violence_Level2Extreme(Ex-V)/gore/a.mp4",
-            ["fear", "fear/hemophobia", "violence"],
+            ["fear", "fear/hemophobia", "violence", "violence/gore"],
             True,
         ),
         (
@@ -49,6 +49,7 @@ def rules() -> LabelRules:
         ("video/nsfw_dataset_v1/drawings/a.jpg", [], True),
         ("video/nsfw_dataset_v1/hentai/a.jpg", ["nudity", "sex"], True),
         ("video/nsfw_dataset_v1/sexy/a.jpg", [], False),
+        ("video/films/immodesty/a.mp4", ["nudity", "nudity/immodesty"], True),
     ],
 )
 def test_rules_label_dataset_paths(rules, path, expected, scored):
@@ -232,16 +233,20 @@ def test_film_window_labels_padding_and_ambiguity():
         Tag("immodesty/nudity_implied", 45.0, 46.0),
         Tag("language/profanity", 51.0, 51.0),
         Tag("sexual/sex_with_nudity", 70.0, 75.0),
+        Tag("immodesty/immodesty", 92.0, 95.0),
     ]
     # Point event at 22 s padded to [19, 25] touches both 10-20 and 20-30 windows.
     first = tag_map.label_window(10, 20, tags)
-    assert first.expected == ["fear", "fear/hemophobia", "violence"] and first.scored
+    assert first.expected == ["fear", "fear/hemophobia", "violence", "violence/gore"]
+    assert first.scored
     assert tag_map.label_window(30, 40, tags).expected == []
     ambiguous = tag_map.label_window(40, 50, tags)
     assert ambiguous.expected == [] and not ambiguous.scored
     assert ambiguous.source_tags == ["immodesty/nudity_implied", "language/profanity"]
     sex = tag_map.label_window(70, 80, tags)
     assert sex.expected == ["nudity", "sex", "sex/coitus"] and sex.scored
+    immodest = tag_map.label_window(90, 100, tags)
+    assert immodest.expected == ["nudity", "nudity/immodesty"] and immodest.scored
 
 
 def test_film_window_items_and_imdb_resolution():

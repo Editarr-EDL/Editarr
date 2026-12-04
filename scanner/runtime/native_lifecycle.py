@@ -30,6 +30,7 @@ try:  # POSIX launcher lock; Windows uses msvcrt below.
 except ImportError:  # pragma: no cover - exercised on Windows
     fcntl = None  # type: ignore[assignment]
 
+from scanner.runtime.ipc_root import control_socket_directory
 from scanner.runtime.process_control import connect_private_endpoint, create_private_listener
 from scanner.runtime.runtime_paths import RuntimePaths, ensure_user_private_directory
 
@@ -103,11 +104,8 @@ def _endpoint(paths: RuntimePaths, token: str, *, platform_name: str | None = No
     digest = _token_digest(token)
     if name == "nt":
         return rf"\\.\pipe\EditarrLauncher-{digest}"
-    root = Path(paths.temp_dir) / "editarr-launcher-control"
-    # Match the short AF_UNIX fallback used by worker/controller control sockets.
-    if len(os.fsencode(str(root))) > 55:
-        root = Path("/tmp") / f"editarr-ipc-{os.getuid()}" / "editarr-launcher-control"
-    return ensure_user_private_directory(root) / f"instance-{digest}.sock"
+    root = control_socket_directory(Path(paths.temp_dir), "editarr-launcher-control")
+    return root / f"instance-{digest}.sock"
 
 
 def _safe_unlink(path: Path) -> None:

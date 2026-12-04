@@ -11,7 +11,12 @@ from scanner.persistence.repository.review_access import not_found
 from scanner.persistence.repository.review_export_content import prepare_review_export_context
 from scanner.persistence.repository.review_policy_evidence import policy_export_filters
 
-from .review_target_api import _review_http_error
+
+def _review_http_error(*args, **kwargs):
+    # Imported lazily: review_target_api loads scanner.api, which imports this module.
+    from .review_target_api import _review_http_error as error
+
+    return error(*args, **kwargs)
 
 
 class VideoSkipExportRequest(ReviewExportRequest):

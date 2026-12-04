@@ -62,7 +62,7 @@ def test_every_supported_revision_upgrades_with_every_row_kept(tmp_path, revisio
     generation = adoption.upgrade_existing_database(path, path.parent)
 
     assert adoption._inspect_database(path) == adoption.HEAD_REVISION
-    assert adoption.HEAD_REVISION == "0042_review_audio_padding"
+    assert adoption.HEAD_REVISION == "0043_mcf_immodesty"
     upgraded, _ = _snapshot(path)
     drop_0018_additions(upgraded)
     drop_filter_migration_additions(upgraded, original)

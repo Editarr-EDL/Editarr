@@ -16,6 +16,7 @@ CLASSIFICATIONS = {
     "abuse": ("violence", "Abuse"),
     "rape": ("violence", "Rape"),
     "innuendo": ("language", "Innuendo"),
+    "immodesty": ("nudity", "Immodesty"),
     "sexualRape": ("sex", "Rape"),
     "sizeism": ("discrimination", "Sizeism"),
     "ableism": ("discrimination", "Ableism"),

@@ -80,6 +80,22 @@ it("names the current account in ownership and conflict context without an accou
 });
 
 it.each([
+  [["reviews.save.own"] as const, false],
+  [["reviews.save.own", "reviews.preview.own"] as const, true],
+])("offers interactive review only to an owner who may also play previews (%j)", async (capabilities, enabled) => {
+  vi.stubGlobal("fetch", vi.fn(async () => json(signedInStatus({ userId: 4, role: "user", capabilities }))));
+  vi.mocked(reviews.fetchSavedReview).mockResolvedValue({ ...detail, owner_id: 4, original_author_id: 4, policy_owner_id: 4 });
+  function Workspace() { return <ReviewWorkspaceEditor workspace={useSavedReviewWorkspace(props)} />; }
+  render(<AuthenticationGate><Workspace /></AuthenticationGate>);
+  const button = await screen.findByRole("button", { name: "Interactive review" });
+  if (enabled) expect(button).toBeEnabled();
+  else {
+    expect(button).toBeDisabled();
+    expect(button).toHaveAttribute("title", "Your account cannot play review previews");
+  }
+});
+
+it.each([
   ["Review member", "member", "Review member"],
   [null, "member", "member"],
 ])("uses account names already readable to an authorized directory caller (%s)", async (displayName, username, expected) => {

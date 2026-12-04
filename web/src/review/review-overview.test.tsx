@@ -183,7 +183,7 @@ it("shows a relabelled generated finding's label and follows a relabel in the ed
   ];
   const scans = [{ id: "scan-generated", scan_id: 1, origin: "generated", name: "Scan" }] as Scan[];
   function Editable() {
-    const [draft, setDraft] = useState({ filters: initial, filterBases: {}, newManualFilters: [] } as unknown as ReviewDraft);
+    const [draft, setDraft] = useState({ filters: initial, filterBases: {}, newManualFilters: [], manualScanIds: [] } as unknown as ReviewDraft);
     return <SavedReviewOverview filters={draft.filters} memberships={[]} scans={scans} busy={false} metadataEditable
       onToggleFilters={vi.fn()} onChangeFilter={(id, patch) => setDraft((current) => updateReviewFilter(current, id, patch))} onDeleteFilter={vi.fn()}
       onApplyDefaults={vi.fn()} onPreviewFilter={vi.fn()} preview={null} previewDisabled />;

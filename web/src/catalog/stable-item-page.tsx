@@ -11,6 +11,7 @@ import { writeUserValue } from "../shared/user-storage";
 import { MediaDetailPage } from "./media-detail-page";
 import { SeriesSeasonsPage } from "./series-pages";
 import { LibraryBreadcrumbs, MediaDetail } from "./media-detail";
+import { libraryRoute, useEpisodeParentCrumbs } from "./item-breadcrumbs";
 
 type ItemRoute = Extract<Route, { kind: "library" | "title" }>;
 type ExplicitVersion = { historical: HistoricalVersion }
@@ -23,6 +24,8 @@ interface PageProps {
   onReplace: (path: string) => void;
   onDirtyChange: (dirty: boolean) => void;
   onUnavailable: () => void;
+  /** Reports the library of the shown item, or null until it is known. */
+  onLibraryChange?: (libraryId: string | null) => void;
 }
 
 function HistoricalReview({ id }: { id: string }) {
@@ -78,19 +81,39 @@ function explicitVersion(identity: EditarrItem, versionId: string): ExplicitVers
   return sourceAvailable ? { item, sourceId } : null;
 }
 
-export function StableItemPage({ route, libraries, onNavigate, onReplace, onDirtyChange, onUnavailable }: PageProps) {
+/** The live item and recorded version the page shows for a loaded identity.
+ * A route or explicit version naming one of several live bindings wins over `active_item`.
+ * @param titleItemId The title route's live item ("" when it names none), or null for a library route.
+ */
+function displayedItem(titleItemId: string | null, identity: EditarrItem | undefined, exactVersion: ExplicitVersion | null | undefined) {
+  if (!identity) return { recorded: undefined, exactLive: null, activeItem: null };
+  const recorded = titleItemId === null
+    ? identity.versions.find((version) => version.id === identity.selected_version_id) : undefined;
+  const exactLive = exactVersion && "item" in exactVersion ? exactVersion : null;
+  const activeId = recorded?.active_item_id || titleItemId || undefined;
+  const activeItem = exactLive?.item
+    ?? (identity.active_items.find((item) => item.id === activeId) || identity.active_item);
+  return { recorded, exactLive, activeItem };
+}
+
+export function StableItemPage({ route, libraries, onNavigate, onReplace, onDirtyChange, onUnavailable, onLibraryChange }: PageProps) {
   const legacyLibrary = route.kind === "library" ? route.libraryId : null;
   const requestedVersion = route.kind === "title" ? route.versionId : undefined;
   const titleId = route.kind === "title" ? route.titleId : null;
   const itemId = route.itemId || (route.kind === "library" ? route.seriesId : undefined);
   const sourceId = route.kind === "library" ? route.sourceId : undefined;
   const step = route.step;
+  const titleItemId = route.kind === "title" ? route.itemId ?? "" : null;
   const routeKey = JSON.stringify([titleId, itemId, legacyLibrary, requestedVersion, sourceId]);
   const [state, setState] = useState<{
     routeKey: string; identity?: EditarrItem; exactVersion?: ExplicitVersion | null; failed?: boolean;
   }>();
   const { identity, exactVersion, failed } = state?.routeKey === routeKey ? state : {};
   usePageTitle(identity?.name || "Library");
+  const { recorded, exactLive, activeItem } = displayedItem(titleItemId, identity, exactVersion);
+  const itemLibraryId = activeItem?.library_id ?? legacyLibrary;
+  const parentCrumbs = useEpisodeParentCrumbs(activeItem, itemLibraryId ?? undefined);
+  useEffect(() => { onLibraryChange?.(itemLibraryId ?? null); }, [itemLibraryId, onLibraryChange]);
   useEffect(() => {
     let active = true;
     const request = titleId ? fetchEditarrItem(titleId, requestedVersion)
@@ -103,10 +126,10 @@ export function StableItemPage({ route, libraries, onNavigate, onReplace, onDirt
         return;
       }
       setState({ routeKey, identity: result, exactVersion });
-      const library = result.active_item?.library_id || legacyLibrary;
-      if (library) writeUserValue(`library-last-route.${library}`, editarrItemRoute(
-        result.title_id, requestedVersion || result.selected_version_id || undefined,
-      ));
+      const library = displayedItem(titleItemId, result, exactVersion).activeItem?.library_id || legacyLibrary;
+      // An explicit version or live item from the route wins over the title's selected version.
+      if (library) writeUserValue(`library-last-route.${library}`, editarrItemRoute(result.title_id,
+        requestedVersion || (titleItemId ? undefined : result.selected_version_id || undefined), titleItemId || undefined));
       // A library route naming a media source (from a notification) opens that exact version.
       const sourceVersion = sourceId ? result.current_versions?.find((version) =>
         version.item_id === itemId && version.media_source_id === sourceId)?.version_id : undefined;
@@ -116,7 +139,7 @@ export function StableItemPage({ route, libraries, onNavigate, onReplace, onDirt
       }
     }).catch(() => { if (active) setState({ routeKey, failed: true }); });
     return () => { active = false; };
-  }, [titleId, itemId, legacyLibrary, requestedVersion, sourceId, step, routeKey, onReplace]);
+  }, [titleId, itemId, titleItemId, legacyLibrary, requestedVersion, sourceId, step, routeKey, onReplace]);
 
   if (failed && route.kind === "library" && itemId) {
     const library = libraries.find((entry) => entry.id === legacyLibrary);
@@ -129,18 +152,12 @@ export function StableItemPage({ route, libraries, onNavigate, onReplace, onDirt
   if (failed) return <div className="content-page"><p role="alert">This library item is unavailable.</p></div>;
   if (!identity) return <div className="content-page"><p role="status">Loading item…</p></div>;
 
-  const recorded = route.kind === "library"
-    ? identity.versions.find((version) => version.id === identity.selected_version_id) : undefined;
   const historical = exactVersion && "historical" in exactVersion ? exactVersion.historical
     : recorded && !recorded.available ? recorded : null;
-  const exactLive = exactVersion && "item" in exactVersion ? exactVersion : null;
-  const activeId = recorded?.active_item_id || (route.kind === "title" ? route.itemId : undefined);
-  const activeItem = exactLive?.item
-    ?? (identity.active_items.find((item) => item.id === activeId) || identity.active_item);
   const initialSourceId = exactLive ? exactLive.sourceId : recorded?.active_media_source_id;
   const library = libraries.find((entry) => entry.id === activeItem?.library_id);
-  const libraryCrumb = library ? { label: library.name, route: `library/${encodeURIComponent(library.id)}` } : null;
-  const crumbs = [...(libraryCrumb ? [libraryCrumb] : []), { label: identity.name }];
+  const libraryCrumb = library ? { label: library.name, route: libraryRoute(library.id) } : null;
+  const crumbs = [...(libraryCrumb ? [libraryCrumb, ...parentCrumbs] : []), { label: identity.name }];
   if (activeItem?.item_type === "Series" && library) {
     return <SeriesSeasonsPage library={library} seriesId={activeItem.id} />;
   }

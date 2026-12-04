@@ -49,6 +49,7 @@ from scanner.persistence.migrations.preflight import (  # noqa: E402
 )
 from scanner.persistence.repository.scan_jobs import fail_refused_scan_job  # noqa: E402
 from scanner.persistence.repository.scan_pause import is_scan_pause_requested  # noqa: E402
+from scanner.persistence.sqlite_busy import skip_on_sqlite_lock  # noqa: E402
 from scanner.pipeline.processes import ScanCancelledError  # noqa: E402
 from scanner.repository import (  # noqa: E402
     clear_scan_worker,
@@ -93,6 +94,15 @@ from scanner.security.scan_jobs.authority import (  # noqa: E402
 )
 
 logger = logging.getLogger(__name__)
+
+
+def _progress_writer(db, gate: JobGate, scan_id: str, **options):
+    """Persist scan progress through the job gate; a still-locked database skips one update."""
+    return skip_on_sqlite_lock(
+        partial(gate.run, db, update_scan_progress, scan_id, **options),
+        f"progress update for scan {scan_id}",
+        cleanup=db.rollback,
+    )
 
 
 def run_scan(*args, **kwargs):
@@ -228,7 +238,7 @@ def _run_scan_worker(scan_id: str, worker_token: str) -> int:
             local_path,
             write=partial(gate.run, db),
             on_progress=scan_digest_progress(
-                partial(gate.run, db, update_scan_progress, scan_id, worker_token=worker_token)
+                _progress_writer(db, gate, scan_id, worker_token=worker_token)
             ),
         )
 
@@ -278,7 +288,7 @@ def _run_scan_worker(scan_id: str, worker_token: str) -> int:
                         session, update_scan_duration, *args
                     ),
                     should_cancel=lambda: _should_stop_scan(db, item.id, quit_stop, gate),
-                    progress_callback=partial(gate.run, db, update_scan_progress, item.id),
+                    progress_callback=_progress_writer(db, gate, item.id),
                     stage_callback=partial(
                         gate.run,
                         db,
@@ -353,7 +363,7 @@ def _run_scan_worker(scan_id: str, worker_token: str) -> int:
                         worker_token,
                     ),
                     should_cancel=lambda: _should_stop_scan(db, item.id, quit_stop, gate),
-                    progress_callback=partial(gate.run, db, update_scan_progress, item.id),
+                    progress_callback=_progress_writer(db, gate, item.id),
                 )
     except JobRefusedError as refused:
         db.rollback()

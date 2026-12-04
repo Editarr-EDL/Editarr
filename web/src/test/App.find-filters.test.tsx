@@ -17,8 +17,11 @@ it("recovers local scans for Jellyfin and the selected review version", async ()
   const scan = completeScan({
     id: "found-scan", name: "Found local evidence", media_source_id: "source-2", library_id: "movies",
     stage_coverage: [
-      { ...stage, stage: "visual", status: "unknown", model_id: "unverified-detector" },
+      { ...stage, stage: "visual", status: "complete" },
+      { ...stage, execution_id: "worker-0", stage: "visual", status: "unknown", model_id: "unverified-detector" },
       { ...stage, stage: "visual_qwen", status: "unknown" },
+      { ...stage, execution_id: "worker-0", stage: "visual_qwen", status: "partial" },
+      { ...stage, execution_id: "worker-0", stage: "visual_qwen:scene_0005", status: "failed" },
       {
         ...stage, stage: "visual_qwen:scene_0005", status: "complete", model_id: "qwen3-vl-8b",
         model_revision: "revision-5", effective_settings: { representative_frames: 4 },
@@ -79,6 +82,7 @@ it("recovers local scans for Jellyfin and the selected review version", async ()
   expect(recorded).toHaveTextContent("Model: qwen3-vl-8b");
   expect(recorded).toHaveTextContent("Revision: revision-5");
   expect(recorded).toHaveTextContent('Effective settings: {"representative_frames":4}');
+  expect(recorded).toHaveTextContent(/visual_qwen:scene_0005Status: failed/);
   expect(recorded).not.toHaveTextContent(/Coverage:|: complete|unverified-detector|scene_0006|Scanner unknown/i);
   fireEvent.click(within(dialog).getByRole("button", { name: "Associate Selected" }));
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Recover Scans" })).not.toBeInTheDocument());

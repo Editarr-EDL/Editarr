@@ -11,8 +11,8 @@ def drop_filter_migration_additions(upgraded: dict, original: dict) -> None:
 
     0031 gives every account a mode and each copy-mode account without a copy a
     copy of the instance defaults (`test_explicit_filter_modes_migration`). Earlier
-    rows keep their revisions, and no earlier copy row changes. 0041 appends
-    medium severity defaults and copy severities for new MCF categories.
+    rows keep their revisions, and no earlier copy row changes. 0041 and 0043
+    append medium severity defaults and copy severities for new MCF categories.
     """
 
     preferences = upgraded["user_filter_preferences"]
@@ -30,17 +30,22 @@ def drop_filter_migration_additions(upgraded: dict, original: dict) -> None:
 
 
 def instance_severities_at_source(rows: list[tuple], source: list[tuple]) -> list[tuple]:
-    """Keep the full taxonomy if the source already had the MCF 1.1.1 additions."""
-    if any(row[1] in MCF_1_1_1_CATEGORIES for row in source):
-        return rows
-    return legacy_instance_severities(rows)
+    """Verify and exclude the MCF 1.1.1 defaults appended after the source revision."""
+    present = {row[1] for row in source}
+    kept = [row for row in rows if row[1] in present]
+    _verify_appended(rows, kept, MCF_1_1_1_CATEGORIES - present)
+    return kept
 
 
 def legacy_instance_severities(rows: list[tuple]) -> list[tuple]:
-    """Verify and exclude the eight newly appended instance default rows."""
+    """Verify and exclude every appended MCF 1.1.1 instance default row."""
     legacy = [row for row in rows if row[1] not in MCF_1_1_1_CATEGORIES]
-    additions = sorted(set(rows) - set(legacy), key=lambda row: row[2])
-    assert {row[1] for row in additions} == MCF_1_1_1_CATEGORIES
-    assert [row[2] for row in additions] == list(range(len(legacy), len(rows)))
-    assert all(row[0] == 1 and row[3] == "medium" for row in additions)
+    _verify_appended(rows, legacy, MCF_1_1_1_CATEGORIES)
     return legacy
+
+
+def _verify_appended(rows: list[tuple], kept: list[tuple], expected: set[str]) -> None:
+    additions = sorted(set(rows) - set(kept), key=lambda row: row[2])
+    assert {row[1] for row in additions} == expected
+    assert [row[2] for row in additions] == list(range(len(kept), len(rows)))
+    assert all(row[0] == 1 and row[3] == "medium" for row in additions)

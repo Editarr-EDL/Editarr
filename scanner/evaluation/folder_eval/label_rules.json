@@ -2,7 +2,7 @@
   "version": 1,
   "description": "Ordered rules; the first matching pattern (regex on the evaluation_data-relative path) sets expected keys. Directory segments equal to an MCF family, MCF token, or synonym add keys for every path. scored=false items are shown but excluded from metrics.",
   "synonyms": {
-    "gore": ["violence", "fear/hemophobia"],
+    "gore": ["violence/gore", "fear/hemophobia"],
     "blood": ["fear/hemophobia"],
     "gunshots": ["violence/weapons"],
     "threatening": ["violence/emotionalViolence"],

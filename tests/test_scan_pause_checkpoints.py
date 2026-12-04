@@ -31,6 +31,23 @@ def _finding(scan_id, start):
     )
 
 
+def _scripted(values):
+    """Return a fake that yields ``values`` and then fails the test.
+
+    ``pytest.fail`` raises a ``BaseException``, so an unexpected extra call escapes
+    the scheduler's ``except Exception`` retry loop instead of hanging the test.
+    """
+    remaining = iter(values)
+
+    def call():
+        try:
+            return next(remaining)
+        except StopIteration:
+            pytest.fail("scheduler made more calls than the scripted sequence")
+
+    return call
+
+
 def test_pausing_blocks_dispatch_until_worker_stops_and_preserves_checkpoint():
     with _queue_factory()() as db:
         scan, entry = _enqueue_scan(db, "paused")
@@ -83,22 +100,24 @@ def test_scheduler_does_not_settle_pause_during_transient_ipc_loss(monkeypatch):
         assert pause_scan_queue_item(db, entry.queue_id) == "pausing"
 
     identity = WorkerIdentity(scan.id, 42, 42, "worker")
-    proofs = iter([None, identity, None])
-    liveness = iter([True, False])
+    # Each poll checks OS liveness first, then IPC proof while pausing: poll 1 loses
+    # IPC to a live process, poll 2 proves and signals it, poll 3 sees it gone.
+    proofs = _scripted([None, identity, None])
+    liveness = _scripted([True, True, False])
     stop_event = Event()
     signalled = []
     cleaned = []
+    statuses = []
 
     def prove(*_args):
         with factory() as db:
-            assert db.get(ScanRow, scan.id).status == "pausing"
-        return next(proofs)
+            statuses.append(db.get(ScanRow, scan.id).status)
+        return proofs()
 
     def launch(scan_id):
-        assert scan_id == next_scan.id
-        stop_event.set()
         with factory() as db:
-            assert db.get(ScanRow, scan.id).status == "paused"
+            statuses.append((scan_id, db.get(ScanRow, scan.id).status))
+        stop_event.set()
 
     monkeypatch.setattr(api, "get_session_factory", lambda: factory)
     monkeypatch.setattr(api, "SCAN_QUEUE_STOP_EVENT", stop_event)
@@ -106,10 +125,11 @@ def test_scheduler_does_not_settle_pause_during_transient_ipc_loss(monkeypatch):
     monkeypatch.setattr(api, "_launch_scan_worker", launch)
     monkeypatch.setattr(api, "cleanup_worker_control_endpoint", lambda *_args: cleaned.append(1))
     monkeypatch.setattr(api.PROCESS_CONTROL, "request_stop", signalled.append)
-    monkeypatch.setattr(api.PROCESS_CONTROL, "worker_may_be_running", lambda *_: next(liveness))
+    monkeypatch.setattr(api.PROCESS_CONTROL, "worker_may_be_running", lambda *_: liveness())
 
     api._scan_queue_worker()
 
+    assert statuses == ["pausing", "pausing", "pausing", (next_scan.id, "paused")]
     assert signalled == [identity]
     assert cleaned == [1]
 

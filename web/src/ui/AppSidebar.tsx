@@ -3,15 +3,17 @@ import type { JellyfinLibrary, JellyfinSettings } from "../api/api-media-types";
 import { AccountMenu } from "../auth/account-menu";
 import { maySeeSettings } from "../auth/route-access";
 import { can, type Principal } from "../auth/session";
-import { libraryLastRoute, type Route } from "../routes";
+import { libraryLastRoute, libraryRootRoute, type Route } from "../routes";
 import { settingsSectionTitle } from "../settings/settings-sections";
 import { applicationAssetUrl } from "../shared/runtime-urls";
 
 const compactSidebar = "(max-width: 760px)";
 
-export function AppSidebar({ principal, route, libraries, settings, error, onRetry, onNavigate, notifications }: {
+export function AppSidebar({ principal, route, currentLibraryId = null, libraries, settings, error, onRetry, onNavigate, notifications }: {
   principal: Principal;
   route: Route;
+  /** The library the current page belongs to, including item pages reached by title. */
+  currentLibraryId?: string | null;
   libraries: JellyfinLibrary[];
   settings: JellyfinSettings | null;
   error: string | null;
@@ -52,6 +54,19 @@ export function AppSidebar({ principal, route, libraries, settings, error, onRet
     if (onNavigate(nextRoute)) drawer.current?.close();
   }
 
+  /** Open a library: its remembered location, or its root when it is already the current library. */
+  function openLibrary(libraryId: string) {
+    if (libraryId !== currentLibraryId) {
+      openRoute(libraryLastRoute(libraryId));
+      return;
+    }
+    const root = libraryRootRoute(libraryId);
+    if (window.location.hash.replace(/^#\/?/, "") === root) {
+      window.scrollTo?.({ top: 0 });
+      drawer.current?.close();
+    } else openRoute(root);
+  }
+
   const mayViewConnections = can(principal, "connections.view");
   const settingsSections = (["users", "connections", "filters", "models", "general", "audit"] as const)
     .filter((section) => maySeeSettings(principal, section));
@@ -61,10 +76,10 @@ export function AppSidebar({ principal, route, libraries, settings, error, onRet
         {mayViewConnections && !settings?.api_key_configured && <p className="sidebar-hint">Connect Jellyfin in Settings.</p>}
         {!mayViewConnections && libraries.length === 0 && <p className="sidebar-hint">No libraries are available.</p>}
         {libraries.map((library) => <button
-          className={`sidebar-link nested ${route.kind === "library" && route.libraryId === library.id ? "active" : ""}`}
+          className={`sidebar-link nested ${currentLibraryId === library.id ? "active" : ""}`}
           key={library.id}
-          onClick={() => openRoute(libraryLastRoute(library.id))}
-          aria-current={route.kind === "library" && route.libraryId === library.id ? "page" : undefined}
+          onClick={() => openLibrary(library.id)}
+          aria-current={currentLibraryId === library.id ? "page" : undefined}
         >{library.name}</button>)}
       </SidebarDisclosure>}
       {notifications}

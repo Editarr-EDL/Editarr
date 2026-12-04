@@ -31,7 +31,7 @@ plugin—to use during playback. Editarr never modifies your media files.
 - **Community sharing (optional).** Share scans and reviews with the Editarr
   community, and use **Find Filters** in an item's **Community** tab to reuse
   filters others have made.
-- **API.** Every feature is available through a documented REST API.
+- **Automation.** Editarr provides a documented REST API and a CLI for host operations.
 
 ## Requirements
 
@@ -140,6 +140,10 @@ Create a personal API key under **My Profile** (click your avatar in the
 sidebar) and send it in the `X-Api-Key` header. The key has the same permissions
 as your account. Browse the endpoints at `/docs` on your installation, and see
 the [API contract](docs/api-contract.md) for details.
+
+For agent setup and workflows, use the [Editarr automation guide](docs/agent-automation.md)
+and the [repository skill](.github/skills/editarr/SKILL.md). The installed server's
+`/openapi.json` describes the operations and request schemas available in that build.
 
 ## Backups
 

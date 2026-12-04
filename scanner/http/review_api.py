@@ -6,6 +6,7 @@ from . import (
     review_deletion_api,
     review_edit_api,
     review_export_api,
+    review_playback_api,
     review_repair_api,
     review_subtitle_api,
     review_target_api,
@@ -19,6 +20,7 @@ router.include_router(review_export_api.router)
 router.include_router(review_subtitle_api.router)
 router.include_router(review_deletion_api.router)
 router.include_router(review_repair_api.router)
+router.include_router(review_playback_api.router)
 
 _review_http_error = review_target_api._review_http_error
 _review_mutation_error = review_target_api._review_mutation_error

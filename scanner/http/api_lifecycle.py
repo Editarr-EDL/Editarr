@@ -136,6 +136,20 @@ def startup():
         and not (root.settings.data_dir / "restore-reconciliation.json").exists()
     ):
         root._recover_and_start_scan_queue_processing()
+    _start_review_playback_sweeper()
+
+
+def _start_review_playback_sweeper() -> None:
+    from scanner import api as root
+    from scanner.runtime.review_playback_sweeper import ReviewPlaybackSweeper
+
+    from .review_playback_api import end_sessions
+
+    if getattr(root.app.state, "review_playback_sweeper", None) is not None:
+        return
+    sweeper = ReviewPlaybackSweeper(end_sessions)
+    root.app.state.review_playback_sweeper = sweeper
+    sweeper.start()
 
 
 def shutdown():
@@ -166,3 +180,9 @@ def shutdown():
         worker.join(timeout=5)
     with root.SCAN_QUEUE_ACTIVATION_LOCK:
         root.SCAN_QUEUE_PROCESSING_ACTIVE = False
+    # Last, so a hung Jellyfin cannot delay stopping the services above.
+    playback_sweeper = getattr(root.app.state, "review_playback_sweeper", None)
+    if playback_sweeper is not None:
+        if not playback_sweeper.stop():
+            logger.warning("Review playback cleanup is still stopping a Jellyfin transcode")
+        root.app.state.review_playback_sweeper = None

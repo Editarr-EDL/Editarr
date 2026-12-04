@@ -29,6 +29,7 @@ from sqlalchemy import delete
 from scanner.db import JellyfinSettingsRow, UserProviderIdentityRow
 from tests.jellyfin_user_boundary import IDS, PRIMARY, JellyfinBoundary
 from tests.multi_user_access_support import ADMIN, OWNER, USER, live_accounts
+from tests.subprocess_environment import environment_without_editarr_settings
 
 _ROOT = Path(__file__).resolve().parents[1]
 _LAUNCH = """
@@ -82,9 +83,7 @@ def server(tmp_path, jellyfin):
     _link_to(accounts, jellyfin.url, jellyfin.api_key)
     owner_key = accounts.key(OWNER)
     accounts.close()
-    environment = {
-        name: value for name, value in os.environ.items() if not name.startswith("EDITARR_")
-    }
+    environment = environment_without_editarr_settings()
     environment.update(
         PYTHONPATH=str(_ROOT),
         EDITARR_DATA_DIR=str(data),

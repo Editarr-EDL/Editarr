@@ -50,6 +50,7 @@ from .repository_review_retime import (
 from .review_community_filters import review_filter_rows
 from .review_community_sources import copy_sources, kept_plans, prepare_sources
 from .review_filter_tracking import track_manual_edits
+from .review_manual_retype import manual_retypes, with_retyped_memberships
 from .review_policy import (
     policy_write,
     prepare_review_policy,
@@ -179,6 +180,9 @@ def _save_saved_review(
         requested_memberships = root._with_manual_membership(
             requested_memberships, manual_scan.id, manual_filters
         )
+    requested_memberships = with_retyped_memberships(
+        db, requested_memberships, manual_retypes(db, row, data.filters)
+    )
     memberships = root._validate_memberships(
         db,
         media_item_id=row.media_item_id,

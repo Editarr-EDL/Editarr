@@ -57,9 +57,12 @@ export function FindFiltersDialog({
         {scan.stage_coverage?.map((stage) => {
           const settings = stage.effective_settings;
           const hasSettings = settings != null && Object.keys(settings).length > 0;
-          if (stage.status === "unknown" || (!stage.model_id && !stage.model_revision && !hasSettings)) return null;
+          if (stage.status === "unknown") return null;
+          const showStatus = stage.status !== "complete";
+          if (!showStatus && !stage.model_id && !stage.model_revision && !hasSettings) return null;
           return <div key={`${stage.stage}:${stage.execution_id}`}>
             <p><strong>{stage.stage}</strong></p>
+            {showStatus && <p>Status: {stage.status}</p>}
             {stage.model_id && <p>Model: {stage.model_id}</p>}
             {stage.model_revision && <p>Revision: {stage.model_revision}</p>}
             {hasSettings && <p>Effective settings: {JSON.stringify(settings)}</p>}

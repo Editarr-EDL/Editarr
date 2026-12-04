@@ -13,8 +13,14 @@ export type Route =
 export const AUDIT_SETTINGS_ROUTE = "settings/audit";
 export const BACKUP_SETTINGS_ROUTE = "settings/general/backups";
 
+/** The top-level listing of a library. */
+export function libraryRootRoute(libraryId: string): string {
+  return `library/${encodeURIComponent(libraryId)}`;
+}
+
+/** The location last opened within a library, or its root when none is remembered. */
 export function libraryLastRoute(libraryId: string): string {
-  const root = `library/${encodeURIComponent(libraryId)}`;
+  const root = libraryRootRoute(libraryId);
   try {
     const saved = readUserValue(`library-last-route.${libraryId}`);
     if (!saved) return root;

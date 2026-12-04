@@ -48,6 +48,7 @@ function App() {
   const [libraries, setLibraries] = useState<JellyfinLibrary[]>([]);
   const [navigationError, setNavigationError] = useState<string | null>(null);
   const [reviewDirty, setReviewDirty] = useState(false);
+  const [itemLibraryId, setItemLibraryId] = useState<string | null>(null);
   const reviewDirtyRef = useRef(false);
   const acceptedHashRef = useRef(window.location.hash);
   const libraryPageCacheRef = useRef<Map<string, JellyfinMediaPage>>(new Map());
@@ -146,6 +147,8 @@ function App() {
     setRoute(parseRoute());
   }, []);
 
+  const currentLibraryId = route.kind === "library" ? route.libraryId
+    : route.kind === "title" ? itemLibraryId : null;
   const activeLibrary = route.kind === "library"
     ? libraries.find((library) => library.id === route.libraryId)
     : undefined;
@@ -158,7 +161,7 @@ function App() {
   const allowed = mayOpen(principal, route);
 
   return <div className="editarr-shell">
-    <AppSidebar principal={principal} route={route} libraries={libraries} settings={settings}
+    <AppSidebar principal={principal} route={route} currentLibraryId={currentLibraryId} libraries={libraries} settings={settings}
       error={navigationError} onRetry={() => void refreshNavigation()} onNavigate={guardedNavigate}
       notifications={<CommunityUpdatesEntry sync={communitySync} onNavigate={guardedNavigate} />} />
     <main className="app-main">
@@ -173,7 +176,7 @@ function App() {
       {(route.kind === "title" || route.kind === "library" && (route.itemId || route.seriesId && !route.seasonId)) &&
         <StableItemPage key={route.kind === "title" ? route.titleId : route.itemId || route.seriesId}
           route={route} libraries={libraries} onNavigate={guardedNavigate} onReplace={replaceRoute}
-          onDirtyChange={setReviewDirty} onUnavailable={clearUnavailableMedia} />}
+          onDirtyChange={setReviewDirty} onUnavailable={clearUnavailableMedia} onLibraryChange={setItemLibraryId} />}
       {route.kind === "library" && activeLibrary && route.seriesId && route.seasonId && !route.itemId && <SeasonEpisodesPage key={route.seasonId} library={activeLibrary} seriesId={route.seriesId} seasonId={route.seasonId} />}
       {route.kind === "library" && activeLibrary && !route.itemId && !route.seriesId && <LibraryViewPage key={activeLibrary.id} library={activeLibrary} cache={libraryPageCacheRef.current} />}
       {route.kind === "library" && !activeLibrary && !route.itemId && (!route.seriesId || route.seasonId) && <EmptyPage title="Library unavailable" body="Reconnect Jellyfin or choose a library from the sidebar." />}

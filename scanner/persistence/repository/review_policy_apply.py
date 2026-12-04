@@ -61,6 +61,7 @@ def apply_review_defaults(db, review_id: str, request):
         # Community rows are already on the review's timeline. Apply reads only their submitted
         # values, and the save validates their snapshot or live-link provenance.
         filters=[value for value in request.filters if value.community_source_id is None],
+        validate_only=True,
     )
     settings = base_filter_settings(db, prepared.owner_id)
     applied = apply_filter_defaults(request.filters, settings)

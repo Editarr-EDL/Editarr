@@ -98,19 +98,23 @@ def test_lossy_classifications_are_exported_with_preview_issues():
         [
             _cue("innuendo", category="language", subcategory="innuendo", severity=None),
             _cue("sex-rape", category="sex", subcategory="sexualRape"),
+            _cue("immodesty", category="nudity", subcategory="immodesty"),
             _cue("ad", category="commercial_content", subcategory="advertBreak"),
             _cue("unclassified", category=None, subcategory=None),
         ]
     )
     parsed = parse_videoskip(result.content)
     assert parsed.issues == []
-    assert result.exported_count == 4
-    assert [cue.subcategory for cue in parsed.cues] == ["swearing", "sex", "other", "other"]
+    assert result.exported_count == 5
+    assert [cue.subcategory for cue in parsed.cues] == [
+        "swearing", "sex", "nudity", "other", "other",
+    ]
     assert parsed.cues[0].severity == "medium"
     assert [(issue.code, issue.filter_id, issue.omitted) for issue in result.issues] == [
         ("category_mapped", "innuendo", False),
         ("severity_defaulted", "innuendo", False),
         ("category_mapped", "sex-rape", False),
+        ("category_mapped", "immodesty", False),
         ("category_mapped", "ad", False),
         ("category_mapped", "unclassified", False),
     ]
