@@ -30,6 +30,9 @@ class ReviewPlaybackSession:
     stream: PlaybackStream
     position_seconds: float = 0.0
     touched: float = field(default_factory=time.monotonic)
+    # When, and at which permission revision, the owner's access was last confirmed.
+    authorized_at: float = field(default_factory=time.monotonic)
+    authorized_revision: int | None = None
 
 
 class ReviewPlaybackRegistry:

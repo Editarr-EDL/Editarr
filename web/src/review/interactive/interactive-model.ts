@@ -126,13 +126,16 @@ export function timelineTicks(window: TimeWindow, width: number, minGap = 72): {
   return { step, ticks };
 }
 
-/** An unclassified manual filter at the playhead, ready for the editor. */
+/** An unclassified manual filter at the playhead, ready for the editor.
+ * At the end of the media it starts on the last frame so it never ends past `duration`.
+ */
 export function newManualFilter(id: string, time: number, duration: number): ManualFilterDraft {
-  const start = Math.max(0, snapToFrame(time));
+  const lastFrame = duration > 0 ? Math.max(0, duration - FRAME_SECONDS) : Infinity;
+  const start = Math.min(Math.max(0, snapToFrame(time)), lastFrame);
   const end = duration > 0 ? Math.min(duration, start + 2) : start + 2;
   return {
     id, source: "audio", category: null, subcategory: null, severity: null, mcf_channel: "audio", mcf_comment: null,
-    label: null, details: null, group_key: null, start_seconds: start, end_seconds: Math.max(end, start + FRAME_SECONDS),
+    label: null, details: null, group_key: null, start_seconds: start, end_seconds: end,
     confidence: null, edit_action: "mute", selected: true,
   };
 }

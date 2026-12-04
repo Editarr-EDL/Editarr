@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import type { SavedReview } from "../api/api-review-types";
-import { createReviewDraft, deleteReviewFilter, replaceReviewDraftAfterSave, stageManualReviewFilter, updateReviewFilter } from "./review-draft";
+import { createReviewDraft, deleteReviewFilter, isReviewDraftDirty, replaceReviewDraftAfterSave, stageManualReviewFilter, updateReviewFilter } from "./review-draft";
 import { rebaseReviewDraft } from "./review-draft-rebase";
+import { removeFilter, restoreFilter } from "./interactive/use-interactive-review";
 
 const filter = (id: string, start: number): SavedReview["filters"][number] => ({
   id, source_scan_id: "scan-1", source_finding_id: start, source: "audio", category: "language", subcategory: "swearing",
@@ -47,6 +48,19 @@ describe("rebasing a draft after an in-flight save", () => {
     expect(rebased.filters.some((row) => row.id === "b")).toBe(false);
     expect(rebased.filters.find((row) => row.id === "m")?.severity).toBe("high");
     expect(rebased.newManualFilters.map((row) => row.id)).toEqual(["n"]);
+  });
+
+  it("keeps a saved filter restored by Undo while its deletion was saving", () => {
+    const loaded = updateReviewFilter(createReviewDraft(review, review.name), "b", { severity: "high" });
+    const { draft: sent, deleted } = removeFilter(loaded, "b");
+    const current = restoreFilter(sent, deleted!);
+    const saved = { ...review, revision: 3, filters: [filter("a", 1), filter("c", 20)] } as SavedReview;
+    const rebased = rebaseReviewDraft(sent, current, replaceReviewDraftAfterSave(sent, saved));
+
+    expect(rebased.filters.map((row) => row.id)).toEqual(["a", "b", "c"]);
+    expect(rebased.filters[1].severity).toBe("high");
+    expect(rebased.filterBases.b).toEqual(current.filterBases.b);
+    expect(isReviewDraftDirty(rebased)).toBe(true);
   });
 
   it("keeps a manual filter's type change made during its first save", () => {

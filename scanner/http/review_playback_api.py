@@ -9,9 +9,10 @@ from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
+from starlette.exceptions import HTTPException
 
 from scanner import api as root
-from scanner.db import MediaItemRow, SavedReviewRow, get_db
+from scanner.db import get_db
 from scanner.integrations.jellyfin_errors import JellyfinError
 from scanner.integrations.jellyfin_hls import (
     PLAYLIST_TYPES,
@@ -22,7 +23,7 @@ from scanner.integrations.jellyfin_hls import (
 )
 from scanner.integrations.jellyfin_playback import JellyfinPlayback
 from scanner.modeling.model_core import ReviewWriteModel
-from scanner.persistence.repository.review_access import PREVIEW, ReviewAccess
+from scanner.persistence.repository.review_access import ReviewAccess
 from scanner.runtime.review_playback_sessions import (
     ReviewPlaybackSession,
     new_session_id,
@@ -32,6 +33,7 @@ from scanner.security.access.grants import PrincipalAccess
 from scanner.security.access.request_access import request_access
 
 from .review_access import review_caller
+from .review_playback_access import playback_target, reauthorize
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -98,19 +100,6 @@ def _stop(credentials: tuple[str, str] | None, session: ReviewPlaybackSession) -
         pass
 
 
-def _owned_target(user_id: int):
-    def operation(db: Session, review_id: str) -> tuple[str, str | None]:
-        row = db.get(SavedReviewRow, review_id)
-        if row is None or row.owner_id is None or int(row.owner_id) != user_id:
-            raise root._review_http_error(
-                "review_owner_required", "Only the review's owner can play it interactively", 403
-            )
-        media = db.get(MediaItemRow, row.media_item_id)
-        return media.jellyfin_id, row.media_source_id or None
-
-    return operation
-
-
 def _jellyfin_user_id(caller: ReviewAccess) -> str | None:
     """The caller's linked Jellyfin user, whose library access Jellyfin applies to playback."""
     provider = caller.access.principal.account.provider
@@ -131,7 +120,7 @@ def api_start_review_playback(
     """Start a Jellyfin transcode of the review's media version for its owner."""
     user_id = int(caller.access.principal.user_id)
     try:
-        item_id, media_source_id = caller.run(review_id, PREVIEW, _owned_target(user_id))
+        item_id, media_source_id = playback_target(caller, review_id)
     except ValueError as exc:
         raise root._review_mutation_error(exc) from exc
     jellyfin_user = _jellyfin_user_id(caller)
@@ -158,6 +147,7 @@ def api_start_review_playback(
         item_id=item_id,
         device_id=device_id,
         stream=stream,
+        authorized_revision=int(caller.access.principal.permission_revision),
     )
     for evicted in registry.add(session):
         _stop(credentials, evicted)
@@ -188,6 +178,20 @@ def _session(session_id: str, request: Request, access: PrincipalAccess) -> Revi
     return session
 
 
+def _authorized_session(
+    session_id: str, request: Request, db: Session, access: PrincipalAccess
+) -> ReviewPlaybackSession:
+    """The caller's session, ended along with its transcode once preview or media access ends."""
+    session = _session(session_id, request, access)
+    try:
+        reauthorize(db, access, session)
+    except HTTPException:
+        registry.remove(session.id)
+        _stop(_release(db), session)
+        raise
+    return session
+
+
 @router.get("/api/review-playback/{session_id}/stream/{path:path}", include_in_schema=False)
 def api_review_playback_stream(
     session_id: str,
@@ -197,7 +201,7 @@ def api_review_playback_stream(
     access: PrincipalAccess = Depends(request_access),
 ):
     """Proxy one HLS playlist or segment of the caller's own playback session."""
-    session = _session(session_id, request, access)
+    session = _authorized_session(session_id, request, db, access)
     if not allowed_stream_path(path):
         raise root._review_http_error(
             "playback_session_not_found", "Playback stream not found", 404
@@ -255,7 +259,7 @@ def api_review_playback_progress(
     access: PrincipalAccess = Depends(request_access),
 ):
     """Keep the session alive and report the position to Jellyfin."""
-    session = _session(session_id, request, access)
+    session = _authorized_session(session_id, request, db, access)
     session.position_seconds = body.position_seconds
     credentials = _credentials(db)
     with JellyfinPlayback(*credentials, device_id=session.device_id) as client:

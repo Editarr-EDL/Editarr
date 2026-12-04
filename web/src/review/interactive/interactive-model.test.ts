@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { ReviewFilter } from "../../api/api-review-types";
 import { createReviewDraft } from "../review-draft";
-import { clampWindow, enforcementAt, filtersAt, parseTimecode, timelineTicks, zoomWindow } from "./interactive-model";
+import { clampWindow, enforcementAt, filtersAt, FRAME_SECONDS, newManualFilter, parseTimecode, timelineTicks, zoomWindow } from "./interactive-model";
 import { removeFilter, restoreFilter } from "./use-interactive-review";
 
 const filter = (id: string, start: number, end: number | null, edit_action: "mute" | "skip", extra: Partial<ReviewFilter> = {}): ReviewFilter => ({
@@ -48,6 +48,17 @@ describe("timeline math", () => {
     expect(parseTimecode("1:02:03.5")).toBe(3723.5);
     expect(parseTimecode("90")).toBe(90);
     expect(parseTimecode("1:xx")).toBeNull();
+  });
+});
+
+describe("new manual filters", () => {
+  it("stay within the media when added at or rounded to its end", () => {
+    for (const time of [100, 99.99]) {
+      const added = newManualFilter("m", time, 100);
+      expect(added.start_seconds).toBeCloseTo(100 - FRAME_SECONDS);
+      expect(added.end_seconds).toBe(100);
+    }
+    expect(newManualFilter("m", 10, 100)).toMatchObject({ start_seconds: 10, end_seconds: 12 });
   });
 });
 

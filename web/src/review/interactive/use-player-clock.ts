@@ -33,7 +33,9 @@ const FRAME_EPSILON = 1 / 60;
 const SKIP_NOTICE_MS = 2500;
 
 /** Track the playhead every animation frame and enforce filters locally, as Jellyfin clients do.
- * Skips apply only while playing so paused scrubbing can inspect a skipped range.
+ * Skips apply only while playing so paused scrubbing can inspect a skipped range. Browsers suspend
+ * animation frames in hidden tabs, so playback with enforced filters pauses while the page is hidden
+ * and `timeupdate` keeps enforcing between frames.
  * @param video The player element.
  * @param options Filters, padding, mode, and the active range loop.
  */
@@ -47,11 +49,15 @@ export function usePlayerClock(video: HTMLVideoElement | null, options: ClockOpt
     let frame = 0;
     let lastSkip: SkipNotice | null = null;
     let previous: PlayerClock = { time: -1, playing: false, muted: false, lastSkip: null };
-    const tick = () => {
-      const { filters, padding, duration, enforce, range, onRangeEnd } = latest.current;
-      const playing = !video.paused && !video.ended;
+    const enforcedPool = () => {
+      const { filters, enforce, range } = latest.current;
+      return range ? (range.apply ? [range.apply] : []) : enforce ? filters : [];
+    };
+    const update = () => {
+      const { filters, padding, duration, range, onRangeEnd } = latest.current;
+      let playing = !video.paused && !video.ended;
       let time = video.currentTime;
-      const pool = range ? (range.apply ? [range.apply] : []) : enforce ? filters : [];
+      const pool = enforcedPool();
       const rule = enforcementAt(pool, time, padding, duration || video.duration || 0);
       if (playing && !video.seeking && rule.skipTo !== null) {
         const skipped = filters.find((filter) => filter.edit_action === "skip" && filter.selected
@@ -60,8 +66,14 @@ export function usePlayerClock(video: HTMLVideoElement | null, options: ClockOpt
         video.currentTime = rule.skipTo;
         time = rule.skipTo;
       }
-      if (range && playing && !video.seeking && time >= range.end) {
-        if (range.loop) { video.currentTime = range.start; time = range.start; } else { video.pause(); onRangeEnd(); }
+      // A range reaching the media's end stops with `ended` set rather than passing `range.end`.
+      if (range && !video.seeking && (video.ended || (playing && time >= range.end))) {
+        if (range.loop) {
+          video.currentTime = range.start;
+          time = range.start;
+          playing = true;
+          void video.play()?.catch(() => {});
+        } else { video.pause(); onRangeEnd(); }
       }
       video.muted = rule.muted;
       if (lastSkip && performance.now() - lastSkip.at > SKIP_NOTICE_MS) lastSkip = null;
@@ -71,10 +83,22 @@ export function usePlayerClock(video: HTMLVideoElement | null, options: ClockOpt
         previous = next;
         setClock(next);
       }
+    };
+    const tick = () => {
+      update();
       frame = requestAnimationFrame(tick);
     };
+    const onVisibility = () => {
+      if (document.hidden && !video.paused && enforcedPool().length) video.pause();
+    };
     frame = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(frame);
+    video.addEventListener("timeupdate", update);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      cancelAnimationFrame(frame);
+      video.removeEventListener("timeupdate", update);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
   }, [video]);
 
   return clock;

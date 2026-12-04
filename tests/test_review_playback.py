@@ -3,19 +3,28 @@
 import json
 import sqlite3
 from contextlib import closing
+from pathlib import Path
 
 import httpx
 import pytest
 from sqlalchemy import event
 
 import scanner.api  # noqa: F401 - load the application before its route modules
-from scanner.db import get_db
+from scanner.db import SavedReviewRow, get_db
 from scanner.http import review_playback_api
 from scanner.integrations import jellyfin_playback
 from scanner.integrations.jellyfin_hls import StreamPathRejected, rewrite_playlist
 from scanner.persistence.repository import repository_settings
+from scanner.persistence.repository.media_identity_store import (
+    bind_review_version,
+    observe_sampled_version,
+)
+from scanner.runtime.media_fingerprints import sampled_media_fingerprint
 from scanner.runtime.review_playback_sessions import registry
+from scanner.security.access.capability_ids import Capability as C
+from scanner.security.access.overrides import OverrideEffect
 from tests.multi_user_access_support import ADMIN, PEER_USER, USER
+from tests.scan_access_http import LIBRARY_B
 from tests.test_review_access_http import app as review_app  # noqa: F401
 from tests.test_review_access_http import seeded_review
 
@@ -239,6 +248,64 @@ def test_stop_ends_the_jellyfin_transcode(app, jellyfin):
         "GET", f"/api/review-playback/{session}/stream/master.m3u8", app.accounts.cookie(USER)
     )
     assert gone.status_code == 404
+
+
+@pytest.mark.parametrize(
+    "revoke,status",
+    [
+        (
+            lambda app: app.accounts.set_override(USER, C.REVIEWS_PREVIEW_OWN, OverrideEffect.DENY),
+            403,
+        ),
+        (lambda app: app.limit_to_library(USER, LIBRARY_B), 404),
+    ],
+    ids=["preview", "library"],
+)
+def test_revoked_access_ends_an_active_session(app, jellyfin, revoke, status):
+    review = seeded_review(app, USER, "revoked")
+    session = start(app, USER, review.id).json()["session_id"]
+    base = f"/api/review-playback/{session}"
+    headers = app.accounts.cookie(USER)
+    assert app.send("GET", f"{base}/stream/main.m3u8", headers).status_code == 200
+
+    revoke(app)
+    refused = app.send("GET", f"{base}/stream/hls1/main/0.ts", headers)
+    assert refused.status_code == status, refused.text
+    assert not any(call.url.path.endswith(".ts") for call in jellyfin)
+    assert any(call.method == "DELETE" for call in jellyfin)
+    assert any(call.url.path == "/Sessions/Playing/Stopped" for call in jellyfin)
+    assert session not in registry._sessions
+    gone = app.send(
+        "POST",
+        f"{base}/progress",
+        app.accounts.unsafe_cookie(USER),
+        {"position_seconds": 1, "paused": True},
+    )
+    assert gone.status_code == 404
+
+
+def test_replaced_file_refuses_to_start(app, jellyfin):
+    review = seeded_review(app, USER, "replaced")
+    with app.accounts.factory() as db:
+        scan = db.get(SavedReviewRow, review.id).memberships[0].scan
+        media = Path(scan.resolved_local_path)
+        version = observe_sampled_version(
+            db,
+            media=scan.media_item,
+            media_source_id=scan.media_source_id,
+            source_path=scan.source_path,
+            fingerprint=sampled_media_fingerprint(media),
+        )
+        bind_review_version(db, review.id, version)
+        db.commit()
+    assert start(app, USER, review.id).status_code == 200
+    calls = len(jellyfin)
+
+    media.write_bytes(b"replacement with the same Jellyfin item")
+    refused = start(app, USER, review.id)
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["detail"]["code"] == "target_changed"
+    assert not any(call.url.path.endswith("/PlaybackInfo") for call in jellyfin[calls:])
 
 
 def test_playback_releases_the_database_before_calling_jellyfin(app, jellyfin, monkeypatch):
