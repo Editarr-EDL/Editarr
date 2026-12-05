@@ -16938,6 +16938,17 @@
               }
             ],
             "title": "Port"
+          },
+          "network_access": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Network Access"
           }
         },
         "type": "object",
@@ -16994,6 +17005,21 @@
               }
             ],
             "title": "Cli Port Override"
+          },
+          "bind_host": {
+            "type": "string",
+            "title": "Bind Host",
+            "default": "127.0.0.1"
+          },
+          "bind_host_source": {
+            "type": "string",
+            "enum": [
+              "cli",
+              "saved",
+              "default"
+            ],
+            "title": "Bind Host Source",
+            "default": "default"
           }
         },
         "type": "object",
@@ -17032,6 +17058,17 @@
               }
             ],
             "title": "Port"
+          },
+          "network_access": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Network Access"
           }
         },
         "additionalProperties": false,

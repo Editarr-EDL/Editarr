@@ -9,144 +9,55 @@ from __future__ import annotations
 
 import json
 import os
-import re
 from contextlib import ExitStack
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from threading import RLock
 from typing import Literal, Mapping, cast
-from urllib.parse import urlsplit
 
 from scanner.runtime.durability import atomic_write_bytes
 from scanner.runtime.maintenance import DatabaseMaintenance
 from scanner.runtime.runtime_paths import ensure_user_private_directory
-from scanner.security.auth_origin import OriginParseError, PublicOrigin, parse_public_origin
+
+from .deployment_codec import _decode_overrides, _encode_overrides
+from .deployment_values import (
+    ALL_INTERFACES_HOST,
+    DEFAULT_LISTENING_PORT,
+    LOOPBACK_HOST,
+    CookieScope,
+    DeploymentConfigurationError,
+    DeploymentConfigurationUnavailable,
+    DeploymentOverrides,
+    DeploymentSnapshot,
+    ParsedBaseURL,
+    _canonical_prefix,
+    parse_base_url,
+    validate_port,
+)
 
 try:  # POSIX is a supported deployment target; keep imports usable on Windows tests.
     import fcntl
 except ImportError:  # pragma: no cover - exercised only on non-POSIX platforms
     fcntl = None  # type: ignore[assignment]
 
+__all__ = [
+    "DEFAULT_LISTENING_PORT",
+    "CookieScope",
+    "DeploymentConfigurationError",
+    "DeploymentConfigurationUnavailable",
+    "DeploymentOverrides",
+    "DeploymentSnapshot",
+    "DeploymentStore",
+    "ParsedBaseURL",
+    "parse_base_url",
+    "resolve_deployment_snapshot",
+    "validate_port",
+]
 
-_VERSION = 1
 _FILENAME = "deployment.json"
 _LOCK_FILENAME = "deployment.json.lock"
-_PATH_SEGMENT = re.compile(r"[A-Za-z0-9._~-]+\Z")
 _UNSET = object()
-DEFAULT_LISTENING_PORT = 3348
-
-
-class DeploymentConfigurationError(ValueError):
-    """A deployment value is invalid or the persisted configuration is corrupt."""
-
-
-class DeploymentConfigurationUnavailable(RuntimeError):
-    """The deployment configuration cannot safely be read or atomically written."""
-
-
-@dataclass(frozen=True, slots=True)
-class ParsedBaseURL:
-    """One canonical public URL, its origin tuple, and its mounted path prefix."""
-
-    base_url: str
-    public_origin: PublicOrigin
-    prefix: str
-
-
-@dataclass(frozen=True, slots=True)
-class CookieScope:
-    """Non-secret session-transition metadata, activated by the restart controller."""
-
-    not_before: datetime | None = None
-    legacy_paths: tuple[str, ...] = ()
-    pending_previous_path: str | None = None
-    activated_base_url: str | None = None
-    activated_local_default: bool = False
-
-
-@dataclass(frozen=True, slots=True)
-class DeploymentOverrides:
-    """Only fields explicitly saved by the operator, never effective fallbacks."""
-
-    base_url: str | None = None
-    port: int | None = None
-    cookie_scope: CookieScope = CookieScope()
-
-
-@dataclass(frozen=True, slots=True)
-class DeploymentSnapshot:
-    """Immutable configuration for a single HTTP-service generation."""
-
-    base_url: str
-    public_origin: PublicOrigin
-    prefix: str
-    listening_port: int
-    base_url_source: Literal["saved", "environment", "local_default"]
-    port_source: Literal["cli", "saved", "default"]
-    cli_port_override: int | None
-    cookie_secure: bool
-    session_not_before: datetime | None
-    legacy_cookie_paths: tuple[str, ...]
-
-
-def parse_base_url(value: str) -> ParsedBaseURL:
-    """Strictly parse an absolute HTTP(S) Base URL without changing Origin grammar."""
-
-    if not isinstance(value, str) or not value:
-        raise DeploymentConfigurationError("Base URL is required")
-    if any(
-        ord(character) <= 32 or ord(character) == 127 or character == "\\" for character in value
-    ):
-        raise DeploymentConfigurationError("Base URL contains whitespace, controls, or a backslash")
-    try:
-        parsed = urlsplit(value)
-        # Accessing port makes urlsplit reject malformed and out-of-range ports.
-        _ = parsed.port
-    except ValueError as error:
-        raise DeploymentConfigurationError("Base URL has an invalid host or port") from error
-    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
-        raise DeploymentConfigurationError("Base URL must use HTTP(S) and include a host")
-    if parsed.username is not None or parsed.password is not None:
-        raise DeploymentConfigurationError("Base URL must not contain userinfo")
-    if "?" in value or "#" in value:
-        raise DeploymentConfigurationError("Base URL must not contain a query or fragment")
-    try:
-        origin = parse_public_origin(f"{parsed.scheme}://{parsed.netloc}")
-    except OriginParseError as error:
-        raise DeploymentConfigurationError(f"Base URL origin is invalid: {error}") from error
-    prefix = _canonical_prefix(parsed.path)
-    return ParsedBaseURL(
-        base_url=origin.serialized if prefix == "/" else f"{origin.serialized}{prefix}",
-        public_origin=origin,
-        prefix=prefix,
-    )
-
-
-def validate_port(value: int) -> int:
-    """Validate a listening-port override without accepting bool as an integer."""
-
-    if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= 65535:
-        raise DeploymentConfigurationError("port must be an integer in 1..65535")
-    return value
-
-
-def _canonical_prefix(path: str) -> str:
-    """Normalize a URL path prefix and reject malformed or unsafe segments."""
-    if not path or path == "/":
-        return "/"
-    segments = path.split("/")
-    if not path.startswith("/") or any(segment == "" for segment in segments[1:-1]):
-        raise DeploymentConfigurationError("Base URL path must not contain empty path segments")
-    canonical_segments = segments[1:-1] if segments[-1] == "" else segments[1:]
-    if any(segment in {".", ".."} for segment in canonical_segments):
-        raise DeploymentConfigurationError("Base URL path must not contain traversal segments")
-    if any(_PATH_SEGMENT.fullmatch(segment) is None for segment in canonical_segments):
-        raise DeploymentConfigurationError(
-            "Base URL path segments may contain only ASCII letters, digits, -, ., _, or ~; "
-            "percent escapes and other characters are unsupported"
-        )
-    return path.rstrip("/") or "/"
 
 
 class DeploymentStore:
@@ -178,11 +89,12 @@ class DeploymentStore:
         base_url: str | None | object = _UNSET,
         port: int | None | object = _UNSET,
         cookie_scope: CookieScope | object = _UNSET,
+        network_access: bool | None | object = _UNSET,
     ) -> DeploymentOverrides:
         """Validate a merged update then replace the file atomically.
 
-        Omitted fields are retained.  ``None`` clears a saved base URL or port;
-        callers cannot select a persistence location.
+        Omitted fields are retained.  ``None`` clears a saved base URL, port, or
+        network-access choice; callers cannot select a persistence location.
         """
 
         with self._locked(create_directory=True):
@@ -192,6 +104,7 @@ class DeploymentStore:
                 base_url=base_url,
                 port=port,
                 cookie_scope=cookie_scope,
+                network_access=network_access,
             )
             self._write_unlocked(proposed)
             return proposed
@@ -242,6 +155,7 @@ class DeploymentStore:
         base_url: str | None | object = _UNSET,
         port: int | None | object = _UNSET,
         cookie_scope: CookieScope | object = _UNSET,
+        network_access: bool | None | object = _UNSET,
     ) -> DeploymentOverrides:
         """Validate and merge an update without touching the deployment file.
 
@@ -258,6 +172,7 @@ class DeploymentStore:
             base_url=base_url,
             port=port,
             cookie_scope=cookie_scope,
+            network_access=network_access,
         )
 
     @staticmethod
@@ -267,6 +182,7 @@ class DeploymentStore:
         base_url: str | None | object,
         port: int | None | object,
         cookie_scope: CookieScope | object,
+        network_access: bool | None | object = _UNSET,
     ) -> DeploymentOverrides:
         """Return one validated merged override object for preview or persistence."""
 
@@ -278,6 +194,9 @@ class DeploymentStore:
             port = validate_port(cast(int, port))
         if cookie_scope is not _UNSET and not isinstance(cookie_scope, CookieScope):
             raise DeploymentConfigurationError("cookie scope is invalid")
+        if network_access is not _UNSET and network_access is not None:
+            if not isinstance(network_access, bool):
+                raise DeploymentConfigurationError("network access must be a boolean or null")
         return DeploymentOverrides(
             base_url=current.base_url if base_url is _UNSET else cast(str | None, base_url),
             port=current.port if port is _UNSET else cast(int | None, port),
@@ -285,6 +204,11 @@ class DeploymentStore:
                 current.cookie_scope
                 if cookie_scope is _UNSET
                 else _merge_cookie_scope(current.cookie_scope, cast(CookieScope, cookie_scope))
+            ),
+            network_access=(
+                current.network_access
+                if network_access is _UNSET
+                else cast(bool | None, network_access)
             ),
         )
 
@@ -366,87 +290,6 @@ class DeploymentStore:
         return self._Lock(self, create_directory=create_directory)
 
 
-def _decode_overrides(raw: object) -> DeploymentOverrides:
-    """Validate persisted deployment overrides before applying them."""
-    if not isinstance(raw, dict) or set(raw) - {"version", "base_url", "port", "cookie_scope"}:
-        raise DeploymentConfigurationError("deployment configuration has an invalid schema")
-    if raw.get("version") != _VERSION:
-        raise DeploymentConfigurationError("deployment configuration has an unsupported version")
-    base_url = raw.get("base_url")
-    if "base_url" in raw and not isinstance(base_url, str):
-        raise DeploymentConfigurationError("deployment configuration base_url must be a string")
-    if base_url is not None:
-        base_url = parse_base_url(base_url).base_url
-    port = raw.get("port")
-    if "port" in raw and port is None:
-        raise DeploymentConfigurationError("deployment configuration port must be an integer")
-    if port is not None:
-        port = validate_port(port)
-    cookie_scope_raw = raw.get("cookie_scope")
-    cookie_scope = _decode_cookie_scope(cookie_scope_raw)
-    return DeploymentOverrides(base_url=base_url, port=port, cookie_scope=cookie_scope)
-
-
-def _decode_cookie_scope(raw: object) -> CookieScope:
-    """Decode and validate the persisted cookie path scope."""
-    if raw is None:
-        return CookieScope()
-    if not isinstance(raw, dict) or set(raw) - {
-        "not_before",
-        "legacy_paths",
-        "pending_previous_path",
-        "activated_base_url",
-        "activated_local_default",
-    }:
-        raise DeploymentConfigurationError("deployment configuration cookie_scope is invalid")
-    legacy_paths_raw = raw.get("legacy_paths")
-    if not isinstance(legacy_paths_raw, list) or not all(
-        isinstance(path, str) for path in legacy_paths_raw
-    ):
-        raise DeploymentConfigurationError("deployment configuration legacy_paths is invalid")
-    legacy_paths = tuple(_canonical_prefix(path) for path in legacy_paths_raw)
-    if len(set(legacy_paths)) != len(legacy_paths):
-        raise DeploymentConfigurationError(
-            "deployment configuration legacy_paths contains duplicates"
-        )
-    pending = raw.get("pending_previous_path")
-    if pending is not None and not isinstance(pending, str):
-        raise DeploymentConfigurationError(
-            "deployment configuration pending_previous_path is invalid"
-        )
-    not_before_raw = raw.get("not_before")
-    if not_before_raw is not None and not isinstance(not_before_raw, str):
-        raise DeploymentConfigurationError("deployment configuration not_before is invalid")
-    not_before = _parse_timestamp(not_before_raw) if not_before_raw is not None else None
-    activated = raw.get("activated_base_url")
-    if activated is not None:
-        activated = parse_base_url(activated).base_url
-    local_default = raw.get("activated_local_default", False)
-    if not isinstance(local_default, bool):
-        raise DeploymentConfigurationError("activated_local_default must be boolean")
-    return CookieScope(
-        activated_base_url=activated,
-        activated_local_default=local_default,
-        not_before=not_before,
-        legacy_paths=legacy_paths,
-        pending_previous_path=_canonical_prefix(pending) if pending is not None else None,
-    )
-
-
-def _parse_timestamp(value: str) -> datetime:
-    try:
-        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
-    except ValueError as error:
-        raise DeploymentConfigurationError(
-            "deployment configuration not_before is not RFC3339"
-        ) from error
-    if parsed.tzinfo is None:
-        raise DeploymentConfigurationError(
-            "deployment configuration not_before must include a timezone"
-        )
-    return parsed.astimezone(UTC)
-
-
 def _merge_cookie_scope(current: CookieScope, proposed: CookieScope) -> CookieScope:
     """Normalize transition metadata and prevent a cutoff from moving backward."""
 
@@ -482,42 +325,32 @@ def _merge_cookie_scope(current: CookieScope, proposed: CookieScope) -> CookieSc
     )
 
 
-def _encode_overrides(overrides: DeploymentOverrides) -> dict[str, object]:
-    """Serialize deployment overrides into the persisted configuration shape."""
-    payload: dict[str, object] = {"version": _VERSION}
-    if overrides.base_url is not None:
-        payload["base_url"] = overrides.base_url
-    if overrides.port is not None:
-        payload["port"] = overrides.port
-    scope = overrides.cookie_scope
-    if scope != CookieScope():
-        cookie_scope: dict[str, object] = {"legacy_paths": list(scope.legacy_paths)}
-        if scope.not_before is not None:
-            cookie_scope["not_before"] = (
-                scope.not_before.astimezone(UTC).isoformat().replace("+00:00", "Z")
-            )
-        if scope.pending_previous_path is not None:
-            cookie_scope["pending_previous_path"] = scope.pending_previous_path
-        if scope.activated_base_url is not None:
-            cookie_scope["activated_base_url"] = scope.activated_base_url
-            cookie_scope["activated_local_default"] = scope.activated_local_default
-        payload["cookie_scope"] = cookie_scope
-    return payload
-
-
 def resolve_deployment_snapshot(
     *,
     store: DeploymentStore,
     overrides: DeploymentOverrides | None = None,
     cli_port_override: int | None = None,
     environment: Mapping[str, str] | None = None,
-    bind_host: str = "127.0.0.1",
+    bind_host: str | None = None,
     auth_cookie_secure: bool = True,
     auth_cookie_secure_overridden: bool = False,
 ) -> DeploymentSnapshot:
-    """Resolve one next-start snapshot without mutating Settings or the saved file."""
+    """Resolve one next-start snapshot without mutating Settings or the saved file.
+
+    ``bind_host`` is an explicit ``--host`` override; when omitted, the saved
+    network-access choice selects all interfaces or loopback.
+    """
 
     overrides = store.read() if overrides is None else overrides
+    bind_host_source: Literal["cli", "saved", "default"]
+    if bind_host is not None:
+        bind_host_source = "cli"
+    elif overrides.network_access is not None:
+        bind_host = ALL_INTERFACES_HOST if overrides.network_access else LOOPBACK_HOST
+        bind_host_source = "saved"
+    else:
+        bind_host = LOOPBACK_HOST
+        bind_host_source = "default"
     if cli_port_override is not None:
         port = validate_port(cli_port_override)
         port_source: Literal["cli", "saved", "default"] = "cli"
@@ -539,7 +372,7 @@ def resolve_deployment_snapshot(
             parsed = parse_base_url(environment_seed)
             base_url_source = "environment"
         else:
-            if bind_host not in {"127.0.0.1", "0.0.0.0", "::"}:
+            if bind_host not in {LOOPBACK_HOST, ALL_INTERFACES_HOST, "::"}:
                 raise DeploymentConfigurationError(
                     "A Base URL is required unless binding to loopback or all interfaces"
                 )
@@ -572,6 +405,8 @@ def resolve_deployment_snapshot(
         cookie_secure=cookie_secure,
         session_not_before=overrides.cookie_scope.not_before,
         legacy_cookie_paths=overrides.cookie_scope.legacy_paths,
+        bind_host=bind_host,
+        bind_host_source=bind_host_source,
     )
 
 

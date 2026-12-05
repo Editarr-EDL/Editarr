@@ -26,11 +26,13 @@ function deploymentConfiguration(overrides: Record<string, unknown> = {}) {
     base_url_source: "environment",
     port_source: "default",
     cli_port_override: null,
+    bind_host: "127.0.0.1",
+    bind_host_source: "default",
   };
   return {
     active,
     next_start: active,
-    saved: { base_url: null, port: null },
+    saved: { base_url: null, port: null, network_access: null },
     restart_required: false,
     restart: {
       supported: false,
@@ -178,6 +180,32 @@ describe("deployment settings", () => {
     expect(screen.getByText(/Base URL has no saved override/)).toBeVisible();
     const put = fetchMock.mock.calls.find(([input, init]) => new URL(String(input), "http://editarr.test").pathname === "/api/settings/deployment" && init?.method === "PUT");
     expect(new Headers(put?.[1]?.headers).get("X-CSRF-Token")).toBe("A".repeat(43));
+  });
+
+  it("saves network access for the next start and shows the pending listening address", async () => {
+    const initial = deploymentConfiguration();
+    const pending = deploymentConfiguration({
+      next_start: { ...initial.active, bind_host: "0.0.0.0", bind_host_source: "saved" },
+      saved: { base_url: null, port: null, network_access: true },
+      restart_required: true,
+    });
+    const fetchMock = installApi(initial, (request) => {
+      expect(request).toEqual({ network_access: true });
+      return json(pending);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    renderAuthenticatedApp();
+
+    const toggle = await screen.findByRole("checkbox", { name: /Allow access from other devices/ });
+    expect(toggle).not.toBeChecked();
+    fireEvent.click(toggle);
+    fireEvent.click(screen.getByRole("button", { name: "Save deployment settings" }));
+
+    expect(await screen.findByText(/Deployment settings saved. Restart Editarr/)).toBeVisible();
+    expect(toggle).toBeChecked();
+    fireEvent.click(screen.getByText("Connection details", { exact: true }));
+    expect(within(screen.getByRole("region", { name: "Active connection" })).getByText("This computer only (127.0.0.1)")).toBeVisible();
+    expect(within(screen.getByRole("region", { name: "Next connection" })).getByText("All network interfaces (0.0.0.0)")).toBeVisible();
   });
 
   it("lets an operator explicitly persist the displayed seed without changing its text", async () => {

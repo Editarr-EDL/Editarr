@@ -19,6 +19,14 @@ function portDraft(configuration: DeploymentConfiguration): string {
   return String(configuration.saved.port ?? configuration.next_start.listening_port);
 }
 
+function networkAccessDraft(configuration: DeploymentConfiguration): boolean {
+  return configuration.saved.network_access === true;
+}
+
+function listeningAddress(snapshot: DeploymentSnapshot): string {
+  return snapshot.bind_host === "127.0.0.1" ? "This computer only (127.0.0.1)" : `All network interfaces (${snapshot.bind_host})`;
+}
+
 function baseUrlSource(source: DeploymentSnapshot["base_url_source"]): string {
   if (source === "saved") return "Saved override";
   if (source === "environment") return "Environment seed";
@@ -51,6 +59,7 @@ function DeploymentConnectionDetails({ title, snapshot }: { title: string; snaps
       <div><dt>Base path</dt><dd>{snapshot.prefix || "/"}</dd></div>
       <div><dt>Base URL source</dt><dd>{baseUrlSource(snapshot.base_url_source)}</dd></div>
       <div><dt>Port source</dt><dd>{portSource(snapshot.port_source)}</dd></div>
+      <div><dt>Listening address</dt><dd>{listeningAddress(snapshot)}</dd></div>
     </dl>
   </section>;
 }
@@ -67,6 +76,7 @@ export function DeploymentSettings({ onDirtyChange, initiallyOpen }: {
   const [configuration, setConfiguration] = useState<DeploymentConfiguration | null>(null);
   const [baseUrl, setBaseUrl] = useState("");
   const [port, setPort] = useState("");
+  const [networkAccess, setNetworkAccess] = useState(false);
   const [saveDisplayedBaseUrl, setSaveDisplayedBaseUrl] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -77,6 +87,7 @@ export function DeploymentSettings({ onDirtyChange, initiallyOpen }: {
     setConfiguration(next);
     setBaseUrl(baseUrlDraft(next));
     setPort(portDraft(next));
+    setNetworkAccess(networkAccessDraft(next));
     setSaveDisplayedBaseUrl(false);
   }, []);
 
@@ -96,7 +107,8 @@ export function DeploymentSettings({ onDirtyChange, initiallyOpen }: {
 
   const baseUrlDirty = configuration !== null && baseUrl !== baseUrlDraft(configuration);
   const portDirty = configuration !== null && port !== portDraft(configuration);
-  const canSave = mayEdit && Boolean(baseUrlDirty || portDirty || saveDisplayedBaseUrl);
+  const networkAccessDirty = configuration !== null && networkAccess !== networkAccessDraft(configuration);
+  const canSave = mayEdit && Boolean(baseUrlDirty || portDirty || networkAccessDirty || saveDisplayedBaseUrl);
 
   useEffect(() => {
     onDirtyChange?.(canSave);
@@ -110,6 +122,7 @@ export function DeploymentSettings({ onDirtyChange, initiallyOpen }: {
 
     const update: DeploymentUpdate = {};
     if (baseUrlDirty || saveDisplayedBaseUrl) update.base_url = baseUrl.trim() || null;
+    if (networkAccessDirty) update.network_access = networkAccess ? true : null;
     if (portDirty) {
       if (!port.trim()) {
         update.port = null;
@@ -149,6 +162,8 @@ export function DeploymentSettings({ onDirtyChange, initiallyOpen }: {
       {mayEdit && <form className="deployment-form" onSubmit={(event) => void save(event)}>
         <label className="field"><span>Base URL</span><input name="deployment_base_url" type="url" value={baseUrl} onChange={(event) => setBaseUrl(event.target.value)} placeholder={configuration.next_start.base_url} autoComplete="url" disabled={saving} /><small>Leave blank to use the environment or localhost default.</small></label>
         <label className="field"><span>Listening Port</span><input name="deployment_port" type="text" inputMode="numeric" value={port} onChange={(event) => setPort(event.target.value)} placeholder={String(configuration.next_start.listening_port)} disabled={saving} /><small>Upstream port used by Editarr.</small></label>
+        <label className="deployment-choice"><input name="deployment_network_access" type="checkbox" checked={networkAccess} onChange={(event) => setNetworkAccess(event.target.checked)} disabled={saving} /> Allow access from other devices on this network</label>
+        <p className="general-settings-note">Listens on all network interfaces so other devices can open Editarr by this computer’s IP address. Traffic is unencrypted HTTP, so enable this only on a trusted network.</p>
         {configuration.saved.base_url === null && configuration.next_start.base_url_source === "environment" && <label className="deployment-choice"><input type="checkbox" checked={saveDisplayedBaseUrl} onChange={(event) => setSaveDisplayedBaseUrl(event.target.checked)} disabled={saving} /> Save the displayed Base URL as an override</label>}
         <div className="general-settings-actions deployment-actions">
           <button className="btn-primary compact-button" type="submit" disabled={saving || !canSave}>{saving ? "Saving…" : "Save deployment settings"}</button>
@@ -156,6 +171,7 @@ export function DeploymentSettings({ onDirtyChange, initiallyOpen }: {
         </div>
       </form>}
       {configuration.next_start.cli_port_override !== null && <div className="deployment-warning" role="status"><strong>CLI port override is active.</strong><span>--port {configuration.next_start.cli_port_override} masks the saved Listening Port until Editarr is started without that override.</span></div>}
+      {configuration.next_start.bind_host_source === "cli" && <div className="deployment-warning" role="status"><strong>CLI host override is active.</strong><span>--host {configuration.next_start.bind_host} masks the saved network access setting until Editarr is started without that override.</span></div>}
       {configuration.restart_required && <p className="deployment-restart-required" role="status">Restart required to apply the next-start settings.</p>}
       <div className="deployment-snapshots">
         <DeploymentSnapshotSummary title="Active now" snapshot={configuration.active} active />

@@ -28,6 +28,19 @@ def test_server_launch_passes_original_policy_to_controller(monkeypatch, tmp_pat
     assert context.original_argv == tuple(arguments)
 
 
+def test_server_launch_without_host_uses_saved_network_access(monkeypatch, tmp_path):
+    captured = []
+    monkeypatch.setattr(restart_service, "run_controller", captured.append)
+    monkeypatch.setattr(cli.settings, "data_dir", tmp_path)
+    monkeypatch.setattr(cli.settings, "log_dir", tmp_path / "logs")
+    monkeypatch.delenv("EDITARR_BASE_URL", raising=False)
+    DeploymentStore(tmp_path).update(network_access=True)
+    monkeypatch.setattr(sys, "argv", ["editarr", "--api-only"])
+    cli.main()
+    assert captured[0].host == "0.0.0.0"
+    assert captured[0].snapshot.bind_host_source == "saved"
+
+
 def test_native_launcher_uses_ready_snapshot_url_and_no_browser_seam(monkeypatch, tmp_path):
     calls: list[object] = []
 

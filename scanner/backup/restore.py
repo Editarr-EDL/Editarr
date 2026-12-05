@@ -21,7 +21,7 @@ from scanner.security.community_identity_binding import projects_identity
 from scanner.security.community_identity_homes import _OWNER_REFERENCE
 from scanner.security.community_reconnect import HISTORY_FILE, read_reconnect_history
 from scanner.security.private_identity_files import DIRECTORY, HOMES
-from scanner.settings.deployment_config import _decode_overrides
+from scanner.settings.deployment_codec import _decode_overrides
 from scanner.settings.model_scan_settings import MODEL_SCAN_SETTINGS_FILENAME, ModelScanSettings
 
 from .account_family import check_accounts

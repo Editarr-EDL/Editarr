@@ -118,6 +118,8 @@ def test_read_exposes_immutable_active_and_seeded_next_start_at_prefix(monkeypat
                 "base_url_source": "saved",
                 "port_source": "saved",
                 "cli_port_override": None,
+                "bind_host": "127.0.0.1",
+                "bind_host_source": "default",
             },
             "next_start": {
                 "base_url": "https://editarr.example/editarr",
@@ -127,8 +129,10 @@ def test_read_exposes_immutable_active_and_seeded_next_start_at_prefix(monkeypat
                 "base_url_source": "environment",
                 "port_source": "default",
                 "cli_port_override": None,
+                "bind_host": "127.0.0.1",
+                "bind_host_source": "default",
             },
-            "saved": {"base_url": None, "port": None},
+            "saved": {"base_url": None, "port": None, "network_access": None},
             "restart_required": False,
             "macos_dock_supported": False,
             "restart": {
@@ -161,7 +165,11 @@ def test_explicit_root_save_overrides_environment_and_only_stages_scope(monkeypa
             assert payload["active"]["prefix"] == "/editarr"
             assert payload["next_start"]["base_url"] == "https://editarr.example"
             assert payload["next_start"]["prefix"] == "/"
-            assert payload["saved"] == {"base_url": "https://editarr.example", "port": None}
+            assert payload["saved"] == {
+                "base_url": "https://editarr.example",
+                "port": None,
+                "network_access": None,
+            }
             assert payload["restart_required"] is True
 
             persisted = DeploymentStore(tmp_path).read()
@@ -191,7 +199,7 @@ def test_port_only_save_preserves_base_url_seed_and_pending_scope(monkeypatch, t
             )
         assert response.status_code == 200
         payload = response.json()
-        assert payload["saved"] == {"base_url": None, "port": 9001}
+        assert payload["saved"] == {"base_url": None, "port": 9001, "network_access": None}
         assert payload["next_start"]["base_url_source"] == "environment"
         assert payload["next_start"]["listening_port"] == 9001
         assert payload["restart_required"] is True
@@ -222,7 +230,7 @@ def test_local_default_port_save_derives_next_url_without_staging_reauthenticati
         assert payload["active"]["base_url"] == "http://localhost:3348"
         assert payload["next_start"]["base_url"] == "http://localhost:9001"
         assert payload["next_start"]["base_url_source"] == "local_default"
-        assert payload["saved"] == {"base_url": None, "port": 9001}
+        assert payload["saved"] == {"base_url": None, "port": 9001, "network_access": None}
         assert payload["restart_required"] is True
         assert DeploymentStore(tmp_path).read().cookie_scope.pending_previous_path is None
     finally:
@@ -244,10 +252,70 @@ def test_cli_port_override_masks_saved_port_for_restart_requirement(monkeypatch,
             )
         assert response.status_code == 200
         payload = response.json()
-        assert payload["saved"] == {"base_url": None, "port": 9001}
+        assert payload["saved"] == {"base_url": None, "port": 9001, "network_access": None}
         assert payload["next_start"]["listening_port"] == 8010
         assert payload["next_start"]["port_source"] == "cli"
         assert payload["next_start"]["cli_port_override"] == 8010
+        assert payload["restart_required"] is False
+    finally:
+        engine.dispose()
+
+
+def test_network_access_save_stages_all_interface_listener(monkeypatch, tmp_path):
+    monkeypatch.delenv("EDITARR_BASE_URL", raising=False)
+    local_snapshot = resolve_deployment_snapshot(
+        store=DeploymentStore(tmp_path), auth_cookie_secure=True
+    )
+    application, _, configuration, session, engine = _application(
+        monkeypatch, tmp_path, snapshot=local_snapshot
+    )
+    try:
+        with TestClient(application, base_url="http://localhost:3348") as client:
+            headers = _headers(configuration, session, "http://localhost:3348")
+            enabled = client.put(
+                "/api/settings/deployment", headers=headers, json={"network_access": True}
+            )
+            assert enabled.status_code == 200
+            payload = enabled.json()
+            assert payload["saved"]["network_access"] is True
+            assert payload["active"]["bind_host"] == "127.0.0.1"
+            assert payload["next_start"]["bind_host"] == "0.0.0.0"
+            assert payload["next_start"]["bind_host_source"] == "saved"
+            assert payload["next_start"]["base_url_source"] == "local_default"
+            assert payload["restart_required"] is True
+            assert DeploymentStore(tmp_path).read().network_access is True
+
+            cleared = client.put(
+                "/api/settings/deployment", headers=headers, json={"network_access": None}
+            )
+            assert cleared.json()["next_start"]["bind_host"] == "127.0.0.1"
+            assert cleared.json()["restart_required"] is False
+            assert client.put(
+                "/api/settings/deployment", headers=headers, json={"network_access": "yes"}
+            ).status_code == 422
+    finally:
+        engine.dispose()
+
+
+def test_cli_host_override_masks_saved_network_access(monkeypatch, tmp_path):
+    monkeypatch.delenv("EDITARR_BASE_URL", raising=False)
+    cli_snapshot = resolve_deployment_snapshot(
+        store=DeploymentStore(tmp_path), bind_host="127.0.0.1", auth_cookie_secure=True
+    )
+    application, _, configuration, session, engine = _application(
+        monkeypatch, tmp_path, snapshot=cli_snapshot
+    )
+    try:
+        with TestClient(application, base_url="http://localhost:3348") as client:
+            response = client.put(
+                "/api/settings/deployment",
+                headers=_headers(configuration, session, "http://localhost:3348"),
+                json={"network_access": True},
+            )
+        payload = response.json()
+        assert payload["saved"]["network_access"] is True
+        assert payload["next_start"]["bind_host"] == "127.0.0.1"
+        assert payload["next_start"]["bind_host_source"] == "cli"
         assert payload["restart_required"] is False
     finally:
         engine.dispose()

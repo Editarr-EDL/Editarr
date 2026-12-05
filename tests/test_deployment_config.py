@@ -203,6 +203,30 @@ def test_direct_access_all_interface_binding_needs_no_fixed_base_url(tmp_path, h
     assert not (tmp_path / "deployment.json").exists()
 
 
+def test_saved_network_access_selects_bind_host_unless_cli_overrides(tmp_path):
+    store = DeploymentStore(tmp_path)
+    assert resolve_deployment_snapshot(store=store, environment={}).bind_host == "127.0.0.1"
+
+    store.update(network_access=True)
+    assert json.loads(store.path.read_text())["network_access"] is True
+    saved = resolve_deployment_snapshot(store=store, environment={})
+    assert (saved.bind_host, saved.bind_host_source) == ("0.0.0.0", "saved")
+    assert saved.base_url == "http://localhost:3348"
+    cli = resolve_deployment_snapshot(store=store, environment={}, bind_host="127.0.0.1")
+    assert (cli.bind_host, cli.bind_host_source) == ("127.0.0.1", "cli")
+
+    store.update(network_access=None)
+    assert "network_access" not in json.loads(store.path.read_text())
+    with pytest.raises(DeploymentConfigurationError, match="boolean"):
+        store.update(network_access="yes")
+
+
+def test_non_boolean_persisted_network_access_is_rejected(tmp_path):
+    (tmp_path / "deployment.json").write_text('{"version": 1, "network_access": 1}')
+    with pytest.raises(DeploymentConfigurationError, match="network_access"):
+        DeploymentStore(tmp_path).read()
+
+
 def test_http_and_local_cookie_security_require_the_approved_policy(tmp_path):
     store = DeploymentStore(tmp_path)
     store.update(base_url="http://editarr.test")

@@ -79,9 +79,10 @@ The commands below apply to source and wheel installations. The macOS app
 starts from its menu bar and uses the same deployment settings in Editarr.
 
 - **This computer only:** run `editarr` (it listens on `127.0.0.1:3348`).
-- **Your home network:** run `editarr --host 0.0.0.0` and open
-  `http://<server-ip>:3348`. Traffic is not encrypted, so use this only on a
-  trusted network.
+- **Your home network:** turn on **Allow access from other devices on this
+  network** under **Settings > General > Deployment** and restart Editarr, or
+  run `editarr --host 0.0.0.0`. Then open `http://<server-ip>:3348`. Traffic is
+  not encrypted, so use this only on a trusted network.
 - **The internet:** run Editarr on `127.0.0.1` behind an HTTPS reverse proxy
   and set its public address:
 

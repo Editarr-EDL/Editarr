@@ -48,6 +48,8 @@ def _snapshot_dto(snapshot: DeploymentSnapshot) -> DeploymentSnapshotDto:
         base_url_source=snapshot.base_url_source,
         port_source=snapshot.port_source,
         cli_port_override=snapshot.cli_port_override,
+        bind_host=snapshot.bind_host,
+        bind_host_source=snapshot.bind_host_source,
     )
 
 
@@ -85,7 +87,12 @@ def _next_start_snapshot(
 
     active = request.app.state.deployment_snapshot
     context = getattr(request.app.state, "launch_context", None)
-    host = getattr(context, "host", "127.0.0.1")
+    # Only a launch-time --host masks the saved network-access choice.
+    host = (
+        context.host
+        if context is not None and active.bind_host_source == "cli"
+        else None
+    )
     cli_port_override = getattr(context, "cli_port_override", active.cli_port_override)
     development = getattr(request.app.state, "development_topology", None)
     if development is not None:
@@ -123,11 +130,16 @@ def _configuration_response(
         active.base_url != next_start.base_url
         or active.listening_port != next_start.listening_port
         or active.cookie_secure != next_start.cookie_secure
+        or active.bind_host != next_start.bind_host
     )
     return DeploymentConfiguration(
         active=_snapshot_dto(active),
         next_start=_snapshot_dto(next_start),
-        saved=DeploymentSavedOverrides(base_url=overrides.base_url, port=overrides.port),
+        saved=DeploymentSavedOverrides(
+            base_url=overrides.base_url,
+            port=overrides.port,
+            network_access=overrides.network_access,
+        ),
         restart_required=restart_required,
         restart=_restart_capability(request),
         macos_dock_supported=macos_launcher_available(),
@@ -199,7 +211,8 @@ def update_deployment_configuration(
 
     fields = update.model_fields_set
     update_values: dict[str, object] = {
-        field: getattr(update, field) for field in ("base_url", "port") if field in fields
+        field: getattr(update, field) for field in ("base_url", "port", "network_access")
+        if field in fields
     }
     try:
         proposed = store.preview_update(current, **update_values)
@@ -246,6 +259,10 @@ def update_deployment_configuration(
         return _unavailable_response()
     caller.record(
         AuditAction.DEPLOYMENT_CHANGE,
-        {"base_url": "base_url" in fields, "port": "port" in fields},
+        {
+            "base_url": "base_url" in fields,
+            "port": "port" in fields,
+            "network_access": "network_access" in fields,
+        },
     )
     return _configuration_response(request, persisted, next_start)

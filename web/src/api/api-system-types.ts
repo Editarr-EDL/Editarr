@@ -74,11 +74,14 @@ export interface DeploymentSnapshot {
   base_url_source: "saved" | "environment" | "local_default";
   port_source: "cli" | "saved" | "default";
   cli_port_override: number | null;
+  bind_host: string;
+  bind_host_source: "cli" | "saved" | "default";
 }
 
 export interface DeploymentSavedOverrides {
   base_url: string | null;
   port: number | null;
+  network_access: boolean | null;
 }
 
 export interface RestartCapability {
@@ -112,6 +115,7 @@ export interface DeploymentConfiguration {
 export interface DeploymentUpdate {
   base_url?: string | null;
   port?: number | null;
+  network_access?: boolean | null;
 }
 
 export type DiagnosticLogChannel = "application" | "controller" | "http" | "worker";
