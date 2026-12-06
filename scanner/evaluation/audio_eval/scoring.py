@@ -6,8 +6,9 @@ above the threshold overlaps its window; a flag is matched when it overlaps any 
 event's window. Unmatched flags that overlap another language or sexual tag are reported
 as `near_other_tag`: the ground truth labels that moment, but not with a target tag.
 
-When the targets include a non-sexual language tag such as `profanity`, every language
-flag is on target (`on_target_flags`), including Qwen's swearing or vulgarity findings.
+When the targets include a broad language tag such as `profanity`, every language flag is
+on target (`on_target_flags`), including Qwen's swearing or vulgarity findings. A
+`blasphemy` target counts only blasphemy flags.
 """
 
 from __future__ import annotations
@@ -17,6 +18,8 @@ from dataclasses import dataclass
 from typing import Any
 
 SEXUAL_TAGS = frozenset({"sexual_reference", "sexually_suggestive"})
+# Targets that only flags labelled with the same tag can match.
+SPECIFIC_TAGS = frozenset({"blasphemy"})
 DEFAULT_TOLERANCE_S = 3.0
 DEFAULT_GRID_S = 6.0
 SWEEP = tuple(round(value / 100, 2) for value in (*range(5, 100, 5), 99))
@@ -31,11 +34,35 @@ class Window:
         return start <= self.end and end >= self.start
 
 
+def flag_tag(flag: dict[str, Any]) -> str | None:
+    """The dataset tag a flag claims: its `tag`, or a Qwen `blasphemy: ...` label."""
+    if flag.get("tag"):
+        return flag["tag"]
+    category = str(flag.get("label") or "").split(":", 1)[0].strip()
+    return category if category in SPECIFIC_TAGS else None
+
+
 def on_target_flags(flags: list[dict[str, Any]], tags: list[str]) -> list[dict[str, Any]]:
-    """Mark every flag as on target when a non-sexual language tag is a target."""
-    if set(tags) <= SEXUAL_TAGS:
+    """Mark the flags that count toward `tags` with `sexual: True`.
+
+    Sexual targets keep each flag's own marking. A broad language target such as
+    `profanity` counts every flag. Specific targets such as `blasphemy` count only flags
+    with that tag (plus sexual flags when sexual tags are also targets); other labelled
+    flags are kept as other-category evidence and unlabelled ones are dropped.
+    """
+    targets = set(tags)
+    if targets <= SEXUAL_TAGS:
         return flags
-    return [flag if flag.get("sexual", True) else {**flag, "sexual": True} for flag in flags]
+    if not targets <= SEXUAL_TAGS | SPECIFIC_TAGS:
+        return [flag if flag.get("sexual", True) else {**flag, "sexual": True} for flag in flags]
+    sexual_targets = bool(targets & SEXUAL_TAGS)
+    selected = []
+    for flag in flags:
+        on_target = flag_tag(flag) in targets or (
+            sexual_targets and flag.get("sexual", True) and flag_tag(flag) is None)
+        if on_target or flag.get("label"):
+            selected.append({**flag, "sexual": on_target})
+    return selected
 
 
 def event_window(event: dict[str, Any], tolerance: float, grid: float) -> Window:

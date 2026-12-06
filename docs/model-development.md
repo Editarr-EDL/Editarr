@@ -403,6 +403,16 @@ overlap another language or sexual tag. `sexually_suggestive` is not scored by d
 because it describes on-screen behaviour; `films --tags sexual_reference,sexually_suggestive`
 adds it back.
 
+Blasphemy is scored in its own data root so it does not replace the sexual and profanity
+results: `--data-root evaluation_data/blasphemy films --tags blasphemy` (copy the
+transcripts across). A `blasphemy` target counts only blasphemy flags: Qwen findings
+categorized `blasphemy`, `no-blasphemy` (the MIT
+[NO BLASPHEMY](https://github.com/thealialexander/blasphemy-filter) rule matcher at a
+pinned commit, run in a Node `vm` context; the checkout is cached with
+`--allow-downloads` or taken from `EDITARR_NO_BLASPHEMY_DIR`) and
+`qwen3-vl-8b-blasphemy` (any Qwen id plus `-blasphemy`: a blasphemy-only prompt over
+batches of 40 transcript lines). Other labelled flags count only toward "any category".
+
 Sentence classifiers and profanity filters flag the same transcript sentences, so they
 can be combined. `ensemble-search` scores every subset, threshold (0.3/0.5/0.7/0.9) and
 "k of n" vote count and prints the best-F1 rules and the recall vs false-flag frontier;

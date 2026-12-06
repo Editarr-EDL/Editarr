@@ -11,6 +11,7 @@ from __future__ import annotations
 import re
 
 from .base import AudioBackend, BackendUnavailable
+from .blasphemy import NoBlasphemy, QwenBlasphemy
 from .cbx import CbxClassifier
 from .editarr_detectors import PROFANITY_FILTERS, QWEN_MODELS, ProfanityFilter, QwenLanguage
 from .text_classifiers import Model2VecClassifier, TransformersClassifier
@@ -38,7 +39,8 @@ CBX_MODELS = {
     "cbx-indic-17m-sexprof": (("profanity", "sexual"),
                               "CobuildX indic profanity 17M: max(profanity, sexual)"),
 }
-NAMED_MODELS = (*HF_CANDIDATES, *CBX_MODELS, *QWEN_MODELS, *PROFANITY_FILTERS)
+BLASPHEMY_MODELS = ("no-blasphemy", *(f"{model}-blasphemy" for model in QWEN_MODELS))
+NAMED_MODELS = (*HF_CANDIDATES, *CBX_MODELS, *QWEN_MODELS, *PROFANITY_FILTERS, *BLASPHEMY_MODELS)
 _GENERIC = re.compile(r"(hf|m2v):([A-Za-z0-9][\w.-]*/[\w.-]+)(?:@(.+))?\Z")
 
 
@@ -67,6 +69,10 @@ def create_backend(model: str, *, allow_downloads: bool = False) -> AudioBackend
         return QwenLanguage(model)
     elif model in PROFANITY_FILTERS:
         return ProfanityFilter(model)
+    elif model == "no-blasphemy":
+        return NoBlasphemy(allow_downloads=allow_downloads)
+    elif model in BLASPHEMY_MODELS:
+        return QwenBlasphemy(model.removesuffix("-blasphemy"))
     else:
         raise BackendUnavailable(
             f"Unknown model {model!r}; use one of {', '.join(NAMED_MODELS)}, "

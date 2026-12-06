@@ -219,6 +219,28 @@ def test_language_targets_count_every_flag_but_sexual_targets_do_not():
     assert on_target_flags(flags, ["sexual_reference", "profanity"])[0]["sexual"] is True
 
 
+def test_blasphemy_targets_count_only_blasphemy_flags():
+    from scanner.evaluation.audio_eval.scoring import on_target_flags
+
+    qwen = _flag(1, 2, 1.0, sexual=False, label="blasphemy: Oh my God")
+    rules = {**_flag(3, 4, 1.0, sexual=False, label="blasphemy: Jesus"), "tag": "blasphemy"}
+    swearing = _flag(5, 6, 1.0, sexual=False, label="swearing: shit")
+    classifier = _flag(7, 8, 0.9)
+    scored = on_target_flags([qwen, rules, swearing, classifier], ["blasphemy"])
+    assert [(flag["start"], flag["sexual"]) for flag in scored] == [(1, True), (3, True),
+                                                                    (5, False)]
+    assert not on_target_flags([rules], ["sexual_reference"])[0]["sexual"]
+
+
+def test_qwen_blasphemy_response_parsing():
+    from scanner.evaluation.audio_eval.backends.blasphemy import parse_matches
+
+    assert parse_matches('```json\n{"matches": [{"id": 1, "phrase": "God"}]}\n```', 2) == {
+        1: "God"}
+    assert parse_matches('{"matches": [{"id": 2, "phrase": "God"}]}', 2) is None
+    assert parse_matches("not json", 2) is None
+
+
 class _WordBackend(_StubBackend):
     model_id = "words"
 
