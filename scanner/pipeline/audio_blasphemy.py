@@ -1,11 +1,12 @@
 """Blasphemy findings for sensitivity-rule scans: NO BLASPHEMY rules plus optional Qwen.
 
-The rules (`blasphemy_rules`) run on every transcript unit and each match is timed to the
-words it covers. When the scan runs Qwen, the blasphemy-only Qwen check
-(`qwen_blasphemy`) adds the moments the rules missed; its findings that overlap a rule
-finding are dropped. With blasphemy detection on, profanity findings labelled with a deity
-word ("god", "jesus christ", "goddamn") are left to these detectors, so sincere speech such
-as "I believe in God" is not flagged as profanity.
+The rules (`blasphemy_rules`) run on every transcript unit. When the scan runs Qwen, the
+blasphemy-only Qwen check (`qwen_blasphemy`) adds the moments the rules missed; its
+findings that overlap a rule finding are dropped. Either way a finding covers only the
+deity words of the matched phrase ("Oh, my God" flags "God"; see `blasphemy_words`). With
+blasphemy detection on, profanity findings made only of deity words and filler ("god",
+"oh my god", "goddamn") are left to these detectors, so sincere speech such as "I believe
+in God" is not flagged as profanity, while "god damn it" still flags "damn".
 """
 
 from __future__ import annotations
@@ -18,7 +19,8 @@ from scanner.models import FindingCreate, McfCategory, McfCategoryFamily, Severi
 
 from .audio_units import transcript_units
 from .blasphemy_rules import find_matches
-from .qwen_blasphemy import DEITY_WORD, QwenBlasphemyResult, qwen_blasphemy_findings
+from .blasphemy_words import deity_spans, only_deity_words
+from .qwen_blasphemy import QwenBlasphemyResult, qwen_blasphemy_findings
 
 RULE_CONFIDENCE = 0.95
 _EDGE_PUNCTUATION = re.compile(r"^\W+|\W+$")
@@ -39,17 +41,21 @@ def _word_offsets(text: str, words: list[dict[str, Any]]) -> list[tuple[int, int
     return offsets
 
 
-def _match_times(unit: dict[str, Any], offsets, start: int, end: int) -> tuple[float, float]:
-    covered = [word for word, span in zip(unit["words"], offsets, strict=True)
+def _match_spans(unit: dict[str, Any], offsets, start: int, end: int,
+                 ) -> list[tuple[str, float, float]]:
+    """The match's deity words as `(label, start, end)`; else its words, else the unit."""
+    label = _EDGE_PUNCTUATION.sub("", unit["text"][start:end]).casefold()[:80]
+    covered = [(word["text"], word["start"], word["end"])
+               for word, span in zip(unit["words"], offsets, strict=True)
                if span is not None and span[0] < end and span[1] > start]
     if not covered:
-        return unit["start"], unit["end"]
-    return covered[0]["start"], covered[-1]["end"]
+        return [(label, unit["start"], unit["end"])]
+    return deity_spans(covered) or [(label, covered[0][1], covered[-1][2])]
 
 
 def rule_blasphemy_findings(segments: list[dict[str, Any]], video_id: str, *,
                             padding: float) -> list[FindingCreate]:
-    """One finding per NO BLASPHEMY match, timed to its words when they are known."""
+    """One finding per deity name in each NO BLASPHEMY match, timed to its words."""
     findings = []
     for unit in transcript_units(segments):
         matches = find_matches(unit["text"])
@@ -57,14 +63,13 @@ def rule_blasphemy_findings(segments: list[dict[str, Any]], video_id: str, *,
             continue
         offsets = _word_offsets(unit["text"], unit["words"])
         for start, end in matches:
-            first, last = _match_times(unit, offsets, start, end)
-            label = _EDGE_PUNCTUATION.sub("", unit["text"][start:end]).casefold()
-            findings.append(FindingCreate(
-                video_id=video_id, source="audio", category=McfCategoryFamily.LANGUAGE,
-                subcategory=McfCategory.blasphemy, severity=Severity.MEDIUM,
-                confidence=RULE_CONFIDENCE, start_seconds=max(0.0, first - padding),
-                end_seconds=last + padding, label=label[:80], details=unit["text"],
-            ))
+            for label, first, last in _match_spans(unit, offsets, start, end):
+                findings.append(FindingCreate(
+                    video_id=video_id, source="audio", category=McfCategoryFamily.LANGUAGE,
+                    subcategory=McfCategory.blasphemy, severity=Severity.MEDIUM,
+                    confidence=RULE_CONFIDENCE, start_seconds=max(0.0, first - padding),
+                    end_seconds=last + padding, label=label, details=unit["text"],
+                ))
     return findings
 
 
@@ -75,10 +80,10 @@ def _overlaps(finding: FindingCreate, others: list[FindingCreate]) -> bool:
 
 
 def without_deity_profanity(findings: list[FindingCreate]) -> list[FindingCreate]:
-    """Drop non-blasphemy findings whose label names a deity."""
+    """Drop non-blasphemy findings made only of deity words and filler."""
     return [finding for finding in findings
             if finding.subcategory == McfCategory.blasphemy
-            or not DEITY_WORD.search(finding.label or "")]
+            or not only_deity_words(finding.label or "")]
 
 
 def blasphemy_findings(

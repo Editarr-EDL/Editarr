@@ -463,6 +463,11 @@ own yes/no on the sentence text.
 
 Every sensitivity rule also detects blasphemy (`scanner/pipeline/audio_blasphemy.py`):
 
+- Each blasphemy finding covers only the deity words of the phrase a detector found
+  (`blasphemy_words.py`): "Oh, my God" flags "God", and a whole line returned by Qwen
+  flags only its "Lord". A name stays together ("Jesus H. Christ"). When Qwen numbers a
+  neighbouring line, the phrase is found within two lines either side; a phrase that
+  cannot be placed is dropped.
 - The NO BLASPHEMY rules (`blasphemy_rules.py`, a Python port of the MIT browser
   extension's matcher at commit `959966444de1`, identical to it on 76,024 transcript
   texts) flag irreverent uses of deity names, such as "Oh my God", "Jesus!" or
@@ -471,13 +476,13 @@ Every sensitivity rule also detects blasphemy (`scanner/pipeline/audio_blasphemy
 - When the scan runs Qwen, the blasphemy-only Qwen check (`qwen_blasphemy.py`) asks the
   scan's Qwen model about 40 transcript lines at a time. A returned phrase must contain
   a deity word, and phrases that overlap a rule finding are dropped.
-- Profanity findings labelled with a deity word ("god", "jesus christ") are left to these
-  detectors, so better-profanity no longer flags sincere lines such as "I believe in
-  God".
+- Profanity findings made only of deity words and filler ("god", "oh my god",
+  "goddamn") are left to these detectors, so better-profanity no longer flags sincere
+  lines such as "I believe in God"; "god damn it" and "holy shit" stay as profanity.
 
 Against the films' 241 `blasphemy` tags, the rules alone catch 54.8% at 83.1% precision
 (1.0 false flags/h, almost all real exclamations the dataset left untagged). With Qwen3-VL
-8B they catch 71.0% at 79.4% precision (1.7 false flags/h), costing about 79 s per audio
+8B they catch 68.5% at 81.7% precision (1.4 false flags/h), costing about 79 s per audio
 hour. Provenance records both detectors under the rule's `blasphemy` settings.
 
 The recall and precision above are measured through the scan pipeline: flags narrowed to

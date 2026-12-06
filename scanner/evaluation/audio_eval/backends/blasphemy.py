@@ -4,8 +4,9 @@ Both run Editarr's own scan code: `scanner.pipeline.blasphemy_rules`, the Python
 the MIT NO BLASPHEMY matcher (github.com/thealialexander/blasphemy-filter), and
 `scanner.pipeline.qwen_blasphemy`. Flags carry `tag: "blasphemy"` and `sexual: False`, so
 scoring counts them only when `blasphemy` is a target (see `scoring.on_target_flags`).
-The Qwen backend records every phrase Qwen returns; the scan's deity-word guard is
-applied when its findings are combined (see docs/model-development.md).
+The Qwen backend records every phrase Qwen returns, timed to its deity words as the scan
+times them; the scan's deity-word guard is applied when its findings are combined (see
+docs/model-development.md).
 """
 
 from __future__ import annotations
@@ -17,7 +18,7 @@ from scanner.pipeline.qwen_blasphemy import (
     LINES_PER_BATCH,
     QwenBlasphemyResult,
     ask_batch,
-    phrase_span,
+    locate_phrase,
     transcript_lines,
 )
 
@@ -74,10 +75,15 @@ class QwenBlasphemy(QwenLanguage):
         for first in range(0, len(lines), LINES_PER_BATCH):
             batch = lines[first:first + LINES_PER_BATCH]
             for index, phrase in sorted(ask_batch(self.generate, batch, result).items()):
-                line = batch[index]
-                start, end = phrase_span(line, phrase)
-                flags.append({**_BLASPHEMY, "start": round(start, 3), "end": round(end, 3),
-                              "text": line["text"], "label": f"blasphemy: {phrase}"})
+                located = locate_phrase(batch, index, phrase)
+                if located is None:
+                    continue
+                line, spans = located
+                # Label with the whole phrase so scoring can apply the scan's deity guard.
+                for _label, start, end in spans:
+                    flags.append({**_BLASPHEMY, "start": round(start, 3),
+                                  "end": round(end, 3), "text": line["text"],
+                                  "label": f"blasphemy: {phrase}"})
         self.invalid_lines += result.invalid_lines
         return flags
 

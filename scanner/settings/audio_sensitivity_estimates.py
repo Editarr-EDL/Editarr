@@ -81,14 +81,15 @@ class BlasphemyEstimate(TypedDict):
 
 # Every sensitivity rule's blasphemy detection, against the 241 `blasphemy` tags of the same
 # films: the NO BLASPHEMY rules alone, and with the blasphemy-only Qwen3-VL 8B check (its
-# findings that overlap a rule finding are dropped). Qwen's memory is shared with its
+# findings that overlap a rule finding are dropped), each finding narrowed to its deity
+# words. Qwen's memory is shared with its
 # categorization step.
 BLASPHEMY_ESTIMATES: dict[str, BlasphemyEstimate] = {
     "rules": BlasphemyEstimate(recall=0.548, precision=0.831, false_flags_per_hour=1.0,
                                findings_per_hour=6.0, seconds_per_audio_hour=0.03,
                                memory_mb=1),
-    "rules_and_qwen": BlasphemyEstimate(recall=0.710, precision=0.794,
-                                        false_flags_per_hour=1.7, findings_per_hour=8.1,
+    "rules_and_qwen": BlasphemyEstimate(recall=0.685, precision=0.817,
+                                        false_flags_per_hour=1.4, findings_per_hour=7.6,
                                         seconds_per_audio_hour=79.0, memory_mb=7700),
 }
 

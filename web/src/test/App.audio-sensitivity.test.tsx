@@ -80,10 +80,10 @@ describe("New Scan audio sensitivity", () => {
     const withQwen = { ...capabilities, model_capabilities: [
       ...capabilities.model_capabilities!, { ...capabilities.model_capabilities![0], id: "qwen3_vl" }] };
     // Whisper 340 s/h × 2 h ≈ 11 min; Qwen blasphemy 79 s/h × 2 h ≈ 3 min;
-    // Qwen rating 10 s + (96.2 + 8.1 findings/h) × 2 h × 1.5 s ≈ 5 min.
+    // Qwen rating 10 s + (96.2 + 7.6 findings/h) × 2 h × 1.5 s ≈ 5 min.
     let dialog = await openNewScan(withQwen);
     expect(stat(dialog, "Memory")).toHaveTextContent("~2.6 GBpeak while scanning");
-    expect(dialog).toHaveTextContent("Blasphemy: catches ~71% · ~3 false flags per 2-hour film · NO BLASPHEMY rules and a Qwen check.");
+    expect(dialog).toHaveTextContent("Blasphemy: catches ~69% · ~3 false flags per 2-hour film · NO BLASPHEMY rules and a Qwen check.");
     expect(within(dialog).getByRole("list", { name: "Models in Balanced" })).toHaveTextContent("Qwen blasphemy check");
     expect(dialog).toHaveTextContent("About 19 min for a 2-hour film: transcription ~11 min (Whisper) · detection ~5 s · "
       + "Qwen blasphemy check ~3 min · Qwen rating each finding ~5 min.");

@@ -48,12 +48,16 @@ def test_rules_flag_irreverent_uses_but_not_prayer(text, expected):
     assert [text[start:end] for start, end in find_matches(text)] == expected
 
 
-def test_rule_findings_are_timed_to_the_matched_words():
-    findings = rule_blasphemy_findings([_segment(10.0, "Well, oh my God, look at that")],
-                                       "video-1", padding=0.25)
+def test_rule_findings_cover_only_the_deity_words():
+    findings = rule_blasphemy_findings(
+        [_segment(10.0, "Well, oh my God, look at that"), _segment(20.0, "Jesus H. Christ!")],
+        "video-1", padding=0.25)
 
     assert [(item.label, item.subcategory, item.start_seconds, item.end_seconds)
-            for item in findings] == [("oh my god", McfCategory.blasphemy, 10.75, 13.75)]
+            for item in findings] == [
+        ("god", McfCategory.blasphemy, 12.75, 13.75),
+        ("jesus h christ", McfCategory.blasphemy, 19.75, 22.75),
+    ]
 
 
 def test_deity_profanity_is_left_to_the_blasphemy_detectors():
@@ -64,9 +68,12 @@ def test_deity_profanity_is_left_to_the_blasphemy_detectors():
 
     kept = without_deity_profanity([
         finding("god", "swearing"), finding("goddamn", "swearing"),
-        finding("fuck", "swearing"), finding("oh my god", "blasphemy"),
+        finding("oh my god", "swearing"), finding("thank god", "swearing"),
+        finding("god damn it", "swearing"), finding("holy shit", "vulgarity"),
+        finding("fuck", "swearing"), finding("god", "blasphemy"),
     ])
-    assert [item.label for item in kept] == ["fuck", "oh my god"]
+    # Profanity beside the deity word stays: blasphemy findings now cover only "god"/"holy".
+    assert [item.label for item in kept] == ["god damn it", "holy shit", "fuck", "god"]
 
 
 def test_qwen_check_guards_phrases_and_retries_invalid_batches():
@@ -93,6 +100,37 @@ def test_qwen_check_guards_phrases_and_retries_invalid_batches():
         ("jesus", 0.0, 0.5)]
 
 
+def test_qwen_findings_cover_only_the_deity_word_of_a_whole_line_phrase():
+    segments = [_segment(880.0, "Lord, you must forgive my fellow countrymen.")]
+
+    def generate(prompt, max_tokens):
+        return json.dumps({"matches": [
+            {"id": 0, "phrase": "Lord, you must forgive my fellow countrymen."}]})
+
+    result = detect_blasphemy(segments, generate, "video-1", padding=0.0)
+
+    assert [(item.label, item.start_seconds, item.end_seconds)
+            for item in result.findings] == [("lord", 880.0, 880.5)]
+
+
+def test_qwen_phrases_on_a_misnumbered_line_are_found_nearby_or_dropped():
+    segments = [_segment(0.0, "Coach, lasso."),
+                _segment(5.0, "Lord, you must forgive my fellow countrymen."),
+                _segment(15.0, "Nice to meet you.")]
+
+    def generate(prompt, max_tokens):
+        return json.dumps({"matches": [
+            {"id": 0, "phrase": "Lord, you must forgive my fellow countrymen"},
+            {"id": 2, "phrase": "oh my god"}]})
+
+    result = detect_blasphemy(segments, generate, "video-1", padding=0.0)
+
+    # Qwen numbered line 0, but the phrase is on line 1; "oh my god" is on no line.
+    assert [(item.label, item.start_seconds, item.details)
+            for item in result.findings] == [
+        ("lord", 5.0, "Lord, you must forgive my fellow countrymen.")]
+
+
 def test_qwen_response_parsing():
     assert parse_matches('```json\n{"matches": [{"id": 1, "phrase": "God"}]}\n```', 2) == {
         1: "God"}
@@ -113,7 +151,7 @@ def test_qwen_findings_add_what_the_rules_missed():
     findings, outcome = blasphemy_findings(segments, "video-1", padding=0.0,
                                            qwen_model="qwen", qwen_check=qwen)
     assert outcome == "complete"
-    assert [item.label for item in findings] == ["oh my god", "jesus"]
+    assert [item.label for item in findings] == ["god", "jesus"]
     assert blasphemy_findings(segments, "video-1", padding=0.0, qwen_model=None)[1] == (
         "not_requested")
 
@@ -141,4 +179,4 @@ def test_rule_scans_flag_blasphemy_but_not_sincere_mentions(monkeypatch):
                                 audio_padding_seconds=0.0)
 
     assert [(item.label, item.subcategory.value) for item in findings] == [
-        ("oh my god", "blasphemy")]
+        ("god", "blasphemy")]

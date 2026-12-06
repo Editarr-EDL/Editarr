@@ -50,7 +50,7 @@ export const sensitivityRules: AudioSensitivityRule[] = [
 export const blasphemyEstimates = {
   rules: { recall: 0.548, precision: 0.831, false_flags_per_hour: 1.0, findings_per_hour: 6.0,
     seconds_per_audio_hour: 0.03, memory_mb: 1 },
-  rules_and_qwen: { recall: 0.71, precision: 0.794, false_flags_per_hour: 1.7, findings_per_hour: 8.1,
+  rules_and_qwen: { recall: 0.685, precision: 0.817, false_flags_per_hour: 1.4, findings_per_hour: 7.6,
     seconds_per_audio_hour: 79, memory_mb: 7700 },
 };
 
