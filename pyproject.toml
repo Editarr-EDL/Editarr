@@ -49,6 +49,10 @@ dev = [
 audio_macos = [
     "mlx-whisper>=0.4.0",
 ]
+evaluation = [
+    "model2vec>=0.12",
+    "skops>=0.10",
+]
 
 [project.scripts]
 editarr = "scanner.cli:main"
@@ -58,6 +62,7 @@ editarr-evaluate-subcategorization = "scanner.commands.subcategorization_eval_cl
 editarr-add-video-model-corpus-range = "scanner.commands.video_model_corpus_cli:main"
 editarr-evaluate-credits = "scanner.commands.credits_eval_cli:main"
 editarr-evaluate-folder = "scanner.commands.folder_eval_cli:main"
+editarr-evaluate-audio = "scanner.commands.audio_eval_cli:main"
 
 [build-system]
 requires = ["hatchling==1.32.0"]

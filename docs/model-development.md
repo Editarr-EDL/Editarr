@@ -347,6 +347,69 @@ including symlinks that resolve into them. Reviewer corrections are stored in
 `_results/corrections.json` and applied when the summary is rebuilt. Any other static
 file server shows the viewer read-only.
 
+## Spoken sexual-content evaluation
+
+`editarr-evaluate-audio` (also `python -m scanner.evaluation.audio_eval`) scores
+transcript classifiers against the `sexual_reference` and `profanity` tags of the Movie's
+Explicit Content dataset (`films --tags` chooses others). When a non-sexual language tag
+is a target, every language flag counts, including Qwen's swearing findings. Each film is transcribed once (Apple Speech by
+default), so models differ only in how they classify the same text. Results go to
+`<data root>/_results/audio/` under the same data root as the folder harness.
+
+[`films.json`](../scanner/evaluation/audio_eval/films.json) lists films only. Point
+`films` at the dataset's CSV directory and either a folder of films (matched by title and
+year) or explicit files; `<data root>/audio_films.local.json` can hold the same settings
+(`ground_truth_dir`, `movies_dir`, `films`, and per-film `offsets` in seconds):
+
+```bash
+uv sync --inexact --extra evaluation        # Model2Vec models only
+uv run editarr-evaluate-audio films --ground-truth-dir "research/Movie's Explicit Content" \
+  --movies-dir /path/to/movies             # or --film tt1142988=/path/film.mkv (repeatable)
+uv run editarr-evaluate-audio transcribe    # --transcriber mlx_whisper|whisper
+uv run editarr-evaluate-audio run-all --allow-downloads   # the fast classifiers
+uv run editarr-evaluate-audio run --model qwen3-vl-8b --max-minutes 20 --only tt1142988
+uv run editarr-evaluate-audio align --model enguard-small-32m   # check for offset cuts
+uv run editarr-evaluate-audio summarize
+uv run editarr-evaluate-audio serve         # http://127.0.0.1:8766/_results/audio/index.html
+```
+
+`run --model ID` accepts the named candidates (`uget-sexual-content`, `enguard-tiny-2m`,
+`enguard-tiny-8m`, `enguard-small-32m`), the CobuildX multi-label classifier
+(`cbx-indic-17m` scores its overall `offensive` head; `cbx-indic-17m-sexprof` the higher
+of its `profanity` and `sexual` heads; its network is rebuilt locally so the repository's
+Python loader never runs), Editarr's Qwen language detectors
+(`qwen3-vl-8b`, `qwen3-vl-4b`, `qwen38-27b`, `qwen35-9b`; installed artifacts only), the
+profanity filters as word-list baselines, and any Hugging Face classifier as
+`hf:OWNER/REPO` or `m2v:OWNER/REPO`, with `@LABEL` naming the positive class when it is
+not obvious. Hugging Face weights download only with `--allow-downloads`. Classifiers
+score each transcript sentence (`--max-words`, `--merge-seconds` change the units);
+Qwen runs the scan's own transcript discovery and counts `sexualDialogue`, `innuendo`
+and sex findings, showing its other language findings as "flagged under another
+category". Slow models can score only each film's opening minutes with
+`--max-minutes N` (with `--only IMDB_ID` to pick films); scoring then counts only tags
+whose match window ends inside that range, and the viewer's "Only films every model
+scored" scope compares every model over the same films and minutes. `run-all` starts one
+process per model so each model's peak memory is its own; it records load time,
+inference time, CPU time, peak RSS and, on macOS, peak physical footprint including
+Metal allocations.
+
+Tags are whole seconds on a 6-second grid, so a tag at `start..end` matches flags in
+`[start - 3, end + 9]` (`summarize --tolerance/--grid`). If a local file is a different
+cut, `align --model ID` reports per film the offset at which that model's flags best
+match the tags; set a consistent offset under `offsets` and rerun `films` (results need
+no rerun). Recall counts tagged moments
+with a flag in their window; precision counts flags inside any tagged window. The
+dataset is incomplete for speech, so the "Extra flags" view marks unmatched flags that
+overlap another language or sexual tag. `sexually_suggestive` is not scored by default
+because it describes on-screen behaviour; `films --tags sexual_reference,sexually_suggestive`
+adds it back.
+
+Sentence classifiers and profanity filters flag the same transcript sentences, so they
+can be combined. `ensemble-search` scores every subset, threshold (0.3/0.5/0.7/0.9) and
+"k of n" vote count and prints the best-F1 rules and the recall vs false-flag frontier;
+`ensemble --models a@0.7,b,c --min-votes 2 --id NAME` saves one rule as a result that
+`summarize` and the viewer treat like a model (time is the sum of its members).
+
 ## Closing-credits evaluation
 
 The MTS credits detector has a CC0 authored observation corpus and deterministic generated
