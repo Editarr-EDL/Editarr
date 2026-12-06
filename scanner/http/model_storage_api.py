@@ -133,6 +133,8 @@ def _active_model_backends(db: Session) -> set[str]:
             continue
         if scan.scan_audio and scan.audio_model:
             active.add(scan.audio_model)
+        if scan.scan_audio and scan.audio_filter:
+            active.add(scan.audio_filter)
         if scan.scan_video and scan.video_model:
             active.add(scan.video_model)
         if (

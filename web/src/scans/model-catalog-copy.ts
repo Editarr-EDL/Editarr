@@ -15,6 +15,23 @@ const transcriptReports = ["Timed transcript"];
 const filterReports = ["Suggested mute ranges"];
 const descriptionReports = ["Scene description", "Severity"];
 
+/** Sensitivity rule names, for scans listed without the server's capabilities. */
+export const SENSITIVITY_NAMES: Record<string, string> = {
+  sensitivity_precise: "Precise",
+  sensitivity_careful: "Careful",
+  sensitivity_balanced: "Balanced",
+  sensitivity_thorough: "Thorough",
+  sensitivity_very_thorough: "Very thorough",
+  sensitivity_maximum: "Maximum",
+};
+
+const enguard = (name: string): ModelCopy => ({
+  name,
+  description: "Sexual-content classifier for English prompts (sexual only).",
+  detects: ["Sexual dialogue", "Your Deny words"], reports: filterReports,
+  bestFor: "Fast English sexual-reference checks", badges: ["Classifier", "English"],
+});
+
 export const MODEL_COPY: Record<string, ModelCopy> = {
   whisper: {
     name: "Whisper", variant: "faster-whisper",
@@ -52,6 +69,26 @@ export const MODEL_COPY: Record<string, ModelCopy> = {
     detects: ["Profanity", "Your Deny words"], reports: filterReports,
     bestFor: "Classifier-based checks instead of a word list", badges: ["Classifier"],
   },
+  enguard_tiny_2m: enguard("enguard tiny-guard 2M"),
+  enguard_tiny_8m: enguard("enguard tiny-guard 8M"),
+  enguard_small_32m: enguard("enguard small-guard 32M"),
+  uget_sexual_content: {
+    name: "uget sexual content", variant: "mBERT",
+    description: "Multilingual sexual-content classifier.",
+    detects: ["Sexual dialogue", "Your Deny words"], reports: filterReports,
+    bestFor: "Sexual references beyond English", badges: ["Classifier", "Multilingual"],
+  },
+  cbx_profanity_17m: {
+    name: "CobuildX profanity 17M",
+    description: "Multilingual profanity, insult and sexual classifier.",
+    detects: ["Profanity", "Insults", "Sexual dialogue", "Your Deny words"], reports: filterReports,
+    bestFor: "Few false flags with a small download", badges: ["Classifier", "Multilingual"],
+  },
+  ...Object.fromEntries(Object.entries(SENSITIVITY_NAMES).map(([id, name]) => [id, {
+    name, variant: "sensitivity",
+    description: "Several transcript detectors vote on each sentence.",
+    detects: ["Profanity", "Sexual dialogue", "Your Deny words"], reports: filterReports, badges: [],
+  }])),
   qwen: {
     name: "Qwen", variant: "multilingual",
     description: "Checks the transcript for profanity and blasphemy in any language and rates each finding.",

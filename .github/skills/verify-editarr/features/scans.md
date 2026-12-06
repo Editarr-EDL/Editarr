@@ -88,7 +88,10 @@ At both 1440x900 and 320x900, the helper performs these checks.
    selects the recommended entry (else the first). The simulated Linux host has
    no MLX, so NudeNet stays the video default and every Qwen3-VL row is
    unavailable. The **About the Severity and Description model** button must show
-   the helper text. Then select audio stream `2` and choose `whisper`,
+   the helper text. Then select audio stream `2`. A fresh account's Audio section
+   opens on the **Simple** tab of the **Audio settings** tab list with the
+   **Sensitivity** slider at `Balanced` (captured as `scan-<mode>-simple-<width>`);
+   switch to **Advanced** (remembered per account) and choose `whisper`,
    `better_profanity`, and `nudenet` (video) or `d1-3b` (combined) from their
    listboxes. Expand **Advanced video settings** (collapsed by default) and set
    six representative frames and a two-second join gap where applicable. Choose

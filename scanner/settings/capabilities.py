@@ -13,6 +13,9 @@ from typing import Literal
 from scanner.models import ModelCapability, ModelDownloadState
 from scanner.runtime.apple_speech.helper import MINIMUM_MACOS
 
+from .audio_sensitivity import SENTENCE_FILTER_IDS
+from .audio_sensitivity_capabilities import DISPLAY_NAMES as SENTENCE_FILTER_DISPLAY_NAMES
+from .audio_sensitivity_capabilities import sentence_filter_capabilities
 from .model_runtime import (
     CapabilityEnvironment as CapabilityEnvironment,
 )
@@ -47,6 +50,7 @@ SUPPORTED_AUDIO_FILTERS = (
     "glin_profanity",
     "alt_profanity_check",
     "qwen",
+    *SENTENCE_FILTER_IDS,
 )
 SUPPORTED_AUDIO_FILTER_SELECTIONS = SUPPORTED_AUDIO_FILTERS + ("alt-profanity-check",)
 FALLBACK_VIDEO_MODEL = "nudenet"
@@ -88,6 +92,7 @@ DISPLAY_NAMES = {
     QWEN38_27B_VIDEO_MODEL: "Qwen3.8-27B",
     "d1-3b": "d1-3B",
     "qwen3_vl": "Qwen enrichment",
+    **SENTENCE_FILTER_DISPLAY_NAMES,
 }
 QWEN_MODEL_DISPLAY_NAMES = {
     "qwen3-vl-8b-instruct-4bit": "Qwen3-VL 8B",
@@ -308,6 +313,16 @@ def model_capabilities(
         ),
         _d1_capability(environment, standard),
     ]
+    capabilities.extend(
+        sentence_filter_capabilities(
+            environment,
+            standard,
+            lambda backend_id, reason: _capability(
+                backend_id, "audio", available=False, reason=reason
+            ),
+            capabilities,
+        )
+    )
 
     if target_failure:
         qwen = _capability("qwen3_vl", "enrichment", available=False, reason=target_failure)

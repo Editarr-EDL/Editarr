@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import "../styles/model-picker.css";
 import { popupHost, useAnchoredPopup } from "../ui/use-anchored-popup";
 import { ModelBadges } from "./model-badges";
+import { ModelEstimate } from "./model-estimate";
 import type { ModelOption } from "./model-catalog";
 import { ModelPickerList, revealActiveOption } from "./model-picker-list";
 import { statusView } from "./model-status";
@@ -74,6 +75,7 @@ export function ModelPicker({ label, options, value, onChange, disabled = false,
       <div id={summaryId} className="model-picker-summary">
         <span className="model-picker-name">{name}{selected?.variant && <span className="model-picker-variant"> {selected.variant}</span>}</span>
         {selected && <span className="model-picker-description">{selected.description}</span>}
+        {selected?.estimate && <ModelEstimate estimate={selected.estimate} />}
         {selected && status && <ModelBadges option={selected}>
           <span className="model-picker-badge" data-kind="status" data-tone={status.tone}>{status.chip}</span>
         </ModelBadges>}

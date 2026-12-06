@@ -362,7 +362,6 @@ year) or explicit files; `<data root>/audio_films.local.json` can hold the same 
 (`ground_truth_dir`, `movies_dir`, `films`, and per-film `offsets` in seconds):
 
 ```bash
-uv sync --inexact --extra evaluation        # Model2Vec models only
 uv run editarr-evaluate-audio films --ground-truth-dir "research/Movie's Explicit Content" \
   --movies-dir /path/to/movies             # or --film tt1142988=/path/film.mkv (repeatable)
 uv run editarr-evaluate-audio transcribe    # --transcriber mlx_whisper|whisper
@@ -409,6 +408,46 @@ can be combined. `ensemble-search` scores every subset, threshold (0.3/0.5/0.7/0
 "k of n" vote count and prints the best-F1 rules and the recall vs false-flag frontier;
 `ensemble --models a@0.7,b,c --min-votes 2 --id NAME` saves one rule as a result that
 `summarize` and the viewer treat like a model (time is the sum of its members).
+
+### Shipped sentence filters and sensitivity rules
+
+The evaluated classifiers ship as audio filters, loaded and scored by the same code the
+harness runs (`scanner/pipeline/audio_classifiers.py`, `audio_cbx.py`, and the sentence
+units in `audio_units.py`). Their weights are pinned in the model manifest and download
+on first use. A scan splits the transcript into sentences, scores each sentence, and
+stores one Language finding per flagged sentence: labelled with the profane word when a
+word-list member found one, otherwise `sexual reference` (`sexualDialogue`), or
+`offensive language` (`vulgarity`) when CobuildX's `sexual` head is below its
+`profanity` head. Deny words still add findings as before.
+
+| Filter id | Model | Threshold |
+| --- | --- | ---: |
+| `enguard_tiny_2m`, `enguard_tiny_8m` | enguard tiny-guard 2M / 8M (Model2Vec, `FAIL` class) | 0.3 |
+| `enguard_small_32m` | enguard small-guard 32M (Model2Vec, `FAIL` class) | 0.4 |
+| `uget_sexual_content` | uget sexual_content_dection (mBERT, class 1, 128 tokens) | 0.9 |
+| `cbx_profanity_17m` | CobuildX indic profanity 17M (`offensive` head) | 0.8 |
+
+The New Scan dialog's Simple mode offers six *sensitivity rules*
+(`scanner/settings/audio_sensitivity.py`), chosen from the ensemble frontier. A sentence
+is flagged when at least `min_votes` members flag it; word-list members vote with their
+own yes/no on the sentence text.
+
+| Rule id | min votes | Members (filter@threshold) | Recall | Precision | False flags/h |
+| --- | ---: | --- | ---: | ---: | ---: |
+| `sensitivity_precise` | 3 | enguard 2M@0.7, enguard 32M@0.5, uget@0.9, CobuildX@0.1, better-profanity, glin-profanity, alt-profanity-check | 85.1% | 81.0% | 11.1 |
+| `sensitivity_careful` | 2 | enguard 2M@0.5, enguard 8M@0.3, CobuildX@0.3, better-profanity, alt-profanity-check | 88.0% | 69.9% | 23.0 |
+| `sensitivity_balanced` (default) | 1 | enguard 2M@0.5, enguard 8M@0.7, CobuildX@0.7, better-profanity | 90.0% | 60.0% | 40.2 |
+| `sensitivity_thorough` | 1 | enguard 8M@0.3, uget@0.9, CobuildX@0.7, better-profanity | 92.1% | 51.0% | 70.9 |
+| `sensitivity_very_thorough` | 1 | enguard 2M@0.3, enguard 8M@0.3, CobuildX@0.3, better-profanity, glin-profanity, alt-profanity-check | 94.0% | 41.7% | 129.6 |
+| `sensitivity_maximum` | 1 | enguard 2M/8M/32M@0.1, uget@0.9, CobuildX@0.1, better-profanity, glin-profanity | 95.8% | 33.0% | 311.0 |
+
+These figures come from 12 films (25.8 h, 1,506 tagged moments: 369 `sexual_reference`
+and 1,137 `profanity`) transcribed by Apple Speech. They are published, with memory and
+time, by `GET /api/capabilities` (`audio_filter_estimates`, `audio_sensitivity`) from
+`scanner/settings/audio_sensitivity_estimates.py`; update that file and
+`SENSITIVITY_RULES_VERSION` when a rule changes. Each rule id owns its members' manifest
+artifacts, so its download state covers every member, and scan provenance records the
+rule's members, thresholds and version under the `audio_scan` stage settings.
 
 ## Closing-credits evaluation
 

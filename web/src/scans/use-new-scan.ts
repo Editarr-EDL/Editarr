@@ -5,7 +5,9 @@ import { startCreditsDetection } from "../api/api-reviews";
 import type { ScanCapabilities } from "../api/api-system-types";
 import type { ScanOptions } from "../api/api-scan-types";
 import { validateDisplayName } from "../shared/name-validation";
+import { isSensitivityRule } from "./model-catalog";
 import { resolveModelChoice } from "./model-options";
+import { useAudioSensitivity } from "./use-audio-sensitivity";
 import { useAudioTracks } from "./use-audio-tracks";
 import type { useVerificationAudioScan } from "./use-verification-audio-scan";
 
@@ -40,6 +42,7 @@ export function useNewScan({ itemId, mediaSourceId, mayScan, verificationAudio, 
   const [qwenSummariesPerSegment, setQwenSummariesPerSegment] = useState(4);
   const [qwenSegmentJoinGapSeconds, setQwenSegmentJoinGapSeconds] = useState(3);
   const [capabilities, setCapabilities] = useState<ScanCapabilities | null>(null);
+  const sensitivity = useAudioSensitivity(capabilities);
   const [adding, setAdding] = useState(false);
   const [submitError, setSubmitError] = useState<SubmitError | null>(null);
   const audioTracks = useAudioTracks({ item_id: itemId, media_source_id: mediaSourceId },
@@ -57,12 +60,10 @@ export function useNewScan({ itemId, mediaSourceId, mayScan, verificationAudio, 
           ? next.audio_models[0].id
           : current
       ));
-      setAudioFilter((current) => (
-        next.audio_filters.length > 0
-        && !next.audio_filters.some((filter) => filter.id === current)
-          ? next.audio_filters[0].id
-          : current
-      ));
+      setAudioFilter((current) => {
+        const filters = next.audio_filters.filter((filter) => !isSensitivityRule(filter.id, next));
+        return filters.length > 0 && !filters.some((filter) => filter.id === current) ? filters[0].id : current;
+      });
       setVideoModel((current) => resolveModelChoice(current, next.video_models));
       setQwenModel((current) => resolveModelChoice(current, next.qwen_models));
     }).catch(() => onMessage("Unable to load scan options."));
@@ -109,7 +110,7 @@ export function useNewScan({ itemId, mediaSourceId, mayScan, verificationAudio, 
       name: scanName.normalized,
       scan_audio: scanAudio,
       audio_model: scanAudio ? audioModel : null,
-      audio_filter: scanAudio ? audioFilter : null,
+      audio_filter: scanAudio ? (sensitivity.mode === "simple" ? sensitivity.rule : audioFilter) : null,
       audio_selection: scanAudio ? audioTracks.selection : undefined,
       scan_video: scanVideo,
       ...(scanVideo ? (videoModel ? { video_model: videoModel } : {}) : { video_model: null }),
@@ -134,7 +135,7 @@ export function useNewScan({ itemId, mediaSourceId, mayScan, verificationAudio, 
   return {
     open, openForm, close, submit, capabilities, adding, submitError, clearError: () => setSubmitError(null),
     scanType, setScanType, scanAudio, scanVideo, audioTracks, needsAudioTrackRefresh, refreshAudioTracks,
-    audioModel, setAudioModel, audioFilter, setAudioFilter, videoModel, setVideoModel, qwenModel, setQwenModel,
+    audioModel, setAudioModel, audioFilter, setAudioFilter, sensitivity, videoModel, setVideoModel, qwenModel, setQwenModel,
     video: {
       coarseScanEnabled, setCoarseScanEnabled, coarseScanInterval, setCoarseScanInterval,
       qwenSummariesPerSegment, setQwenSummariesPerSegment, qwenSegmentJoinGapSeconds, setQwenSegmentJoinGapSeconds,

@@ -147,6 +147,11 @@ def test_bundled_manifest_is_exhaustive_pinned_and_records_licenses():
         "qwen35-9b-4bit",
         "shieldstral-3b-int8",
         "d1-3b",
+        "enguard-tiny-guard-2m",
+        "enguard-tiny-guard-8m",
+        "enguard-small-guard-32m",
+        "uget-sexual-content",
+        "cbx-indic-profanity-17m",
     } == {item.id for item in downloaded}
     assert all(item.revision and len(item.revision) == 40 for item in downloaded)
     assert all(item.files and item.expected_size > 0 for item in downloaded)
@@ -168,15 +173,16 @@ def test_bundled_manifest_is_exhaustive_pinned_and_records_licenses():
         "glin-profanity-package-data",
         "alt-profanity-check-package-data",
     }
+    # Each word list's own filter comes first; sensitivity rules that use it follow.
     assert {
-        item.id: (item.backend_ids, item.package, item.license.spdx)
+        item.id: (item.backend_ids[0], item.package, item.license.spdx)
         for item in declared.artifacts
         if item.id in profanity_artifacts
     } == {
-        "better-profanity-package-data": (("better_profanity",), "better-profanity", "MIT"),
-        "glin-profanity-package-data": (("glin_profanity",), "glin-profanity", "MIT"),
+        "better-profanity-package-data": ("better_profanity", "better-profanity", "MIT"),
+        "glin-profanity-package-data": ("glin_profanity", "glin-profanity", "MIT"),
         "alt-profanity-check-package-data": (
-            ("alt_profanity_check",),
+            "alt_profanity_check",
             "alt-profanity-check",
             "MIT",
         ),

@@ -5,7 +5,7 @@ import {
 } from "react";
 import { fetchScanReferences, renameScan } from "../api/api-scans";
 import { audioTrackLabel } from "./audio-track-field";
-import { MODEL_COPY } from "./model-catalog-copy";
+import { MODEL_COPY, SENSITIVITY_NAMES } from "./model-catalog-copy";
 import { ShareAction } from "./sharing-dialog";
 import { usePrincipal } from "../auth/auth-gate";
 import { scanActionAllowed } from "./scan-access";
@@ -71,6 +71,9 @@ export function ScanProgressDetails({ scan, now }: { scan: ScanQueueItem; now: n
   </div>;
 }
 
+/** Word-list filters keep their package ids in scan history, as before named filters existed. */
+const LEGACY_FILTER_IDS = new Set(["better_profanity", "glin_profanity", "alt_profanity_check"]);
+
 function scanAnalysisDetails(scan: Scan | ScanQueueItem): string {
   if (scan.manual) return "Human-authored audio and video filters";
   if (scan.scan_mode === "credits_detection") {
@@ -81,9 +84,12 @@ function scanAnalysisDetails(scan: Scan | ScanQueueItem): string {
   }
   const qwenModel = scan.qwen_model ?? "qwen3-vl-8b-instruct-4bit";
   const qwenName = MODEL_COPY[qwenModel]?.name ?? qwenModel;
-  const audioFilter = scan.audio_filter === "qwen" ? qwenName : scan.audio_filter || "better_profanity";
+  const filterId = scan.audio_filter || "better_profanity";
+  const audioFilter = filterId === "qwen" ? `${qwenName} filter`
+    : SENSITIVITY_NAMES[filterId] ? `${SENSITIVITY_NAMES[filterId]} sensitivity`
+      : `${LEGACY_FILTER_IDS.has(filterId) ? filterId : MODEL_COPY[filterId]?.name ?? filterId} filter`;
   const analyses = [
-    scan.scan_audio ? `${scan.audio_model || "whisper"} transcriber · ${audioFilter} filter` : null,
+    scan.scan_audio ? `${scan.audio_model || "whisper"} transcriber · ${audioFilter}` : null,
     scan.scan_audio ? (scan.analyzed_audio_selection
       ? `Analyzed audio: ${audioTrackLabel(scan.analyzed_audio_selection.track)}`
       : scan.requested_audio_selection && ["queued", "scanning", "orphaned", "pausing", "paused", "cancelling"].includes(scan.status)

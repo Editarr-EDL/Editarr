@@ -1,8 +1,8 @@
-import type { ModelCapability, ScanCapabilities, ScanModelCapability } from "../api/api-system-types";
+import type { AudioFilterEstimate, ModelCapability, ScanCapabilities, ScanModelCapability } from "../api/api-system-types";
 import { fallbackCopy, MODEL_COPY } from "./model-catalog-copy";
 import { defaultModelId } from "./model-options";
 
-export type ModelRole = "transcriber" | "filter" | "video" | "severity";
+export type ModelRole = "transcriber" | "filter" | "sensitivity" | "video" | "severity";
 export type ModelStatus =
   | { kind: "built_in" }
   | { kind: "ready"; bytesTotal: number | null }
@@ -24,12 +24,28 @@ export interface ModelOption {
   isDefault: boolean;
   available: boolean;
   status: ModelStatus;
+  /** Measured recall, precision and cost, for audio filters and sensitivity rules. */
+  estimate?: AudioFilterEstimate;
+}
+
+/** Sensitivity rule ids in slider order; the backend lists them in `audio_filters` beside single filters. */
+export const SENSITIVITY_RULE_IDS = ["sensitivity_precise", "sensitivity_careful", "sensitivity_balanced",
+  "sensitivity_thorough", "sensitivity_very_thorough", "sensitivity_maximum"];
+
+/** Whether an `audio_filters` id is a Simple-mode sensitivity rule rather than a single filter. */
+export function isSensitivityRule(id: string, capabilities?: ScanCapabilities | null): boolean {
+  return id.startsWith("sensitivity_") || Boolean(capabilities?.audio_sensitivity?.rules.some((rule) => rule.id === id));
 }
 
 /** Each role's selectable list and the backend ids it may hold, in the backend's selection order. */
 const ROLES: Record<ModelRole, { list: keyof Pick<ScanCapabilities, "audio_models" | "audio_filters" | "video_models" | "qwen_models">; ids: string[] }> = {
   transcriber: { list: "audio_models", ids: ["whisper", "mlx_whisper", "apple_speech"] },
-  filter: { list: "audio_filters", ids: ["better_profanity", "glin_profanity", "alt_profanity_check", "qwen"] },
+  filter: {
+    list: "audio_filters",
+    ids: ["better_profanity", "glin_profanity", "alt_profanity_check", "enguard_tiny_2m", "enguard_tiny_8m",
+      "enguard_small_32m", "uget_sexual_content", "cbx_profanity_17m", "qwen"],
+  },
+  sensitivity: { list: "audio_filters", ids: SENSITIVITY_RULE_IDS },
   video: {
     list: "video_models",
     ids: ["qwen3-vl-8b", "qwen3-vl-4b", "qwen38-27b", "nudenet", "image_safety_gate", "siglip2_moderation_nsfw",
@@ -111,8 +127,16 @@ function joinCapabilities(role: ModelRole, id: string, byId: Map<string, ModelCa
   return { availability: byId.get(id), download: byId.get(id) };
 }
 
+/** The measured estimate for a filter or rule id, from `audio_filter_estimates` or the rule itself. */
+function estimateFor(role: ModelRole, id: string, capabilities: ScanCapabilities): AudioFilterEstimate | undefined {
+  if (role === "filter") return capabilities.audio_filter_estimates?.[id];
+  if (role === "sensitivity") return capabilities.audio_sensitivity?.rules.find((rule) => rule.id === id)?.estimate;
+  return undefined;
+}
+
 /**
- * Build picker options for one role from ScanCapabilities. Offered models come from the role's list;
+ * Build picker options for one role from ScanCapabilities. Offered models come from the role's list
+ * (the filter and sensitivity roles split `audio_filters` into single filters and voting rules);
  * `model_capabilities` adds availability, download state and size, plus the role's unavailable models
  * with readable reasons. `defaultId` overrides which option is marked Default. For the filter role,
  * `qwenModelId` is the selected description model, whose artifact the Qwen filter downloads and loads;
@@ -122,7 +146,9 @@ export function buildModelOptions(role: ModelRole, capabilities: ScanCapabilitie
   options: { defaultId?: string; qwenModelId?: string } = {}): ModelOption[] {
   if (!capabilities) return [];
   const { list, ids } = ROLES[role];
-  const offered: ScanModelCapability[] = capabilities[list] ?? [];
+  const rule = (id: string) => isSensitivityRule(id, capabilities);
+  const offered: ScanModelCapability[] = (capabilities[list] ?? []).filter((model) =>
+    role === "sensitivity" ? rule(model.id) : role !== "filter" || !rule(model.id));
   const byId = new Map((capabilities.model_capabilities ?? []).map((item) => [item.id, item]));
   const offeredIds = new Set(offered.map((model) => model.id));
   const defaultId = options.defaultId ?? defaultModelId(offered);
@@ -136,6 +162,7 @@ export function buildModelOptions(role: ModelRole, capabilities: ScanCapabilitie
     const available = offeredIds.has(model.id) && joined.availability?.availability !== "unavailable";
     const copy = MODEL_COPY[model.id] ?? fallbackCopy(model.display_name);
     const reasonId = role === "severity" ? SEVERITY_ENRICHMENT : model.id;
+    const estimate = estimateFor(role, model.id, capabilities);
     return {
       id: model.id,
       ...copy,
@@ -144,6 +171,7 @@ export function buildModelOptions(role: ModelRole, capabilities: ScanCapabilitie
       available,
       status: available ? downloadStatus(joined.download)
         : { kind: "unavailable", reason: unavailableReasonText(joined.availability?.reason ?? null, reasonId) },
+      ...(estimate ? { estimate } : {}),
     };
   });
 }

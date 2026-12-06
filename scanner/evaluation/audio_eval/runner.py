@@ -16,11 +16,11 @@ from typing import Any
 
 from scanner.evaluation.folder_eval.backends import configure_model_downloads
 from scanner.evaluation.folder_eval.run_lock import model_lock
+from scanner.pipeline.audio_units import MAX_WORDS, transcript_units
 
 from .backends import create_backend, result_id
 from .paths import AudioLayout, MissingInput, read_json, write_json
 from .resources import RunTracker
-from .units import MAX_WORDS, transcript_units
 
 log = logging.getLogger(__name__)
 

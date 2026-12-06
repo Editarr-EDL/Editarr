@@ -23,10 +23,10 @@ from scanner.evaluation.audio_eval.sources import (
 )
 from scanner.evaluation.audio_eval.summary import summarize
 from scanner.evaluation.audio_eval.transcripts import DEFAULT_TRANSCRIBER, transcribe_film
-from scanner.evaluation.audio_eval.units import MAX_WORDS
 from scanner.evaluation.audio_eval.viewer_install import install_viewer
 from scanner.evaluation.folder_eval.paths import default_data_root
 from scanner.evaluation.folder_eval.run_lock import ModelBusy
+from scanner.pipeline.audio_units import MAX_WORDS
 
 log = logging.getLogger("audio_eval")
 # Qwen runs near real time (or slower), so it is scored separately with --max-minutes.

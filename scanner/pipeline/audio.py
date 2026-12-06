@@ -17,6 +17,7 @@ from scanner.evaluation.subcategorization import subcategorize_detector_label
 from scanner.model_acquisition import acquire_backend
 from scanner.models import FindingCreate, McfCategoryFamily, Severity
 from scanner.runtime.runtime_support import resolve_ffmpeg
+from scanner.settings.audio_sensitivity import SENTENCE_FILTER_IDS
 from scanner.settings.capabilities import (
     APPLE_SPEECH_MODEL,
     DEFAULT_QWEN_MODEL,
@@ -44,6 +45,7 @@ from .audio_filters import (
 from .audio_filters import (
     _load_glin_detector as _load_glin_detector,
 )
+from .audio_sentence_filters import sentence_filter_findings
 from .audio_timing import audio_playback_offset as audio_playback_offset
 from .audio_tracks import AUDIO_PCM_OPTIONS, AudioTrackSelection, probe_audio_tracks
 from .audio_transcription import (
@@ -308,9 +310,10 @@ def scan_audio(
     selected_filter = _AUDIO_FILTER_ALIASES.get(requested_filter, requested_filter)
     if selected_filter == "qwen":
         qwen_model = qwen_model or DEFAULT_QWEN_MODEL
+    # Qwen and sentence filters judge whole transcripts; only Deny words match per word.
     contains_profanity = (
         (lambda _text: False)
-        if selected_filter == "qwen"
+        if selected_filter == "qwen" or selected_filter in SENTENCE_FILTER_IDS
         else _audio_filter_detector(selected_filter)
     )
     _runtime_allow_unused, runtime_deny = effective_audio_filter_words([], deny_words)
@@ -409,6 +412,12 @@ def scan_audio(
                 details=detection.text,
                 source="audio",
             )
+        )
+    if selected_filter in SENTENCE_FILTER_IDS:
+        findings += sentence_filter_findings(
+            transcript_segments, selected_filter, video_id, padding=padding,
+            progress_callback=progress_callback, progress_fraction=0.8 if qwen_model else 1.0,
+            should_cancel=should_cancel,
         )
     if qwen_model:
         findings = categorize_language_findings(

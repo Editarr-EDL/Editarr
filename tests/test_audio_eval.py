@@ -5,7 +5,6 @@ import pytest
 
 from scanner.evaluation.audio_eval import runner
 from scanner.evaluation.audio_eval.backends.base import AudioBackend, unit_flags
-from scanner.evaluation.audio_eval.backends.text_classifiers import positive_index
 from scanner.evaluation.audio_eval.paths import AudioLayout, write_json
 from scanner.evaluation.audio_eval.scoring import score_film
 from scanner.evaluation.audio_eval.sources import (
@@ -14,8 +13,8 @@ from scanner.evaluation.audio_eval.sources import (
     resolve_sources,
 )
 from scanner.evaluation.audio_eval.summary import summarize
-from scanner.evaluation.audio_eval.units import transcript_units
-from scanner.evaluation.folder_eval.backends import BackendUnavailable
+from scanner.pipeline.audio_classifiers import positive_index
+from scanner.pipeline.audio_units import transcript_units
 
 
 def _film(events, context=()):
@@ -96,7 +95,7 @@ def test_positive_label_selection(labels, explicit, expected):
 
 
 def test_ambiguous_multiclass_labels_need_an_explicit_choice():
-    with pytest.raises(BackendUnavailable):
+    with pytest.raises(ValueError):
         positive_index(["a", "b", "c"], None)
 
 

@@ -13,7 +13,9 @@ plugin—to use during playback. Editarr never modifies your media files.
 - **Jellyfin sign-in.** Everyone signs in with their Jellyfin account, by
   password or Quick Connect. Each person sees only the libraries Jellyfin lets
   them see.
-- **Local AI scans.** Audio scans transcribe speech and flag profanity, and the
+- **Local AI scans.** Audio scans transcribe speech and flag profanity and
+  sexual references with a **Sensitivity** setting, from Precise (fewer false
+  flags) to Maximum (catches the most), or a single word list or classifier; the
   optional **Qwen (multilingual)** filter finds profanity and blasphemy in any
   language. Visual scans flag unsafe imagery. **Credits** scans find where the
   closing credits start. Scans run in a queue with progress and cancellation,

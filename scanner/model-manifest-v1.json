@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "manifest_version": "2026.09.18",
+  "manifest_version": "2026.12.05",
   "artifacts": [
     {
       "id": "faster-whisper-base",
@@ -346,6 +346,97 @@
       ]
     },
     {
+      "id": "enguard-tiny-guard-2m",
+      "backend_ids": ["enguard_tiny_2m", "sensitivity_precise", "sensitivity_careful", "sensitivity_balanced", "sensitivity_very_thorough", "sensitivity_maximum"],
+      "backend_version": "tiny-guard-2m",
+      "distribution": "huggingface",
+      "repository": "enguard/tiny-guard-2m-en-prompt-sexual-content-binary-moderation",
+      "revision": "26367b5db4ce22534b8030dbbec05a991f48712f",
+      "required_patterns": ["config.json", "model.safetensors", "modules.json", "pipeline.skops", "tokenizer.json"],
+      "source_url": "https://huggingface.co/enguard/tiny-guard-2m-en-prompt-sexual-content-binary-moderation",
+      "license": {"spdx": "MIT", "status": "declared", "url": "https://huggingface.co/enguard/tiny-guard-2m-en-prompt-sexual-content-binary-moderation/blob/26367b5db4ce22534b8030dbbec05a991f48712f/README.md"},
+      "files": [
+        {"path": "config.json", "size": 97, "git_blob_sha1": "3ff1499656fb5429eea0261843b051f29290aaa3"},
+        {"path": "model.safetensors", "size": 7913736, "sha256": "cdd5bd8f2dd969d31f908b9cdcce26ef3355a7ff8a3c2bec12ecd0592ebc8bce"},
+        {"path": "modules.json", "size": 278, "git_blob_sha1": "87267c74884fa9da7667436a871449167532bca2"},
+        {"path": "pipeline.skops", "size": 1027761, "sha256": "d3eff72c7aae9e33d8d87d9a0ae625f32279f0c63b8c09ffcafdb04885fa3245"},
+        {"path": "tokenizer.json", "size": 446303, "git_blob_sha1": "9257e8e50b16d85cb60ffaa0f84249c26e74712a"}
+      ]
+    },
+    {
+      "id": "enguard-tiny-guard-8m",
+      "backend_ids": ["enguard_tiny_8m", "sensitivity_careful", "sensitivity_balanced", "sensitivity_thorough", "sensitivity_very_thorough", "sensitivity_maximum"],
+      "backend_version": "tiny-guard-8m",
+      "distribution": "huggingface",
+      "repository": "enguard/tiny-guard-8m-en-prompt-sexual-content-binary-moderation",
+      "revision": "be2276102fc96d1877882bec97df4450d8f82f32",
+      "required_patterns": ["config.json", "model.safetensors", "modules.json", "pipeline.skops", "tokenizer.json"],
+      "source_url": "https://huggingface.co/enguard/tiny-guard-8m-en-prompt-sexual-content-binary-moderation",
+      "license": {"spdx": "MIT", "status": "declared", "url": "https://huggingface.co/enguard/tiny-guard-8m-en-prompt-sexual-content-binary-moderation/blob/be2276102fc96d1877882bec97df4450d8f82f32/README.md"},
+      "files": [
+        {"path": "config.json", "size": 97, "git_blob_sha1": "3ff1499656fb5429eea0261843b051f29290aaa3"},
+        {"path": "model.safetensors", "size": 30591248, "sha256": "ba946f668ca869af589134228174af9173f5a4ef8186e500302e779fb666852a"},
+        {"path": "modules.json", "size": 278, "git_blob_sha1": "87267c74884fa9da7667436a871449167532bca2"},
+        {"path": "pipeline.skops", "size": 5619450, "sha256": "e31d1f5510f1bddb1e01050bb43ab6899fcedf93b304180211689f99e8a83bca"},
+        {"path": "tokenizer.json", "size": 446303, "git_blob_sha1": "9257e8e50b16d85cb60ffaa0f84249c26e74712a"}
+      ]
+    },
+    {
+      "id": "enguard-small-guard-32m",
+      "backend_ids": ["enguard_small_32m", "sensitivity_precise", "sensitivity_maximum"],
+      "backend_version": "small-guard-32m",
+      "distribution": "huggingface",
+      "repository": "enguard/small-guard-32m-en-prompt-sexual-content-binary-moderation",
+      "revision": "81b0fa010673b5b8df71b3821649c18be130058b",
+      "required_patterns": ["config.json", "model.safetensors", "modules.json", "pipeline.skops", "tokenizer.json"],
+      "source_url": "https://huggingface.co/enguard/small-guard-32m-en-prompt-sexual-content-binary-moderation",
+      "license": {"spdx": "MIT", "status": "declared", "url": "https://huggingface.co/enguard/small-guard-32m-en-prompt-sexual-content-binary-moderation/blob/81b0fa010673b5b8df71b3821649c18be130058b/README.md"},
+      "files": [
+        {"path": "config.json", "size": 97, "git_blob_sha1": "b2dd7fb5994d5f23fd835dd74969450759c17370"},
+        {"path": "model.safetensors", "size": 129967700, "sha256": "8a92ba8b3af76502e2eceda233e75284c233ba3747be2ff2f77c95dc5b3a0f24"},
+        {"path": "modules.json", "size": 278, "git_blob_sha1": "87267c74884fa9da7667436a871449167532bca2"},
+        {"path": "pipeline.skops", "size": 14817508, "sha256": "50ea4a5933101d162fdd8b8073fbf841ebf03f43e09e95af1319ed38bb8ddb27"},
+        {"path": "tokenizer.json", "size": 987283, "git_blob_sha1": "f54633bbeee1802b4aae9dc574ad7acdc840fa38"}
+      ]
+    },
+    {
+      "id": "uget-sexual-content",
+      "backend_ids": ["uget_sexual_content", "sensitivity_precise", "sensitivity_thorough", "sensitivity_maximum"],
+      "backend_version": "sexual_content_dection",
+      "distribution": "huggingface",
+      "repository": "uget/sexual_content_dection",
+      "revision": "4250d8baf806342168a0661152e2a98a890aab64",
+      "required_patterns": ["config.json", "model.safetensors", "special_tokens_map.json", "tokenizer.json", "tokenizer_config.json", "vocab.txt"],
+      "source_url": "https://huggingface.co/uget/sexual_content_dection",
+      "license": {"spdx": "MIT", "status": "declared", "url": "https://huggingface.co/uget/sexual_content_dection/blob/4250d8baf806342168a0661152e2a98a890aab64/README.md"},
+      "files": [
+        {"path": "config.json", "size": 895, "git_blob_sha1": "08c74de4efcf326fc7686e3e9f61327fe1cbe7a6"},
+        {"path": "model.safetensors", "size": 711443456, "sha256": "5f6e8df6dd795949b6654a2e97112ebc9b93e51f1039c5c174e0730703071aaf"},
+        {"path": "special_tokens_map.json", "size": 125, "git_blob_sha1": "a8b3208c2884c4efb86e49300fdd3dc877220cdf"},
+        {"path": "tokenizer.json", "size": 2919362, "git_blob_sha1": "21f54a4b56685f29358f3a8de1f5b8d827357d07"},
+        {"path": "tokenizer_config.json", "size": 1191, "git_blob_sha1": "ecd1353b9d122e02abcfb6014ec43fea7a80fcff"},
+        {"path": "vocab.txt", "size": 995526, "git_blob_sha1": "e837bab60a5d204e29622d127c2dafe508aa0731"}
+      ]
+    },
+    {
+      "id": "cbx-indic-profanity-17m",
+      "backend_ids": ["cbx_profanity_17m", "sensitivity_precise", "sensitivity_careful", "sensitivity_balanced", "sensitivity_thorough", "sensitivity_very_thorough", "sensitivity_maximum"],
+      "backend_version": "cbx-indic-profanity-detector-17M",
+      "distribution": "huggingface",
+      "repository": "CobuildX-AI/cbx-indic-profanity-detector-17M",
+      "revision": "aee0ee69912ce595cb472e4ed61834a968341142",
+      "required_patterns": ["config.json", "model.safetensors", "profanity_config.json", "tokenizer.json", "tokenizer_config.json"],
+      "source_url": "https://huggingface.co/CobuildX-AI/cbx-indic-profanity-detector-17M",
+      "license": {"spdx": "Apache-2.0", "status": "declared", "url": "https://huggingface.co/CobuildX-AI/cbx-indic-profanity-detector-17M/blob/aee0ee69912ce595cb472e4ed61834a968341142/LICENSE"},
+      "files": [
+        {"path": "config.json", "size": 1477, "git_blob_sha1": "05493f5ac8fb04f5326359bc2de17ce82760bec7"},
+        {"path": "model.safetensors", "size": 66714788, "sha256": "d922feece62de70d8d048cc2af5c31d354fde9b8a73f4d34ff6f6668c3f0e7ce"},
+        {"path": "profanity_config.json", "size": 999, "git_blob_sha1": "f460aa01a51f356fcdcd12c895e5c0f9f0ad964e"},
+        {"path": "tokenizer.json", "size": 5094643, "git_blob_sha1": "6f8ac37db0ce2bca8956fd70fecb575464f21522"},
+        {"path": "tokenizer_config.json", "size": 631, "git_blob_sha1": "aad9ea840d488b392a98881c233c0430f2d50e0a"}
+      ]
+    },
+    {
       "id": "nudenet-package-model",
       "backend_ids": ["nudenet"],
       "backend_version": "nudenet>=3.4.2/320n.onnx",
@@ -358,7 +449,7 @@
     },
     {
       "id": "better-profanity-package-data",
-      "backend_ids": ["better_profanity"],
+      "backend_ids": ["better_profanity", "sensitivity_precise", "sensitivity_careful", "sensitivity_balanced", "sensitivity_thorough", "sensitivity_very_thorough", "sensitivity_maximum"],
       "backend_version": "0.7.0",
       "distribution": "bundled-package",
       "package": "better-profanity",
@@ -369,7 +460,7 @@
     },
     {
       "id": "glin-profanity-package-data",
-      "backend_ids": ["glin_profanity"],
+      "backend_ids": ["glin_profanity", "sensitivity_precise", "sensitivity_very_thorough", "sensitivity_maximum"],
       "backend_version": "3.4.0",
       "distribution": "bundled-package",
       "package": "glin-profanity",
@@ -380,7 +471,7 @@
     },
     {
       "id": "alt-profanity-check-package-data",
-      "backend_ids": ["alt_profanity_check"],
+      "backend_ids": ["alt_profanity_check", "sensitivity_precise", "sensitivity_careful", "sensitivity_very_thorough"],
       "backend_version": "1.9.0",
       "distribution": "bundled-package",
       "package": "alt-profanity-check",

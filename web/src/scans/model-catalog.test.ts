@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { ModelCapability, ScanCapabilities } from "../api/api-system-types";
 import { buildModelOptions, unavailableReasonText } from "./model-catalog";
 import { MODEL_COPY } from "./model-catalog-copy";
+import { sensitivityCapabilities } from "./audio-sensitivity-test-fixtures";
 
 const download = (state: ModelCapability["download"]["state"], total: number | null = null, done: number | null = null) =>
   ({ state, bytes_downloaded: done, bytes_total: total, error_code: null, error_detail: null });
@@ -96,6 +97,20 @@ describe("buildModelOptions", () => {
     expect(qwenFilter("qwen38-27b-instruct-4bit").status).toEqual({ kind: "download", bytesTotal: 16_074_308_726 });
     expect(qwenFilter().status).toEqual({ kind: "ready", bytesTotal: 5_776_630_909 });
     expect(qwenFilter("future-qwen").status).toEqual({ kind: "ready", bytesTotal: 5_776_630_909 });
+  });
+
+  it("splits single filters from sensitivity rules and attaches their estimates", () => {
+    const caps = sensitivityCapabilities(["sensitivity_maximum"]);
+    const filters = buildModelOptions("filter", caps);
+    expect(filters.some((option) => option.id.startsWith("sensitivity_"))).toBe(false);
+    expect(filters.find((option) => option.id === "enguard_tiny_8m")).toMatchObject({
+      name: "enguard tiny-guard 8M", estimate: { recall: 0.6, precision: 0.506 }, status: { kind: "download" } });
+    const rules = buildModelOptions("sensitivity", caps, { defaultId: "sensitivity_balanced" });
+    expect(rules.map((option) => [option.id, option.available])).toEqual([
+      ["sensitivity_precise", true], ["sensitivity_careful", true], ["sensitivity_balanced", true],
+      ["sensitivity_thorough", true], ["sensitivity_very_thorough", true], ["sensitivity_maximum", false],
+    ]);
+    expect(rules[2]).toMatchObject({ name: "Balanced", isDefault: true, estimate: { recall: 0.9, false_flags_per_hour: 40.2 } });
   });
 
   it("works without model_capabilities, honors defaultId, and falls back for unknown models", () => {

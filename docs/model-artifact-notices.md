@@ -24,6 +24,11 @@ upstream sources, and license metadata.
 | Qwen3.5-9B 4-bit (language replay) | `mlx-community/Qwen3.5-9B-MLX-4bit@938d8919941c6e7efd3c7150eff7fe9d12afa631` | 5,977,071,067 | Apache-2.0 declared |
 | Shieldstral 1.0 3B INT8 (MLX) | `sahilchachra/Shieldstral-1.0-3B-INT8@accac83025f1164a388e0d704840809a4d46bffd` | 4,500,914,339 | Apache-2.0 declared |
 | d1-3B (BF16, transformers) | `LiquidAI/d1-3B@05b80faf55536582ad5ffb2da7456f6a653acf71` | 6,265,040,453 | LFM Open License v1.0 declared (`LicenseRef-LFM-1.0`) |
+| enguard tiny-guard 2M (Model2Vec) | `enguard/tiny-guard-2m-en-prompt-sexual-content-binary-moderation@26367b5db4ce22534b8030dbbec05a991f48712f` | 9,388,175 | MIT declared |
+| enguard tiny-guard 8M (Model2Vec) | `enguard/tiny-guard-8m-en-prompt-sexual-content-binary-moderation@be2276102fc96d1877882bec97df4450d8f82f32` | 36,657,376 | MIT declared |
+| enguard small-guard 32M (Model2Vec) | `enguard/small-guard-32m-en-prompt-sexual-content-binary-moderation@81b0fa010673b5b8df71b3821649c18be130058b` | 145,772,866 | MIT declared |
+| uget sexual content (mBERT) | `uget/sexual_content_dection@4250d8baf806342168a0661152e2a98a890aab64` | 715,360,555 | MIT declared |
+| CobuildX profanity 17M | `CobuildX-AI/cbx-indic-profanity-detector-17M@aee0ee69912ce595cb472e4ed61834a968341142` | 71,812,538 | Apache-2.0 declared |
 
 The pinned MLX Whisper and CompVis safety-checker repositories have undeclared
 licenses. Editarr downloads both artifacts on demand from their upstream
@@ -49,6 +54,12 @@ annual revenue of US$10 million or more. Editarr pins the weights, tokenizer, co
 `hybrid.py`, `runner.py`, `prompt.py`, `api.py`). transformers runs that code with
 `trust_remote_code` only from the hash-verified local artifact; it is never fetched at
 inference time. The README and `.gitattributes` are not downloaded.
+
+The sentence-level audio filters and sensitivity rules use the enguard, uget and
+CobuildX classifiers above. The enguard heads are legacy `pipeline.skops` files that
+Model2Vec loads with scikit-learn types only. The CobuildX repository's Python files
+(`cbx_profanity.py`, `example.py`) are not downloaded: Editarr rebuilds the same network
+from standard Transformers parts and loads only the pinned weights, tokenizer and configs.
 
 ## Package-supplied resources and helper binaries
 

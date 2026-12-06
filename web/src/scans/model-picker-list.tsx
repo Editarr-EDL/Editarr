@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import type { ModelOption } from "./model-catalog";
 import { ModelBadges } from "./model-badges";
+import { ModelEstimate } from "./model-estimate";
 import { statusView } from "./model-status";
 
 interface Group { key: string; label: string; options: ModelOption[] }
@@ -105,7 +106,8 @@ function ModelPickerRow({ option, id, selected, active, onPoint, onChoose }: {
     option.bestFor ? `Best for: ${option.bestFor}` : "",
   ].filter(Boolean);
   return <div id={id} role="option" aria-selected={selected} aria-disabled={option.available ? undefined : true}
-    aria-labelledby={option.variant ? `${id}-name ${id}-variant` : `${id}-name`} aria-describedby={`${id}-badges ${id}-description ${id}-status${details.length ? ` ${id}-details` : ""}`}
+    aria-labelledby={option.variant ? `${id}-name ${id}-variant` : `${id}-name`} aria-describedby={[`${id}-badges`, `${id}-description`, option.estimate && `${id}-estimate`, `${id}-status`,
+      details.length && `${id}-details`].filter(Boolean).join(" ")}
     className="model-picker-option" data-active={active || undefined} data-tone={status.tone}
     onMouseMove={active ? undefined : onPoint} onClick={onChoose}>
     <span className="model-picker-radio" aria-hidden="true" />
@@ -116,6 +118,7 @@ function ModelPickerRow({ option, id, selected, active, onPoint, onChoose }: {
         <ModelBadges id={`${id}-badges`} option={option} extra={option.badges} />
       </span>
       <span id={`${id}-description`} className="model-picker-description">{option.description}</span>
+      {option.estimate && <ModelEstimate id={`${id}-estimate`} estimate={option.estimate} />}
       {details.length > 0 && <span id={`${id}-details`} className="model-picker-details">{details.join(" · ")}</span>}
     </span>
     <span id={`${id}-status`} className="model-picker-option-status">

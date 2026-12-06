@@ -26,6 +26,8 @@ _PACKAGES = {
     "safetensors",
     "mlx_vlm",
     "mlx",
+    "model2vec",
+    "skops",
 }
 _MAC_ONLY_DETECTORS = {"shieldstral", "qwen3-vl-8b", "qwen3-vl-4b", "qwen38-27b"}
 _PORTABLE_DETECTORS = tuple(

@@ -37,6 +37,10 @@ from scanner.repository import (
 from scanner.security.access.capability_ids import Capability as C
 from scanner.security.access.request_access import request_access
 from scanner.security.audit.actions import AuditAction
+from scanner.settings.audio_sensitivity_capabilities import (
+    audio_filter_estimates,
+    audio_sensitivity_payload,
+)
 from scanner.settings.capabilities import (
     QWEN_MODEL_DISPLAY_NAMES,
     RECOMMENDED_QWEN_MODEL,
@@ -307,6 +311,8 @@ def api_capabilities():
         ],
         "target_id": environment.target_id,
         "model_capabilities": list(capabilities),
+        "audio_filter_estimates": audio_filter_estimates(),
+        "audio_sensitivity": audio_sensitivity_payload(capabilities),
     }
 
 

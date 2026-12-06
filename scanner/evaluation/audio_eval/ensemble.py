@@ -17,9 +17,10 @@ from typing import Any
 import numpy as np
 from scipy.sparse import csr_matrix
 
+from scanner.pipeline.audio_units import transcript_units
+
 from .paths import AudioLayout, check_model_id, read_json, write_json
 from .scoring import DEFAULT_GRID_S, DEFAULT_TOLERANCE_S, event_window
-from .units import transcript_units
 
 SCORE_THRESHOLDS = (0.1, 0.3, 0.5, 0.7, 0.9)
 

@@ -68,6 +68,41 @@ class ModelCapability(ScanModelCapability):
     enrichment_behavior: Literal["none", "qwen_summary", "detector_findings_only"] = "none"
 
 
+class AudioFilterEstimate(BaseModel):
+    """Measured quality and cost of an audio filter or sensitivity rule."""
+
+    recall: float
+    recall_sexual: float
+    recall_profanity: float
+    precision: float
+    false_flags_per_hour: float
+    memory_mb: int
+    seconds_per_audio_hour: float
+    sample: Literal["full", "partial"]
+
+
+class AudioSensitivityMember(BaseModel):
+    filter: str
+    # None for word-list members, which flag on their own yes/no.
+    threshold: float | None
+
+
+class AudioSensitivityRule(BaseModel):
+    id: str
+    name: str
+    min_votes: int
+    members: list[AudioSensitivityMember]
+    estimate: AudioFilterEstimate
+    available: bool
+
+
+class AudioSensitivity(BaseModel):
+    """Sensitivity rules in slider order, from precision to recall."""
+
+    default: str
+    rules: list[AudioSensitivityRule]
+
+
 class ScanCapabilities(BaseModel):
     """Legacy selectable lists plus detailed native model capability records."""
 
@@ -77,6 +112,8 @@ class ScanCapabilities(BaseModel):
     qwen_models: list[ScanModelCapability]
     target_id: str
     model_capabilities: list[ModelCapability]
+    audio_filter_estimates: dict[str, AudioFilterEstimate] | None = None
+    audio_sensitivity: AudioSensitivity | None = None
 
 
 class ManagedModelArtifact(BaseModel):

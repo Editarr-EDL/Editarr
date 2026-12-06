@@ -1,40 +1,25 @@
 """Hugging Face text classifiers: Transformers sequence classifiers and Model2Vec pipelines.
 
 Weights come from the Hugging Face cache; without `--allow-downloads` a model that is not
-cached is reported unavailable instead of downloaded. Model2Vec pipelines saved in the
-legacy `pipeline.skops` format load only scikit-learn types.
+cached is reported unavailable instead of downloaded. Loading and scoring use the
+production classifiers in `scanner.pipeline.audio_classifiers`, so measured results match
+what a scan runs. Model2Vec pipelines saved in the legacy `pipeline.skops` format load
+only scikit-learn types.
 """
 
 from __future__ import annotations
 
-import re
 from typing import Any
+
+from scanner.pipeline.audio_classifiers import (
+    Model2VecSentenceClassifier,
+    TransformersSentenceClassifier,
+    positive_index,
+)
 
 from .base import AudioBackend, BackendUnavailable, unit_flags
 
-_POSITIVE = re.compile(r"sex|nsfw|explicit|porn|adult|unsafe|toxic|fail|positive", re.I)
-_NEGATIVE = re.compile(
-    r"\b(?:non|not|no)[-_ ]?|^(?:safe|pass|neutral|normal|negative|clean)$", re.I
-)
-
-
-def positive_index(labels: list[str], explicit: str | None) -> int:
-    """Index of the class that means 'sexual': an explicit label, a name such as `FAIL`
-    or `sexual`, else index 1 of a binary classifier."""
-    if explicit is not None:
-        for index, label in enumerate(labels):
-            if str(label) == explicit or str(index) == explicit:
-                return index
-        raise BackendUnavailable(f"Label {explicit!r} is not one of {labels}")
-    named = [
-        index for index, label in enumerate(labels)
-        if _POSITIVE.search(str(label)) and not _NEGATIVE.search(str(label))
-    ]
-    if len(named) == 1:
-        return named[0]
-    if len(labels) == 2:
-        return 1
-    raise BackendUnavailable(f"Cannot tell which of {labels} is positive; use REPO@LABEL")
+__all__ = ["Model2VecClassifier", "TransformersClassifier", "positive_index"]
 
 
 def _snapshot(repo: str, allow_downloads: bool) -> str:
@@ -70,33 +55,21 @@ class TransformersClassifier(AudioBackend):
         self.path = _snapshot(self.repo, self.allow_downloads)
 
     def load(self) -> None:
-        import torch
-        from transformers import AutoModelForSequenceClassification, AutoTokenizer
-
-        self._device = "mps" if torch.backends.mps.is_available() else "cpu"
-        self.tokenizer = AutoTokenizer.from_pretrained(self.path)
-        model = AutoModelForSequenceClassification.from_pretrained(self.path)
-        self.model = model.eval().to(self._device)
-        labels = [model.config.id2label[index] for index in range(model.config.num_labels)]
-        self.positive = positive_index(labels, self.label)
-        self.labels, self.positive_label = labels, labels[self.positive]
+        try:
+            self.classifier = TransformersSentenceClassifier(
+                self.path, label=self.label, max_length=self.max_length)
+        except ValueError as error:
+            raise BackendUnavailable(str(error)) from error
+        self._device = self.classifier.device
+        self.labels = self.classifier.labels
+        self.positive_label = self.labels[self.classifier.positive]
 
     def classify(self, film, units, segments):
         import torch
 
-        scores: list[float] = []
-        texts = [unit["text"] for unit in units]
-        with torch.inference_mode():
-            for start in range(0, len(texts), self.batch_size):
-                batch = self.tokenizer(
-                    texts[start : start + self.batch_size], padding=True, truncation=True,
-                    max_length=self.max_length, return_tensors="pt",
-                ).to(self._device)
-                logits = self.model(**batch).logits
-                probabilities = torch.softmax(logits, dim=-1)[:, self.positive]
-                scores.extend(probabilities.float().cpu().tolist())
-                self._sample_memory(torch)
-        return unit_flags(units, scores)
+        results = self.classifier.score([unit["text"] for unit in units],
+                                        on_batch=lambda: self._sample_memory(torch))
+        return unit_flags(units, [result.score for result in results])
 
     def _sample_memory(self, torch) -> None:
         if self._device == "mps":
@@ -133,27 +106,21 @@ class Model2VecClassifier(AudioBackend):
             import skops  # noqa: F401
         except ImportError as error:
             raise BackendUnavailable(
-                "Model2Vec models need the evaluation extra: uv sync --inexact --extra evaluation"
+                "Model2Vec models need model2vec and skops: uv sync --inexact"
             ) from error
         self.path = _snapshot(self.repo, self.allow_downloads)
 
     def load(self) -> None:
-        import warnings
-
-        from model2vec.inference import StaticModelPipeline
-
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            self.pipeline = StaticModelPipeline.from_pretrained(self.path)
-        self.labels = [str(label) for label in self.pipeline.classes_]
-        self.positive = positive_index(self.labels, self.label)
-        self.positive_label = self.labels[self.positive]
+        try:
+            self.classifier = Model2VecSentenceClassifier(self.path, label=self.label)
+        except ValueError as error:
+            raise BackendUnavailable(str(error)) from error
+        self.labels = self.classifier.labels
+        self.positive_label = self.labels[self.classifier.positive]
 
     def classify(self, film, units, segments):
-        if not units:
-            return []
-        probabilities = self.pipeline.predict_proba([unit["text"] for unit in units])
-        return unit_flags(units, probabilities[:, self.positive].tolist())
+        results = self.classifier.score([unit["text"] for unit in units])
+        return unit_flags(units, [result.score for result in results])
 
     def meta(self) -> dict[str, Any]:
         return {**super().meta(), "labels": getattr(self, "labels", None),

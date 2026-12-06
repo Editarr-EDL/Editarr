@@ -3,6 +3,7 @@
 from importlib.metadata import PackageNotFoundError, version
 
 from scanner.modeling.model_acquisition_manifest import artifact_ids_for_backend, manifest
+from scanner.settings.audio_sensitivity import sentence_filter_settings
 from scanner.settings.capabilities import SUPPORTED_QWEN_MODELS
 
 
@@ -36,6 +37,11 @@ def effective_stage_settings(
             "audio_filter": audio_filter or "better_profanity",
             "audio_padding_seconds": audio_padding_seconds,
             "qwen_model_requested": qwen_model,
+            **(
+                {"audio_sensitivity": sentence}
+                if (sentence := sentence_filter_settings(audio_filter))
+                else {}
+            ),
         },
         "visual_qwen": {"qwen_model_requested": qwen_model},
         "audio_qwen": {

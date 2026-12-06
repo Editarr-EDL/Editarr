@@ -14870,6 +14870,59 @@
         ],
         "title": "AudioEvidence"
       },
+      "AudioFilterEstimate": {
+        "properties": {
+          "recall": {
+            "type": "number",
+            "title": "Recall"
+          },
+          "recall_sexual": {
+            "type": "number",
+            "title": "Recall Sexual"
+          },
+          "recall_profanity": {
+            "type": "number",
+            "title": "Recall Profanity"
+          },
+          "precision": {
+            "type": "number",
+            "title": "Precision"
+          },
+          "false_flags_per_hour": {
+            "type": "number",
+            "title": "False Flags Per Hour"
+          },
+          "memory_mb": {
+            "type": "integer",
+            "title": "Memory Mb"
+          },
+          "seconds_per_audio_hour": {
+            "type": "number",
+            "title": "Seconds Per Audio Hour"
+          },
+          "sample": {
+            "type": "string",
+            "enum": [
+              "full",
+              "partial"
+            ],
+            "title": "Sample"
+          }
+        },
+        "type": "object",
+        "required": [
+          "recall",
+          "recall_sexual",
+          "recall_profanity",
+          "precision",
+          "false_flags_per_hour",
+          "memory_mb",
+          "seconds_per_audio_hour",
+          "sample"
+        ],
+        "title": "AudioFilterEstimate",
+        "description": "Measured quality and cost of an audio filter or sensitivity rule."
+      },
       "AudioInventory": {
         "properties": {
           "file_version": {
@@ -14958,6 +15011,93 @@
         ],
         "title": "AudioSelectionRequest",
         "description": "A track for one file, named by a Jellyfin item and version."
+      },
+      "AudioSensitivity": {
+        "properties": {
+          "default": {
+            "type": "string",
+            "title": "Default"
+          },
+          "rules": {
+            "items": {
+              "$ref": "#/components/schemas/AudioSensitivityRule"
+            },
+            "type": "array",
+            "title": "Rules"
+          }
+        },
+        "type": "object",
+        "required": [
+          "default",
+          "rules"
+        ],
+        "title": "AudioSensitivity",
+        "description": "Sensitivity rules in slider order, from precision to recall."
+      },
+      "AudioSensitivityMember": {
+        "properties": {
+          "filter": {
+            "type": "string",
+            "title": "Filter"
+          },
+          "threshold": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Threshold"
+          }
+        },
+        "type": "object",
+        "required": [
+          "filter",
+          "threshold"
+        ],
+        "title": "AudioSensitivityMember"
+      },
+      "AudioSensitivityRule": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "min_votes": {
+            "type": "integer",
+            "title": "Min Votes"
+          },
+          "members": {
+            "items": {
+              "$ref": "#/components/schemas/AudioSensitivityMember"
+            },
+            "type": "array",
+            "title": "Members"
+          },
+          "estimate": {
+            "$ref": "#/components/schemas/AudioFilterEstimate"
+          },
+          "available": {
+            "type": "boolean",
+            "title": "Available"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "min_votes",
+          "members",
+          "estimate",
+          "available"
+        ],
+        "title": "AudioSensitivityRule"
       },
       "AudioTrackMetadata": {
         "properties": {
@@ -25432,6 +25572,30 @@
             },
             "type": "array",
             "title": "Model Capabilities"
+          },
+          "audio_filter_estimates": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/AudioFilterEstimate"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Audio Filter Estimates"
+          },
+          "audio_sensitivity": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AudioSensitivity"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",

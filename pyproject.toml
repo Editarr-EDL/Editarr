@@ -34,6 +34,8 @@ dependencies = [
     "alt-profanity-check>=1.9.0",
     "mlx-vlm>=0.3.4 ; sys_platform == 'darwin'",
     "cryptography>=43.0.0",
+    "model2vec>=0.12",
+    "skops>=0.10",
 ]
 
 [project.optional-dependencies]
@@ -48,10 +50,6 @@ dev = [
 ]
 audio_macos = [
     "mlx-whisper>=0.4.0",
-]
-evaluation = [
-    "model2vec>=0.12",
-    "skops>=0.10",
 ]
 
 [project.scripts]

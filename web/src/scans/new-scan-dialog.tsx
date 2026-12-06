@@ -1,8 +1,11 @@
 import { useEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
 import type { JellyfinMediaVersion } from "../api/api-media-types";
 import type { ScanModelCapability } from "../api/api-system-types";
+import { AudioModeToggle, audioModeTabId } from "./audio-mode-toggle";
+import { AudioSensitivity } from "./audio-sensitivity";
 import { AudioTrackField } from "./audio-track-field";
 import { buildModelOptions, type ModelOption } from "./model-catalog";
+import { MODEL_COPY } from "./model-catalog-copy";
 import { ModelPicker } from "./model-picker";
 import { NewScanAdvanced } from "./new-scan-advanced";
 import { NewScanTypeCards, ScanTypeIcon } from "./new-scan-type-cards";
@@ -11,12 +14,17 @@ import { ScanCapabilityDisclosure } from "./scan-capability-disclosure";
 import type { NewScanForm, NewScanType } from "./use-new-scan";
 
 const focusableSelector = "input, select, button, summary";
+const audioPanelId = "new-scan-audio-panel";
 
-/** Keyboard-reachable dialog controls in DOM order: skips disabled controls, unchecked radios, and collapsed details. */
+/**
+ * Keyboard-reachable dialog controls in DOM order: skips disabled controls, unchecked radios, `tabindex="-1"`
+ * (inactive tabs, notch labels), and collapsed details.
+ */
 function focusableControls(root: HTMLElement | null): HTMLElement[] {
   return Array.from(root?.querySelectorAll<HTMLElement>(focusableSelector) || []).filter((element) =>
     !element.matches(":disabled")
     && !(element instanceof HTMLInputElement && element.type === "radio" && !element.checked)
+    && !element.matches('[tabindex="-1"]')
     && !element.closest("details:not([open]) > :not(summary), [hidden]"));
 }
 
@@ -33,11 +41,13 @@ function optionName(options: ModelOption[], id: string): string {
   return shared && option.variant ? `${option.name} ${option.variant}` : option.name;
 }
 
-function Section({ type, title, note, children }: { type: NewScanType; title: string; note?: string; children: ReactNode }) {
+function Section({ type, title, note, action, children }: {
+  type: NewScanType; title: string; note?: string; action?: ReactNode; children: ReactNode;
+}) {
   return <section className="new-scan-section" aria-labelledby={`new-scan-section-${type}`}>
     <div className="new-scan-section-head">
       <span className="new-scan-icon" aria-hidden="true"><ScanTypeIcon type={type} /></span>
-      <h3 id={`new-scan-section-${type}`}>{title}</h3>{note && <p>{note}</p>}
+      <h3 id={`new-scan-section-${type}`}>{title}</h3>{note && <p>{note}</p>}{action}
     </div>
     {children}
   </section>;
@@ -62,6 +72,11 @@ export function NewScanDialog({ form, title, meta, versions, mediaSourceId, onVe
   const filters = buildModelOptions("filter", capabilities,
     { defaultId: preferredDefault(capabilities?.audio_filters, "better_profanity"), qwenModelId: form.qwenModel });
   const videoModels = buildModelOptions("video", capabilities);
+  const { sensitivity } = form;
+  const simple = sensitivity.mode === "simple";
+  const ruleName = sensitivity.rules.find((rule) => rule.id === sensitivity.rule)?.name ?? sensitivity.rule;
+  const memberName = (id: string) => MODEL_COPY[id]?.name
+    ?? capabilities?.audio_filters.find((filter) => filter.id === id)?.display_name ?? id;
 
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => focusableControls(dialogRef.current)
@@ -87,7 +102,7 @@ export function NewScanDialog({ form, title, meta, versions, mediaSourceId, onVe
     focusable[nextIndex].focus();
   };
 
-  const audioSummary = <>{optionName(transcribers, form.audioModel)}<b aria-hidden="true"> → </b><span className="visually-hidden"> then </span>{optionName(filters, form.audioFilter)}</>;
+  const audioSummary = <>{optionName(transcribers, form.audioModel)}<b aria-hidden="true"> → </b><span className="visually-hidden"> then </span>{simple ? `${ruleName} sensitivity` : optionName(filters, form.audioFilter)}</>;
   const separator = <b aria-hidden="true"> · </b>;
   const summary = scanType === "credits" ? <>Credits detection{separator}chapters + visual</>
     : scanType === "audio" ? audioSummary
@@ -119,17 +134,23 @@ export function NewScanDialog({ form, title, meta, versions, mediaSourceId, onVe
       <div className="new-scan-body">
         <NewScanTypeCards value={scanType} disabled={form.setupLocked} onChange={form.setScanType} />
 
-        {scanAudio && <Section type="audio" title="Audio" note="Dialogue & language">
+        {scanAudio && <Section type="audio" title="Audio" note="Dialogue & language" action={sensitivity.simpleAvailable
+          && <AudioModeToggle value={sensitivity.mode} onChange={sensitivity.setMode} panelId={audioPanelId} disabled={adding} />}>
           <div className="new-scan-track">
             <AudioTrackField {...form.audioTracks} disabled={adding} showSelectedLabel={false} />
             <p className="new-scan-hint">Tracks are read from the selected version.{" "}
               <button type="button" className="new-scan-link" disabled={adding || form.audioTracks.loading}
                 onClick={form.refreshAudioTracks}>Reload tracks</button></p>
           </div>
-          <div className="new-scan-two-col">
+          <div id={audioPanelId} className={simple ? "new-scan-audio-simple" : "new-scan-two-col"}
+            {...(sensitivity.simpleAvailable ? { role: "tabpanel", "aria-labelledby": audioModeTabId(sensitivity.mode) } : {})}>
             <ModelPicker label="Transcriber" options={transcribers} value={form.audioModel} onChange={form.setAudioModel} />
-            <ModelPicker label="Filter" options={filters} value={form.audioFilter} onChange={form.setAudioFilter}
-              info={<AudioLanguageHelp />} />
+            {simple
+              ? <AudioSensitivity rules={sensitivity.rules} available={sensitivity.available} options={sensitivity.ruleOptions}
+                value={sensitivity.rule} defaultId={sensitivity.defaultRule} onChange={sensitivity.setRule}
+                memberName={memberName} disabled={adding} />
+              : <ModelPicker label="Filter" options={filters} value={form.audioFilter} onChange={form.setAudioFilter}
+                info={<AudioLanguageHelp />} />}
           </div>
           <ScanCapabilityDisclosure capabilities={capabilities} backendId={form.audioModel} scanType="audio" includeScanName={false} />
         </Section>}

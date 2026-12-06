@@ -17,5 +17,6 @@
 @import "./styles/review-filters.css";
 @import "./styles/scan-verification.css";
 @import "./styles/new-scan.css";
+@import "./styles/audio-sensitivity.css";
 @import "./styles/interactive-review.css";
 @import "./styles/interactive-filter-type.css";

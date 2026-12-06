@@ -188,7 +188,7 @@ def test_scans_are_queued_from_jellyfin_items_with_per_item_scan_numbers(
     assert db.get(ScanRow, first.id).status == "error"
 
 
-@pytest.mark.parametrize("audio_filter", ["better_profanity", "qwen"])
+@pytest.mark.parametrize("audio_filter", ["better_profanity", "qwen", "sensitivity_balanced"])
 def test_audio_scan_persists_selected_filter(
     db, tmp_path, monkeypatch, audio_selection, audio_filter
 ):
