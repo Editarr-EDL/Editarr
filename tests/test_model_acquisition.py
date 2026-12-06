@@ -322,6 +322,27 @@ def test_corruption_cannot_appear_ready_and_offline_reuse_is_rejected(tmp_path):
     assert exc_info.value.code == "offline_missing"
 
 
+def test_manifest_version_change_readopts_verified_files_without_download(tmp_path):
+    repository = FakeRepository()
+    service = _service(tmp_path, repository)
+    installed = service.acquire("fake-model")
+    marker = installed / ".complete.json"
+    record = json.loads(marker.read_text())
+    marker.write_text(json.dumps({**record, "manifest_version": "older"}))
+    assert service.status("fake-model").state == "not_downloaded"
+
+    assert service.acquire("fake-model", offline=True) == installed
+    assert json.loads(marker.read_text())["manifest_version"] == record["manifest_version"]
+    assert service.status("fake-model").state == "ready"
+    assert repository.calls == ["config.json", "weights.bin"]
+
+    (installed / "weights.bin").write_bytes(b"X" * len(_PAYLOADS["weights.bin"]))
+    marker.write_text(json.dumps({**record, "manifest_version": "older"}))
+    with pytest.raises(AcquisitionError) as exc_info:
+        service.acquire("fake-model", offline=True)
+    assert exc_info.value.code == "offline_missing"
+
+
 def test_interrupted_download_is_removed_and_error_hides_secrets(tmp_path):
     service = _service(tmp_path, FakeRepository(fail=True))
 

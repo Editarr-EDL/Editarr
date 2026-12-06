@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import uuid
@@ -22,6 +23,46 @@ from .model_acquisition_storage import _atomic_json, _cross_process_lock
 
 if TYPE_CHECKING:
     from .model_acquisition_service import ModelAcquisitionService
+
+
+def _completion_record(service: ModelAcquisitionService, artifact, verified) -> dict:
+    return {
+        "schema_version": 1,
+        "manifest_version": service.manifest.manifest_version,
+        "artifact_id": artifact.id,
+        "revision": artifact.revision,
+        "files": verified,
+    }
+
+
+def _readopt_after_manifest_change(service: ModelAcquisitionService, artifact) -> bool:
+    """Keep an install whose record predates the manifest but whose files still verify.
+
+    A new manifest version invalidates every completion record. When the record names
+    the same artifact and revision, rehash the installed files against the current
+    manifest and rewrite the record instead of downloading the files again.
+    """
+    directory = service._artifact_dir(artifact)
+    marker = directory / ".complete.json"
+    try:
+        if directory.is_symlink() or marker.is_symlink() or not marker.is_file():
+            return False
+        if not directory.resolve().is_relative_to(service.artifact_root.resolve()):
+            return False
+        recorded = json.loads(marker.read_text(encoding="utf-8"))
+        if (
+            not isinstance(recorded, dict)
+            or recorded.get("artifact_id") != artifact.id
+            or recorded.get("revision") != artifact.revision
+            or recorded.get("manifest_version") == service.manifest.manifest_version
+        ):
+            return False
+        verified = service._verified_files(artifact, directory)
+    except (OSError, ValueError, AcquisitionError):
+        return False
+    _atomic_json(marker, _completion_record(service, artifact, verified))
+    service._write_state(artifact, "ready", bytes_downloaded=artifact.expected_size)
+    return True
 
 
 def acquire(
@@ -53,6 +94,8 @@ def acquire(
 
     with _cross_process_lock(lock_path, cancel_check):
         if service._is_ready(artifact, verify_content=True):
+            return service._artifact_dir(artifact)
+        if _readopt_after_manifest_change(service, artifact):
             return service._artifact_dir(artifact)
         if offline:
             raise AcquisitionError(
@@ -120,16 +163,8 @@ def acquire(
             if download_cancelled():
                 raise AcquisitionCancelled(artifact.id)
             verified = service._verified_files(artifact, staging)
-            _atomic_json(
-                staging / ".complete.json",
-                {
-                    "schema_version": 1,
-                    "manifest_version": service.manifest.manifest_version,
-                    "artifact_id": artifact.id,
-                    "revision": artifact.revision,
-                    "files": verified,
-                },
-            )
+            record = _completion_record(service, artifact, verified)
+            _atomic_json(staging / ".complete.json", record)
             return publish_acquisition(publish)
         except AcquisitionCancelled:
             service._write_state(artifact, "cancelled", bytes_downloaded=downloaded)
