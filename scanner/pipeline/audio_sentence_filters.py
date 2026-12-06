@@ -2,13 +2,15 @@
 
 The transcript is split into sentence units; every rule member flags units on its own
 (classifiers at the member's threshold, word lists by their own yes/no on the unit text)
-and a unit becomes one Language finding when at least ``min_votes`` members flag it.
+and a unit is flagged when at least ``min_votes`` members flag it. A flagged unit becomes
+one Language finding per span of offending words when ``audio_spans`` can narrow it, or
+one finding for the whole unit otherwise.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from scanner.evaluation.subcategorization import subcategorize_detector_label
@@ -17,6 +19,7 @@ from scanner.settings.audio_sensitivity import CLASSIFIER_FILTERS, sentence_rule
 from scanner.settings.capabilities import DISPLAY_NAMES
 
 from .audio_classifiers import SentenceClassifier, load_classifier
+from .audio_spans import Member, Span, narrow_units
 from .audio_units import transcript_units
 from .audio_words import _normalize_detected_word, _normalize_filter_word, _word_tokens
 from .processes import ScanCancelledError
@@ -35,6 +38,7 @@ class _UnitEvidence:
     word: str | None = None
     sexual: bool = False
     score: float = 0.0
+    voters: list[Member] = field(default_factory=list)
 
 
 def _default_word_detector(filter_id: str) -> WordDetector:
@@ -52,6 +56,18 @@ def _flagged_word(text: str, detector: WordDetector) -> str | None:
     return None
 
 
+def _word_hit(detector: WordDetector) -> Callable[[str], str | None]:
+    """The word-list label for a run of words the list flags on its own, if any."""
+
+    def hit(text: str) -> str | None:
+        tokens = _word_tokens(text)
+        if len(tokens) == 1:
+            return _flagged_word(text, detector)
+        return " ".join(tokens).casefold() if tokens and detector(text.casefold()) else None
+
+    return hit
+
+
 def _label(evidence: _UnitEvidence) -> tuple[str, McfCategory | None, float]:
     """Finding label, a fixed subcategory (``None`` to subcategorize the word) and
     confidence for one flagged unit."""
@@ -62,6 +78,41 @@ def _label(evidence: _UnitEvidence) -> tuple[str, McfCategory | None, float]:
         label = SEXUAL_LABEL if evidence.sexual else OFFENSIVE_LABEL
         return label, McfCategory(subcategory), round(min(evidence.score, 1.0), 4)
     return WORD_LIST_LABEL, None, WORD_CONFIDENCE
+
+
+def _finding(
+    video_id: str, start: float, end: float, padding: float, text: str,
+    evidence: _UnitEvidence, filter_id: str,
+) -> FindingCreate:
+    label, subcategory, confidence = _label(evidence)
+    if subcategory is None:
+        subcategory = subcategorize_detector_label(
+            producer=filter_id,
+            category=McfCategoryFamily.LANGUAGE,
+            label=label,
+            confidence=confidence,
+        ).subcategory
+    return FindingCreate(
+        video_id=video_id,
+        category=McfCategoryFamily.LANGUAGE,
+        subcategory=subcategory,
+        start_seconds=max(0.0, start - padding),
+        end_seconds=end + padding,
+        severity=Severity.MEDIUM,
+        confidence=confidence,
+        label=label,
+        details=text,
+        source="audio",
+    )
+
+
+def _span_evidence(evidence: _UnitEvidence, span: Span) -> _UnitEvidence:
+    """Label a word-list span with its word and a classifier span with the classifier."""
+    if span.word:
+        return _UnitEvidence(evidence.votes, span.word, evidence.sexual, evidence.score)
+    if evidence.score > 0:
+        return _UnitEvidence(evidence.votes, None, evidence.sexual, evidence.score)
+    return evidence
 
 
 def sentence_filter_findings(
@@ -76,9 +127,9 @@ def sentence_filter_findings(
     progress_fraction: float = 1.0,
     should_cancel: Callable[[], bool] | None = None,
 ) -> list[FindingCreate]:
-    """Score ``segments`` with a sentence filter or rule and return one finding per
-    flagged unit.  Progress is reported at ``progress_fraction``; loaders are injectable
-    so tests can supply fake models."""
+    """Score ``segments`` with a sentence filter or rule and return findings for the
+    offending words of each flagged unit.  Progress is reported at ``progress_fraction``;
+    loaders are injectable so tests can supply fake models."""
     classifier_loader = classifier_loader or load_classifier
     word_detector = word_detector or _default_word_detector
     rule = sentence_rule(filter_id)
@@ -87,51 +138,58 @@ def sentence_filter_findings(
     units = transcript_units(segments)
     texts = [unit["text"] for unit in units]
     evidence = [_UnitEvidence() for _ in units]
-    for member in rule.members:
+    members: list[Member] = []
+    for rule_member in rule.members:
         if should_cancel and should_cancel():
             raise ScanCancelledError("Scan cancelled")
-        classifier = CLASSIFIER_FILTERS.get(member.filter)
+        classifier = CLASSIFIER_FILTERS.get(rule_member.filter)
         if progress_callback:
-            name = DISPLAY_NAMES[member.filter]
+            name = DISPLAY_NAMES[rule_member.filter]
             progress_callback(progress_fraction, f"Scoring transcript sentences with {name}")
         if classifier is not None:
-            threshold = classifier.threshold if member.threshold is None else member.threshold
-            scores = classifier_loader(member.filter).score(texts) if texts else []
+            threshold = (classifier.threshold if rule_member.threshold is None
+                         else rule_member.threshold)
+            member = Member(rule_member.filter, threshold,
+                            classifier=classifier_loader(rule_member.filter),
+                            cheap=classifier.kind == "model2vec")
+            members.append(member)
+            scores = member.classifier.score(texts) if texts else []
             for item, result in zip(evidence, scores, strict=True):
                 if result.score >= threshold:
                     item.votes += 1
+                    item.voters.append(member)
                     item.sexual = item.sexual or result.sexual
                     item.score = max(item.score, result.score)
             continue
-        detector = word_detector(member.filter)
+        detector = word_detector(rule_member.filter)
+        member = Member(rule_member.filter, word_hit=_word_hit(detector))
+        members.append(member)
         for item, text in zip(evidence, texts, strict=True):
             if detector(text.casefold()):
                 item.votes += 1
+                item.voters.append(member)
                 item.word = item.word or _flagged_word(text, detector)
+    flagged = [index for index, item in enumerate(evidence) if item.votes >= rule.min_votes]
+    if should_cancel and should_cancel():
+        raise ScanCancelledError("Scan cancelled")
+    if progress_callback and flagged:
+        progress_callback(progress_fraction, "Finding the offending words")
+    narrowed = narrow_units(
+        {index: units[index]["words"] for index in flagged},
+        {index: evidence[index].voters for index in flagged},
+        members,
+        rule.min_votes,
+    )
     findings = []
-    for unit, item in zip(units, evidence, strict=True):
-        if item.votes < rule.min_votes:
+    for index in flagged:
+        unit, item = units[index], evidence[index]
+        if index not in narrowed:
+            findings.append(_finding(video_id, unit["start"], unit["end"], padding,
+                                     unit["text"], item, filter_id))
             continue
-        label, subcategory, confidence = _label(item)
-        if subcategory is None:
-            subcategory = subcategorize_detector_label(
-                producer=filter_id,
-                category=McfCategoryFamily.LANGUAGE,
-                label=label,
-                confidence=confidence,
-            ).subcategory
-        findings.append(
-            FindingCreate(
-                video_id=video_id,
-                category=McfCategoryFamily.LANGUAGE,
-                subcategory=subcategory,
-                start_seconds=max(0.0, unit["start"] - padding),
-                end_seconds=unit["end"] + padding,
-                severity=Severity.MEDIUM,
-                confidence=confidence,
-                label=label,
-                details=unit["text"],
-                source="audio",
-            )
-        )
+        words = unit["words"]
+        for span in narrowed[index]:
+            findings.append(_finding(video_id, words[span.first]["start"],
+                                     words[span.last]["end"], padding, unit["text"],
+                                     _span_evidence(item, span), filter_id))
     return findings

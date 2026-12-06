@@ -223,3 +223,73 @@ def test_single_classifier_rule_uses_the_filter_threshold():
     rule = sentence_rule("enguard_small_32m")
     assert (rule.min_votes, rule.members[0].threshold) == (1, 0.4)
     assert sentence_rule("better_profanity") is None
+
+
+class _KeywordClassifier:
+    """Scores 0.95 when any keyword is present, else 0.05."""
+
+    def __init__(self, *keywords: str):
+        self.keywords = keywords
+
+    def score(self, texts):
+        return [SentenceScore(0.95 if any(key in text.casefold() for key in self.keywords)
+                              else 0.05) for text in texts]
+
+
+def _timed_segment(start: float, text: str) -> dict:
+    words = [{"word": word, "start_seconds": start + index, "end_seconds": start + index + 0.5}
+             for index, word in enumerate(text.split())]
+    return {"start_seconds": start, "end_seconds": start + len(words), "text": text,
+            "words": words}
+
+
+def _run_with(filter_id, segments, classifier, words=frozenset(), padding=0.0):
+    return sentence_filter_findings(
+        segments, filter_id, "video-1", padding=padding,
+        classifier_loader=lambda _name: classifier,
+        word_detector=lambda _name: lambda text: any(word in text.split() for word in words),
+    )
+
+
+def test_flags_narrow_to_the_word_list_match_and_the_occluded_word():
+    segments = [_timed_segment(10.0, "well darn it now"),
+                _timed_segment(20.0, "he can get an erection tonight")]
+
+    findings = _run_with("sensitivity_balanced", segments, _KeywordClassifier("erection"),
+                         words={"darn"}, padding=0.25)
+
+    assert [(item.label, item.start_seconds, item.end_seconds, item.details)
+            for item in findings] == [
+        ("darn", 10.75, 11.75, "well darn it now"),
+        ("sexual reference", 23.75, 24.75, "he can get an erection tonight"),
+    ]
+
+
+def test_spread_out_meaning_keeps_the_whole_sentence():
+    # Removing either word alone still leaves the sentence flagged, and no 1-3 word window
+    # covers both, so the whole unit stays flagged.
+    segments = [_timed_segment(0.0, "lick the sticky jelly off her finger")]
+
+    findings = _run_with("enguard_tiny_2m", segments, _KeywordClassifier("lick", "finger"))
+
+    assert [(item.start_seconds, item.end_seconds) for item in findings] == [(0.0, 7.0)]
+
+
+def test_a_span_is_kept_only_when_removing_it_clears_every_vote():
+    # Balanced is any of four. The Model2Vec voters point at "sexy"; CobuildX, which only
+    # verifies here, still flags "pig", so muting "sexy" alone would not clear the line.
+    segments = [_timed_segment(0.0, "you sexy pig over there"),
+                _timed_segment(10.0, "you sexy thing over there")]
+    classifiers = {"enguard_tiny_2m": _KeywordClassifier("sexy"),
+                   "enguard_tiny_8m": _KeywordClassifier("sexy"),
+                   "cbx_profanity_17m": _KeywordClassifier("pig")}
+
+    findings = sentence_filter_findings(
+        segments, "sensitivity_balanced", "video-1", padding=0.0,
+        classifier_loader=classifiers.__getitem__,
+        word_detector=lambda _name: lambda _text: False,
+    )
+
+    assert [(item.start_seconds, item.end_seconds) for item in findings] == [
+        (0.0, 5.0), (11.0, 11.5)
+    ]

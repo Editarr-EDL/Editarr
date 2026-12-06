@@ -425,10 +425,21 @@ The evaluated classifiers ship as audio filters, loaded and scored by the same c
 harness runs (`scanner/pipeline/audio_classifiers.py`, `audio_cbx.py`, and the sentence
 units in `audio_units.py`). Their weights are pinned in the model manifest and download
 on first use. A scan splits the transcript into sentences, scores each sentence, and
-stores one Language finding per flagged sentence: labelled with the profane word when a
+stores Language findings for each flagged sentence: labelled with the profane word when a
 word-list member found one, otherwise `sexual reference` (`sexualDialogue`), or
 `offensive language` (`vulgarity`) when CobuildX's `sexual` head is below its
 `profanity` head. Deny words still add findings as before.
+
+When the transcript has word timings, each flagged sentence is narrowed to its offending
+words (`scanner/pipeline/audio_spans.py`, provenance `spans: word-occlusion-v1`). Word
+lists propose the 1-3 word runs they flag on their own; a classifier proposes the 1-3
+word window whose removal drops its score below its threshold (Model2Vec members probe
+when one voted, since re-scoring them is nearly free). The spans become one finding each
+only if the sentence, re-scored by every member with them removed, no longer collects the
+rule's votes; otherwise the whole sentence stays flagged, as for innuendo spread across a
+line. On the 12 evaluation films the Balanced rule flagged 24 minutes instead of 95 (no
+padding), took about 4 s longer in total, and lost 17 of 1,506 tagged moments: mostly
+correct words a second or two outside a tag's coarse 6-second window.
 
 | Filter id | Model | Threshold |
 | --- | --- | ---: |

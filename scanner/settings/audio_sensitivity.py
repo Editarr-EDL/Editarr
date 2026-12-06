@@ -16,6 +16,8 @@ from typing import Literal
 # Bump when a rule's members, thresholds or vote counts change, so scan provenance tells
 # results from different rule definitions apart.
 SENSITIVITY_RULES_VERSION = "2026.12.05"
+# How flagged sentences are narrowed to their offending words (pipeline/audio_spans.py).
+SPAN_METHOD = "word-occlusion-v1"
 
 WORD_LIST_FILTERS = ("better_profanity", "glin_profanity", "alt_profanity_check")
 TORCH_PACKAGES = ("torch", "transformers", "safetensors")
@@ -126,6 +128,7 @@ def sentence_filter_settings(filter_id: str | None) -> dict[str, object] | None:
     return {
         "rule": rule.id,
         "version": SENSITIVITY_RULES_VERSION,
+        "spans": SPAN_METHOD,
         "min_votes": rule.min_votes,
         "members": [
             {"filter": member.filter, "threshold": member.threshold} for member in rule.members
