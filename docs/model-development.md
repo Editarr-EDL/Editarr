@@ -437,7 +437,8 @@ word window whose removal drops its score below its threshold (Model2Vec members
 when one voted, since re-scoring them is nearly free). The spans become one finding each
 only if the sentence, re-scored by every member with them removed, no longer collects the
 rule's votes; otherwise the whole sentence stays flagged, as for innuendo spread across a
-line. On the 12 evaluation films the Balanced rule flagged 24 minutes instead of 95 (no
+line. A narrowed finding is labelled with its words (a classifier span keeps the
+classifier's subcategory); only whole-sentence findings use the generic labels. On the 12 evaluation films the Balanced rule flagged 24 minutes instead of 95 (no
 padding), took about 4 s longer in total, and lost 17 of 1,506 tagged moments: mostly
 correct words a second or two outside a tag's coarse 6-second window.
 

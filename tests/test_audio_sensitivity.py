@@ -261,8 +261,9 @@ def test_flags_narrow_to_the_word_list_match_and_the_occluded_word():
     assert [(item.label, item.start_seconds, item.end_seconds, item.details)
             for item in findings] == [
         ("darn", 10.75, 11.75, "well darn it now"),
-        ("sexual reference", 23.75, 24.75, "he can get an erection tonight"),
+        ("erection", 23.75, 24.75, "he can get an erection tonight"),
     ]
+    assert findings[1].subcategory.value == "sexualDialogue"
 
 
 def test_spread_out_meaning_keeps_the_whole_sentence():

@@ -9,6 +9,7 @@ one finding for the whole unit otherwise.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
@@ -30,6 +31,7 @@ WORD_LIST_LABEL = "profanity"
 WORD_CONFIDENCE = 0.9
 
 WordDetector = Callable[[str], bool]
+_EDGE_PUNCTUATION = re.compile(r"^[^\w]+|[^\w]+$")
 
 
 @dataclass
@@ -38,6 +40,7 @@ class _UnitEvidence:
     word: str | None = None
     sexual: bool = False
     score: float = 0.0
+    phrase: str | None = None
     voters: list[Member] = field(default_factory=list)
 
 
@@ -75,7 +78,7 @@ def _label(evidence: _UnitEvidence) -> tuple[str, McfCategory | None, float]:
         return evidence.word, None, WORD_CONFIDENCE
     if evidence.score > 0:
         subcategory = "sexualDialogue" if evidence.sexual else "vulgarity"
-        label = SEXUAL_LABEL if evidence.sexual else OFFENSIVE_LABEL
+        label = evidence.phrase or (SEXUAL_LABEL if evidence.sexual else OFFENSIVE_LABEL)
         return label, McfCategory(subcategory), round(min(evidence.score, 1.0), 4)
     return WORD_LIST_LABEL, None, WORD_CONFIDENCE
 
@@ -106,12 +109,20 @@ def _finding(
     )
 
 
-def _span_evidence(evidence: _UnitEvidence, span: Span) -> _UnitEvidence:
-    """Label a word-list span with its word and a classifier span with the classifier."""
+def _phrase(words: list[dict[str, Any]]) -> str:
+    """Span words for a label: case-folded, edge punctuation removed ("fuck's" stays)."""
+    trimmed = (_EDGE_PUNCTUATION.sub("", str(word["text"])).casefold() for word in words)
+    return " ".join(word for word in trimmed if word)
+
+
+def _span_evidence(evidence: _UnitEvidence, span: Span, phrase: str) -> _UnitEvidence:
+    """Label a span with its words: a word-list span is subcategorized from its word, a
+    classifier span keeps the classifier's subcategory."""
     if span.word:
         return _UnitEvidence(evidence.votes, span.word, evidence.sexual, evidence.score)
     if evidence.score > 0:
-        return _UnitEvidence(evidence.votes, None, evidence.sexual, evidence.score)
+        return _UnitEvidence(evidence.votes, None, evidence.sexual, evidence.score,
+                             phrase or None)
     return evidence
 
 
@@ -189,7 +200,8 @@ def sentence_filter_findings(
             continue
         words = unit["words"]
         for span in narrowed[index]:
+            phrase = _phrase(words[span.first:span.last + 1])
             findings.append(_finding(video_id, words[span.first]["start"],
                                      words[span.last]["end"], padding, unit["text"],
-                                     _span_evidence(item, span), filter_id))
+                                     _span_evidence(item, span, phrase), filter_id))
     return findings
