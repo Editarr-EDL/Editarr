@@ -53,13 +53,15 @@ describe("New Scan audio sensitivity", () => {
     expect(within(dialog).queryByRole("button", { name: /^Change Filter/ })).toBeNull();
     const slider = within(dialog).getByRole("slider", { name: "Sensitivity" });
     expect(slider).toHaveValue("2");
-    expect(slider).toHaveAttribute("aria-valuetext", "Balanced, catches about 90%");
-    expect(stat(dialog, "Catches")).toHaveTextContent("~90%of sexual & profane lines");
+    expect(slider).toHaveAttribute("aria-valuetext", "Balanced, catches about 88%");
+    expect(stat(dialog, "Catches")).toHaveTextContent("~88%of sexual & profane lines");
     expect(stat(dialog, "Flags correct")).toHaveTextContent("~60%precision");
-    expect(stat(dialog, "False flags")).toHaveTextContent("~80per 2-hour film");
-    expect(stat(dialog, "Memory")).toHaveTextContent("~2.6 GB~4 s per film");
+    expect(stat(dialog, "False flags")).toHaveTextContent("~77per 2-hour film");
+    expect(stat(dialog, "Memory")).toHaveTextContent("~2.6 GB~5 s per film");
     expect(within(dialog).getByRole("list", { name: "Models in Balanced" })).toHaveTextContent(
-      "enguard tiny-guard 2Menguard tiny-guard 8MCobuildX profanity 17Mbetter-profanity");
+      "enguard tiny-guard 2Menguard tiny-guard 8MCobuildX profanity 17Mbetter-profanityNO BLASPHEMY rules");
+    expect(dialog).toHaveTextContent(
+      "Blasphemy: catches ~55% · ~2 false flags per 2-hour film · NO BLASPHEMY rules. Sincere religious speech isn’t flagged.");
     expect(dialog).toHaveTextContent("any one flags");
     expect(dialog).toHaveTextContent("Downloads 1.1 GB first");
     expect(dialog).toHaveTextContent("Will runWhisper → then Balanced sensitivity");
@@ -77,29 +79,32 @@ describe("New Scan audio sensitivity", () => {
     };
     const withQwen = { ...capabilities, model_capabilities: [
       ...capabilities.model_capabilities!, { ...capabilities.model_capabilities![0], id: "qwen3_vl" }] };
-    // Whisper 340 s/h × 2 h ≈ 11 min; Qwen 10 s + 100.5 findings/h × 2 h × 1.5 s ≈ 5 min.
+    // Whisper 340 s/h × 2 h ≈ 11 min; Qwen blasphemy 79 s/h × 2 h ≈ 3 min;
+    // Qwen rating 10 s + (96.2 + 8.1 findings/h) × 2 h × 1.5 s ≈ 5 min.
     let dialog = await openNewScan(withQwen);
     expect(stat(dialog, "Memory")).toHaveTextContent("~2.6 GBpeak while scanning");
-    expect(dialog).toHaveTextContent(
-      "About 17 min for a 2-hour film: transcription ~11 min (Whisper) · detection ~4 s · Qwen rating each finding ~5 min.");
+    expect(dialog).toHaveTextContent("Blasphemy: catches ~71% · ~3 false flags per 2-hour film · NO BLASPHEMY rules and a Qwen check.");
+    expect(within(dialog).getByRole("list", { name: "Models in Balanced" })).toHaveTextContent("Qwen blasphemy check");
+    expect(dialog).toHaveTextContent("About 19 min for a 2-hour film: transcription ~11 min (Whisper) · detection ~5 s · "
+      + "Qwen blasphemy check ~3 min · Qwen rating each finding ~5 min.");
     cleanup();
 
     dialog = await openNewScan(capabilities);
-    expect(dialog).toHaveTextContent("About 11 min for a 2-hour film: transcription ~11 min (Whisper) · detection ~4 s.");
+    expect(dialog).toHaveTextContent("About 11 min for a 2-hour film: transcription ~11 min (Whisper) · detection ~5 s.");
   });
 
   it("moves between levels with the slider and notch labels and submits the chosen rule", async () => {
     const dialog = await openNewScan(sensitivityCapabilities());
     const slider = within(dialog).getByRole("slider", { name: "Sensitivity" });
     fireEvent.change(slider, { target: { value: "0" } });
-    expect(slider).toHaveAttribute("aria-valuetext", "Precise, catches about 85%");
-    expect(stat(dialog, "False flags")).toHaveTextContent("~22");
+    expect(slider).toHaveAttribute("aria-valuetext", "Precise, catches about 83%");
+    expect(stat(dialog, "False flags")).toHaveTextContent("~25");
     expect(dialog).toHaveTextContent("3 of 7 must agree");
 
-    fireEvent.click(within(dialog).getByRole("button", { name: "Thorough 92%" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Thorough 90%" }));
     expect(slider).toHaveValue("3");
-    expect(within(dialog).getByRole("button", { name: "Thorough 92%" })).toHaveAttribute("aria-pressed", "true");
-    expect(stat(dialog, "Catches")).toHaveTextContent("~92%");
+    expect(within(dialog).getByRole("button", { name: "Thorough 90%" })).toHaveAttribute("aria-pressed", "true");
+    expect(stat(dialog, "Catches")).toHaveTextContent("~90%");
     expect(dialog).toHaveTextContent("Will runWhisper → then Thorough sensitivity");
     await chooseModel(dialog, "Transcriber", "Apple Speech");
 
@@ -110,14 +115,14 @@ describe("New Scan audio sensitivity", () => {
   it("skips unavailable levels and starts at the nearest available one", async () => {
     const dialog = await openNewScan(sensitivityCapabilities(["sensitivity_balanced", "sensitivity_careful"]));
     const slider = within(dialog).getByRole("slider", { name: "Sensitivity" });
-    expect(slider).toHaveAttribute("aria-valuetext", "Thorough, catches about 92%");
-    const careful = within(dialog).getByRole("button", { name: "Careful 88%" });
+    expect(slider).toHaveAttribute("aria-valuetext", "Thorough, catches about 90%");
+    const careful = within(dialog).getByRole("button", { name: "Careful 86%" });
     expect(careful).toHaveAttribute("aria-disabled", "true");
     expect(careful).toHaveAttribute("title", "A required package isn’t installed on this server");
     fireEvent.click(careful);
     expect(slider).toHaveValue("3");
     fireEvent.change(slider, { target: { value: "2" } });
-    expect(slider).toHaveAttribute("aria-valuetext", "Precise, catches about 85%");
+    expect(slider).toHaveAttribute("aria-valuetext", "Precise, catches about 83%");
   });
 
   it("shows the filter pickers with estimates in Advanced and remembers the mode", async () => {

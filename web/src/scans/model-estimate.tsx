@@ -1,4 +1,4 @@
-import type { AudioFilterEstimate, AudioScanTimeEstimates } from "../api/api-system-types";
+import type { AudioBlasphemyEstimate, AudioFilterEstimate, AudioScanTimeEstimates } from "../api/api-system-types";
 
 /** Film length used to turn hourly estimates into per-film numbers. */
 export const FILM_HOURS = 2;
@@ -30,6 +30,8 @@ export interface FilmScanTime {
   /** Null when the transcriber's speed is unknown. */
   transcription: number | null;
   detection: number;
+  /** Blasphemy detection; 0 for filters without it. */
+  blasphemy: number;
   /** Qwen's categorization of every finding; 0 where Qwen is unavailable. */
   categorization: number;
   total: number;
@@ -37,17 +39,21 @@ export interface FilmScanTime {
 
 /**
  * Total time to scan a 2-hour film's audio: transcription with `transcriberId`, the filter's own
- * detection, and, when `qwenAvailable`, Qwen categorizing each expected finding.
+ * detection, the rule's `blasphemy` detection (the rules-only or rules-and-Qwen estimate that applies),
+ * and, when `qwenAvailable`, Qwen categorizing each expected finding.
  */
 export function filmScanTime(estimate: AudioFilterEstimate, times: AudioScanTimeEstimates,
-  transcriberId: string, qwenAvailable: boolean): FilmScanTime {
+  transcriberId: string, qwenAvailable: boolean, blasphemy?: AudioBlasphemyEstimate): FilmScanTime {
   const rate = times.transcriber_seconds_per_audio_hour[transcriberId];
   const transcription = rate === undefined ? null : rate * FILM_HOURS;
   const detection = estimate.seconds_per_audio_hour * FILM_HOURS;
+  const blasphemyTime = (blasphemy?.seconds_per_audio_hour ?? 0) * FILM_HOURS;
+  const findingsPerHour = estimate.findings_per_hour + (blasphemy?.findings_per_hour ?? 0);
   const categorization = qwenAvailable
-    ? times.qwen_load_seconds + estimate.findings_per_hour * FILM_HOURS * times.qwen_categorization_seconds_per_finding
+    ? times.qwen_load_seconds + findingsPerHour * FILM_HOURS * times.qwen_categorization_seconds_per_finding
     : 0;
-  return { transcription, detection, categorization, total: (transcription ?? 0) + detection + categorization };
+  return { transcription, detection, blasphemy: blasphemyTime, categorization,
+    total: (transcription ?? 0) + detection + blasphemyTime + categorization };
 }
 
 /**

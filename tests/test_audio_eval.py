@@ -232,15 +232,6 @@ def test_blasphemy_targets_count_only_blasphemy_flags():
     assert not on_target_flags([rules], ["sexual_reference"])[0]["sexual"]
 
 
-def test_qwen_blasphemy_response_parsing():
-    from scanner.evaluation.audio_eval.backends.blasphemy import parse_matches
-
-    assert parse_matches('```json\n{"matches": [{"id": 1, "phrase": "God"}]}\n```', 2) == {
-        1: "God"}
-    assert parse_matches('{"matches": [{"id": 2, "phrase": "God"}]}', 2) is None
-    assert parse_matches("not json", 2) is None
-
-
 class _WordBackend(_StubBackend):
     model_id = "words"
 

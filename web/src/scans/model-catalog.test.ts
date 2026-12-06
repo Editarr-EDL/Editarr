@@ -110,7 +110,7 @@ describe("buildModelOptions", () => {
       ["sensitivity_precise", true], ["sensitivity_careful", true], ["sensitivity_balanced", true],
       ["sensitivity_thorough", true], ["sensitivity_very_thorough", true], ["sensitivity_maximum", false],
     ]);
-    expect(rules[2]).toMatchObject({ name: "Balanced", isDefault: true, estimate: { recall: 0.9, false_flags_per_hour: 40.2 } });
+    expect(rules[2]).toMatchObject({ name: "Balanced", isDefault: true, estimate: { recall: 0.878, false_flags_per_hour: 38.4 } });
   });
 
   it("works without model_capabilities, honors defaultId, and falls back for unknown models", () => {

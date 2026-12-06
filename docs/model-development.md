@@ -406,12 +406,10 @@ adds it back.
 Blasphemy is scored in its own data root so it does not replace the sexual and profanity
 results: `--data-root evaluation_data/blasphemy films --tags blasphemy` (copy the
 transcripts across). A `blasphemy` target counts only blasphemy flags: Qwen findings
-categorized `blasphemy`, `no-blasphemy` (the MIT
-[NO BLASPHEMY](https://github.com/thealialexander/blasphemy-filter) rule matcher at a
-pinned commit, run in a Node `vm` context; the checkout is cached with
-`--allow-downloads` or taken from `EDITARR_NO_BLASPHEMY_DIR`) and
-`qwen3-vl-8b-blasphemy` (any Qwen id plus `-blasphemy`: a blasphemy-only prompt over
-batches of 40 transcript lines). Other labelled flags count only toward "any category".
+categorized `blasphemy`, `no-blasphemy` (the scan's Python port of the MIT
+[NO BLASPHEMY](https://github.com/thealialexander/blasphemy-filter) matcher) and
+`qwen3-vl-8b-blasphemy` (any Qwen id plus `-blasphemy`: the scan's blasphemy-only prompt
+over batches of 40 transcript lines, recording every phrase before the deity-word guard). Other labelled flags count only toward "any category".
 
 Sentence classifiers and profanity filters flag the same transcript sentences, so they
 can be combined. `ensemble-search` scores every subset, threshold (0.3/0.5/0.7/0.9) and
@@ -456,12 +454,34 @@ own yes/no on the sentence text.
 
 | Rule id | min votes | Members (filter@threshold) | Recall | Precision | False flags/h |
 | --- | ---: | --- | ---: | ---: | ---: |
-| `sensitivity_precise` | 3 | enguard 2M@0.7, enguard 32M@0.5, uget@0.9, CobuildX@0.1, better-profanity, glin-profanity, alt-profanity-check | 85.1% | 81.0% | 11.1 |
-| `sensitivity_careful` | 2 | enguard 2M@0.5, enguard 8M@0.3, CobuildX@0.3, better-profanity, alt-profanity-check | 88.0% | 69.9% | 23.0 |
-| `sensitivity_balanced` (default) | 1 | enguard 2M@0.5, enguard 8M@0.7, CobuildX@0.7, better-profanity | 90.0% | 60.0% | 40.2 |
-| `sensitivity_thorough` | 1 | enguard 8M@0.3, uget@0.9, CobuildX@0.7, better-profanity | 92.1% | 51.0% | 70.9 |
-| `sensitivity_very_thorough` | 1 | enguard 2M@0.3, enguard 8M@0.3, CobuildX@0.3, better-profanity, glin-profanity, alt-profanity-check | 94.0% | 41.7% | 129.6 |
-| `sensitivity_maximum` | 1 | enguard 2M/8M/32M@0.1, uget@0.9, CobuildX@0.1, better-profanity, glin-profanity | 95.8% | 33.0% | 311.0 |
+| `sensitivity_precise` | 3 | enguard 2M@0.7, enguard 32M@0.5, uget@0.9, CobuildX@0.1, better-profanity, glin-profanity, alt-profanity-check | 83.3% | 79.7% | 12.3 |
+| `sensitivity_careful` | 2 | enguard 2M@0.5, enguard 8M@0.3, CobuildX@0.3, better-profanity, alt-profanity-check | 85.8% | 67.4% | 26.3 |
+| `sensitivity_balanced` (default) | 1 | enguard 2M@0.5, enguard 8M@0.7, CobuildX@0.7, better-profanity | 87.8% | 60.1% | 38.4 |
+| `sensitivity_thorough` | 1 | enguard 8M@0.3, uget@0.9, CobuildX@0.7, better-profanity | 90.3% | 50.1% | 70.1 |
+| `sensitivity_very_thorough` | 1 | enguard 2M@0.3, enguard 8M@0.3, CobuildX@0.3, better-profanity, glin-profanity, alt-profanity-check | 92.5% | 40.6% | 132.1 |
+| `sensitivity_maximum` | 1 | enguard 2M/8M/32M@0.1, uget@0.9, CobuildX@0.1, better-profanity, glin-profanity | 95.3% | 31.9% | 316.3 |
+
+Every sensitivity rule also detects blasphemy (`scanner/pipeline/audio_blasphemy.py`):
+
+- The NO BLASPHEMY rules (`blasphemy_rules.py`, a Python port of the MIT browser
+  extension's matcher at commit `959966444de1`, identical to it on 76,024 transcript
+  texts) flag irreverent uses of deity names, such as "Oh my God", "Jesus!" or
+  "goddamn". Lighter exclamations need clause position, punctuation or conversation
+  context, and prayer context suppresses them.
+- When the scan runs Qwen, the blasphemy-only Qwen check (`qwen_blasphemy.py`) asks the
+  scan's Qwen model about 40 transcript lines at a time. A returned phrase must contain
+  a deity word, and phrases that overlap a rule finding are dropped.
+- Profanity findings labelled with a deity word ("god", "jesus christ") are left to these
+  detectors, so better-profanity no longer flags sincere lines such as "I believe in
+  God".
+
+Against the films' 241 `blasphemy` tags, the rules alone catch 54.8% at 83.1% precision
+(1.0 false flags/h, almost all real exclamations the dataset left untagged). With Qwen3-VL
+8B they catch 71.0% at 79.4% precision (1.7 false flags/h), costing about 79 s per audio
+hour. Provenance records both detectors under the rule's `blasphemy` settings.
+
+The recall and precision above are measured through the scan pipeline: flags narrowed to
+their words, and deity-word profanity left to the blasphemy detectors.
 
 These figures come from 12 films (25.8 h, 1,506 tagged moments: 369 `sexual_reference`
 and 1,137 `profanity`) transcribed by Apple Speech. They are published, with memory and

@@ -103,6 +103,27 @@ class AudioSensitivityRule(BaseModel):
     members: list[AudioSensitivityMember]
     estimate: AudioFilterEstimate
     available: bool
+    # Whether the rule also runs the blasphemy detectors (see AudioSensitivity.blasphemy).
+    blasphemy: bool = False
+
+
+class AudioBlasphemyEstimate(BaseModel):
+    """Measured blasphemy detection: recall of tagged moments and flag quality."""
+
+    recall: float
+    precision: float
+    false_flags_per_hour: float
+    findings_per_hour: float
+    seconds_per_audio_hour: float
+    memory_mb: int
+
+
+class AudioBlasphemy(BaseModel):
+    """The rules' blasphemy detectors: NO BLASPHEMY rules alone, and with the Qwen check
+    that runs when the scan runs Qwen."""
+
+    rules: AudioBlasphemyEstimate
+    rules_and_qwen: AudioBlasphemyEstimate
 
 
 class AudioSensitivity(BaseModel):
@@ -110,6 +131,7 @@ class AudioSensitivity(BaseModel):
 
     default: str
     rules: list[AudioSensitivityRule]
+    blasphemy: AudioBlasphemy | None = None
 
 
 class ScanCapabilities(BaseModel):

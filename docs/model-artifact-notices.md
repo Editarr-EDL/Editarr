@@ -76,6 +76,14 @@ from standard Transformers parts and loads only the pinned weights, tokenizer an
   obligations. The upstream bundled executable is marked `license-review-required`
   in the manifest.
 
+## Ported code
+
+- `scanner/pipeline/blasphemy_rules.py` is a Python port of `extension/matcher.js` from
+  [NO BLASPHEMY](https://github.com/thealialexander/blasphemy-filter) at commit
+  `959966444de1d6b24fe16e2e3c6e076de4275779`, copyright (c) 2026 Ali Alexander, under the
+  MIT License. The license text is reproduced in the module's docstring and must be
+  reproduced by the release notices.
+
 The native macOS release replaces the `imageio-ffmpeg` binary with FFmpeg and
 ffprobe built from pinned sources. It rebuilds PyAV against the same libraries
 and builds OpenCV without its own FFmpeg copy.

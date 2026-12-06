@@ -4,8 +4,10 @@ Pure declarations shared by capabilities, model acquisition, provenance and the 
 pipeline.  A *classifier filter* scores each transcript sentence with one pinned model and
 flags it at the filter's threshold.  A *sensitivity rule* flags a sentence when at least
 ``min_votes`` of its members flag it; members are classifier filters at a rule-specific
-threshold or word-list filters (threshold ``None``).  Both kinds are stored in the
-free-text ``scans.audio_filter`` column.
+threshold or word-list filters (threshold ``None``).  Sensitivity rules also detect
+blasphemy (``blasphemy``): the NO BLASPHEMY rules always, and the blasphemy-only Qwen check
+when the scan runs Qwen.  Both kinds are stored in the free-text ``scans.audio_filter``
+column.
 """
 
 from __future__ import annotations
@@ -15,9 +17,12 @@ from typing import Literal
 
 # Bump when a rule's members, thresholds or vote counts change, so scan provenance tells
 # results from different rule definitions apart.
-SENSITIVITY_RULES_VERSION = "2026.12.05"
+SENSITIVITY_RULES_VERSION = "2026.12.06"
 # How flagged sentences are narrowed to their offending words (pipeline/audio_spans.py).
 SPAN_METHOD = "word-occlusion-v1"
+# Blasphemy detectors of the sensitivity rules (pipeline/audio_blasphemy.py).
+BLASPHEMY_RULES = "no-blasphemy@959966444de1"
+BLASPHEMY_QWEN = "qwen-blasphemy-v1"
 
 WORD_LIST_FILTERS = ("better_profanity", "glin_profanity", "alt_profanity_check")
 TORCH_PACKAGES = ("torch", "transformers", "safetensors")
@@ -47,6 +52,7 @@ class SensitivityRule:
     name: str
     min_votes: int
     members: tuple[RuleMember, ...]
+    blasphemy: bool = False
 
     def member_filters(self) -> tuple[str, ...]:
         return tuple(member.filter for member in self.members)
@@ -78,7 +84,7 @@ def _rule(rule_id: str, name: str, min_votes: int, *members: str) -> Sensitivity
     for member in members:
         filter_id, _, threshold = member.partition("@")
         parsed.append(RuleMember(filter_id, float(threshold) if threshold else None))
-    return SensitivityRule(rule_id, name, min_votes, tuple(parsed))
+    return SensitivityRule(rule_id, name, min_votes, tuple(parsed), blasphemy=True)
 
 
 # Slider order, from fewest false flags (precision) to most caught (recall).
@@ -133,4 +139,6 @@ def sentence_filter_settings(filter_id: str | None) -> dict[str, object] | None:
         "members": [
             {"filter": member.filter, "threshold": member.threshold} for member in rule.members
         ],
+        **({"blasphemy": {"rules": BLASPHEMY_RULES, "qwen": BLASPHEMY_QWEN}}
+           if rule.blasphemy else {}),
     }

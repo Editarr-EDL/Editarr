@@ -1,5 +1,5 @@
 import type { CSSProperties } from "react";
-import type { AudioScanTimeEstimates, AudioSensitivityRule } from "../api/api-system-types";
+import type { AudioBlasphemyEstimate, AudioScanTimeEstimates, AudioSensitivity as AudioSensitivityInfo, AudioSensitivityRule } from "../api/api-system-types";
 import type { ModelOption } from "./model-catalog";
 import { FILM_HOURS, filmScanTime, formatDuration, formatFilmTime, formatMemory, percent } from "./model-estimate";
 import { statusView } from "./model-status";
@@ -19,8 +19,9 @@ export const ruleValueText = (rule: AudioSensitivityRule) => `${rule.name}, catc
  * @param options The rules' picker options, for download status and unavailable reasons.
  * @param memberName Display name for a member filter id.
  * @param timing Inputs for the whole-scan time line; without them only detection time is shown.
+ * @param blasphemy Blasphemy estimates for rules that detect it; the Qwen figures apply when Qwen runs.
  */
-export function AudioSensitivity({ rules, available, options, value, defaultId, onChange, memberName, timing, disabled = false }: {
+export function AudioSensitivity({ rules, available, options, value, defaultId, onChange, memberName, timing, blasphemy, disabled = false }: {
   rules: AudioSensitivityRule[];
   available: Set<string>;
   options: ModelOption[];
@@ -29,6 +30,7 @@ export function AudioSensitivity({ rules, available, options, value, defaultId, 
   onChange: (ruleId: string) => void;
   memberName: (filterId: string) => string;
   timing?: { times: AudioScanTimeEstimates; transcriberId: string; transcriberName: string; qwenAvailable: boolean };
+  blasphemy?: AudioSensitivityInfo["blasphemy"];
   disabled?: boolean;
 }) {
   const index = Math.max(0, rules.findIndex((rule) => rule.id === value));
@@ -37,6 +39,8 @@ export function AudioSensitivity({ rules, available, options, value, defaultId, 
   const option = options.find((candidate) => candidate.id === rule.id);
   const status = option ? statusView(option.status) : null;
   const estimate = rule.estimate;
+  const qwen = timing?.qwenAvailable ?? false;
+  const blasphemyEstimate = rule.blasphemy && blasphemy ? (qwen ? blasphemy.rules_and_qwen : blasphemy.rules) : undefined;
 
   /** Move to `target`, skipping unavailable rules in the direction of travel. */
   const select = (target: number) => {
@@ -85,11 +89,18 @@ export function AudioSensitivity({ rules, available, options, value, defaultId, 
       <div><dt>False flags</dt><dd>~{Math.round(estimate.false_flags_per_hour * FILM_HOURS)}</dd><small>per 2-hour film</small></div>
       <div><dt>Memory</dt><dd>{formatMemory(estimate.memory_mb)}</dd><small>{timing ? "peak while scanning" : `${formatFilmTime(estimate.seconds_per_audio_hour)} per film`}</small></div>
     </dl>
-    {timing && <ScanTimeLine rule={rule} timing={timing} />}
+    {blasphemyEstimate && <p className="audio-sensitivity-blasphemy">
+      <strong>Blasphemy</strong>: catches ~{percent(blasphemyEstimate.recall)} · ~{Math.round(blasphemyEstimate.false_flags_per_hour * FILM_HOURS)} false
+      flags per 2-hour film · {qwen ? "NO BLASPHEMY rules and a Qwen check" : "NO BLASPHEMY rules"}.
+      {" "}<span className="audio-sensitivity-hint">Sincere religious speech isn’t flagged.</span>
+    </p>}
+    {timing && <ScanTimeLine rule={rule} timing={timing} blasphemy={blasphemyEstimate} />}
     <div className="audio-sensitivity-models">
       <span className="audio-sensitivity-models-label">Runs</span>
       <ul aria-label={`Models in ${rule.name}`}>
         {rule.members.map((member) => <li key={member.filter} className="audio-sensitivity-chip">{memberName(member.filter)}</li>)}
+        {blasphemyEstimate && <li className="audio-sensitivity-chip">NO BLASPHEMY rules</li>}
+        {blasphemyEstimate && qwen && <li className="audio-sensitivity-chip">Qwen blasphemy check</li>}
       </ul>
       <span className="audio-sensitivity-chip" data-kind="vote">{voteText(rule)}</span>
       {status && <span className="model-picker-badge" data-kind="status" data-tone={status.tone}>{status.chip}</span>}
@@ -98,15 +109,17 @@ export function AudioSensitivity({ rules, available, options, value, defaultId, 
 }
 
 /** "About 12 min for a 2-hour film: transcription ~1 min (Apple Speech) · detection ~4 s · …". */
-function ScanTimeLine({ rule, timing }: {
+function ScanTimeLine({ rule, timing, blasphemy }: {
   rule: AudioSensitivityRule;
   timing: { times: AudioScanTimeEstimates; transcriberId: string; transcriberName: string; qwenAvailable: boolean };
+  blasphemy?: AudioBlasphemyEstimate;
 }) {
-  const time = filmScanTime(rule.estimate, timing.times, timing.transcriberId, timing.qwenAvailable);
+  const time = filmScanTime(rule.estimate, timing.times, timing.transcriberId, timing.qwenAvailable, blasphemy);
   const parts = [
     time.transcription === null ? `transcription with ${timing.transcriberName} (time not measured)`
       : `transcription ${formatDuration(time.transcription)} (${timing.transcriberName})`,
     `detection ${formatDuration(time.detection)}`,
+    time.blasphemy >= 1 ? `Qwen blasphemy check ${formatDuration(time.blasphemy)}` : null,
     time.categorization ? `Qwen rating each finding ${formatDuration(time.categorization)}` : null,
   ].filter(Boolean);
   return <p className="audio-sensitivity-time">

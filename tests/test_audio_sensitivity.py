@@ -199,9 +199,12 @@ def test_capabilities_publish_rules_estimates_and_selectable_ids(monkeypatch):
     assert precise.min_votes == 3 and precise.available
     assert precise.members[0].model_dump() == {"filter": "enguard_tiny_2m", "threshold": 0.7}
     assert precise.members[4].model_dump() == {"filter": "better_profanity", "threshold": None}
-    assert precise.estimate.false_flags_per_hour == 11.1
-    # 40.2 false flags per hour at 60% precision is about 100 findings an hour.
-    assert rules[2].estimate.findings_per_hour == 100.5
+    assert precise.estimate.false_flags_per_hour == 12.3
+    # 38.4 false flags per hour at 60.1% precision is about 96 findings an hour.
+    assert rules[2].estimate.findings_per_hour == 96.2
+    assert all(rule.blasphemy for rule in rules)
+    blasphemy = payload.audio_sensitivity.blasphemy
+    assert blasphemy.rules_and_qwen.recall > blasphemy.rules.recall
     times = payload.audio_scan_time_estimates
     transcription = times.transcriber_seconds_per_audio_hour
     assert transcription["whisper"] > transcription["apple_speech"]

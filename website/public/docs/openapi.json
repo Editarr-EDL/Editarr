@@ -14817,6 +14817,62 @@
         ],
         "title": "ArchivedScanOut"
       },
+      "AudioBlasphemy": {
+        "properties": {
+          "rules": {
+            "$ref": "#/components/schemas/AudioBlasphemyEstimate"
+          },
+          "rules_and_qwen": {
+            "$ref": "#/components/schemas/AudioBlasphemyEstimate"
+          }
+        },
+        "type": "object",
+        "required": [
+          "rules",
+          "rules_and_qwen"
+        ],
+        "title": "AudioBlasphemy",
+        "description": "The rules' blasphemy detectors: NO BLASPHEMY rules alone, and with the Qwen check\nthat runs when the scan runs Qwen."
+      },
+      "AudioBlasphemyEstimate": {
+        "properties": {
+          "recall": {
+            "type": "number",
+            "title": "Recall"
+          },
+          "precision": {
+            "type": "number",
+            "title": "Precision"
+          },
+          "false_flags_per_hour": {
+            "type": "number",
+            "title": "False Flags Per Hour"
+          },
+          "findings_per_hour": {
+            "type": "number",
+            "title": "Findings Per Hour"
+          },
+          "seconds_per_audio_hour": {
+            "type": "number",
+            "title": "Seconds Per Audio Hour"
+          },
+          "memory_mb": {
+            "type": "integer",
+            "title": "Memory Mb"
+          }
+        },
+        "type": "object",
+        "required": [
+          "recall",
+          "precision",
+          "false_flags_per_hour",
+          "findings_per_hour",
+          "seconds_per_audio_hour",
+          "memory_mb"
+        ],
+        "title": "AudioBlasphemyEstimate",
+        "description": "Measured blasphemy detection: recall of tagged moments and flag quality."
+      },
       "AudioEvidence": {
         "properties": {
           "language": {
@@ -15056,6 +15112,16 @@
             },
             "type": "array",
             "title": "Rules"
+          },
+          "blasphemy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AudioBlasphemy"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -15118,6 +15184,11 @@
           "available": {
             "type": "boolean",
             "title": "Available"
+          },
+          "blasphemy": {
+            "type": "boolean",
+            "title": "Blasphemy",
+            "default": false
           }
         },
         "type": "object",

@@ -148,7 +148,7 @@ export function NewScanDialog({ form, title, meta, versions, mediaSourceId, onVe
             {simple
               ? <AudioSensitivity rules={sensitivity.rules} available={sensitivity.available} options={sensitivity.ruleOptions}
                 value={sensitivity.rule} defaultId={sensitivity.defaultRule} onChange={sensitivity.setRule}
-                memberName={memberName} disabled={adding}
+                memberName={memberName} disabled={adding} blasphemy={capabilities?.audio_sensitivity?.blasphemy}
                 timing={capabilities?.audio_scan_time_estimates && {
                   times: capabilities.audio_scan_time_estimates,
                   transcriberId: form.audioModel,

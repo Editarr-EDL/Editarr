@@ -45,7 +45,7 @@ from .audio_filters import (
 from .audio_filters import (
     _load_glin_detector as _load_glin_detector,
 )
-from .audio_sentence_filters import sentence_filter_findings
+from .audio_rule_scan import rule_scan_findings
 from .audio_timing import audio_playback_offset as audio_playback_offset
 from .audio_tracks import AUDIO_PCM_OPTIONS, AudioTrackSelection, probe_audio_tracks
 from .audio_transcription import (
@@ -414,9 +414,9 @@ def scan_audio(
             )
         )
     if selected_filter in SENTENCE_FILTER_IDS:
-        findings += sentence_filter_findings(
+        findings += rule_scan_findings(
             transcript_segments, selected_filter, video_id, padding=padding,
-            progress_callback=progress_callback, progress_fraction=0.8 if qwen_model else 1.0,
+            qwen_model=qwen_model, progress_callback=progress_callback,
             should_cancel=should_cancel,
         )
     if qwen_model:

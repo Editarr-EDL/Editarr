@@ -70,7 +70,7 @@ def create_backend(model: str, *, allow_downloads: bool = False) -> AudioBackend
     elif model in PROFANITY_FILTERS:
         return ProfanityFilter(model)
     elif model == "no-blasphemy":
-        return NoBlasphemy(allow_downloads=allow_downloads)
+        return NoBlasphemy()
     elif model in BLASPHEMY_MODELS:
         return QwenBlasphemy(model.removesuffix("-blasphemy"))
     else:

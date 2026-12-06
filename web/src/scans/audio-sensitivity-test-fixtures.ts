@@ -25,26 +25,34 @@ const member = (filter: string, threshold: number | null = null) => ({ filter, t
 const words = ["better_profanity", "glin_profanity", "alt_profanity_check"].map((id) => member(id));
 
 export const sensitivityRules: AudioSensitivityRule[] = [
-  { id: "sensitivity_precise", name: "Precise", min_votes: 3, available: true,
+  { id: "sensitivity_precise", name: "Precise", min_votes: 3, available: true, blasphemy: true,
     members: [member("enguard_tiny_2m", 0.7), member("enguard_small_32m", 0.5), member("uget_sexual_content", 0.9),
-      member("cbx_profanity_17m", 0.1), ...words], estimate: estimate([0.851, 0.797, 0.869, 0.810, 11.1, 5300, 4.9]) },
-  { id: "sensitivity_careful", name: "Careful", min_votes: 2, available: true,
+      member("cbx_profanity_17m", 0.1), ...words], estimate: estimate([0.833, 0.789, 0.847, 0.797, 12.3, 5300, 6.9]) },
+  { id: "sensitivity_careful", name: "Careful", min_votes: 2, available: true, blasphemy: true,
     members: [member("enguard_tiny_2m", 0.5), member("enguard_tiny_8m", 0.3), member("cbx_profanity_17m", 0.3), words[0], words[2]],
-    estimate: estimate([0.880, 0.870, 0.884, 0.699, 23.0, 2700, 2.9]) },
-  { id: "sensitivity_balanced", name: "Balanced", min_votes: 1, available: true,
+    estimate: estimate([0.858, 0.851, 0.860, 0.674, 26.3, 2700, 4.2]) },
+  { id: "sensitivity_balanced", name: "Balanced", min_votes: 1, available: true, blasphemy: true,
     members: [member("enguard_tiny_2m", 0.5), member("enguard_tiny_8m", 0.7), member("cbx_profanity_17m", 0.7), words[0]],
-    estimate: estimate([0.900, 0.902, 0.900, 0.600, 40.2, 2600, 2.0]) },
-  { id: "sensitivity_thorough", name: "Thorough", min_votes: 1, available: true,
+    estimate: estimate([0.878, 0.875, 0.879, 0.601, 38.4, 2600, 2.3]) },
+  { id: "sensitivity_thorough", name: "Thorough", min_votes: 1, available: true, blasphemy: true,
     members: [member("enguard_tiny_8m", 0.3), member("uget_sexual_content", 0.9), member("cbx_profanity_17m", 0.7), words[0]],
-    estimate: estimate([0.921, 0.940, 0.915, 0.510, 70.9, 4600, 3.1]) },
-  { id: "sensitivity_very_thorough", name: "Very thorough", min_votes: 1, available: true,
+    estimate: estimate([0.903, 0.919, 0.898, 0.501, 70.1, 4600, 4.0]) },
+  { id: "sensitivity_very_thorough", name: "Very thorough", min_votes: 1, available: true, blasphemy: true,
     members: [member("enguard_tiny_2m", 0.3), member("enguard_tiny_8m", 0.3), member("cbx_profanity_17m", 0.3), ...words],
-    estimate: estimate([0.940, 0.962, 0.933, 0.417, 129.6, 2700, 3.8]) },
-  { id: "sensitivity_maximum", name: "Maximum", min_votes: 1, available: true,
+    estimate: estimate([0.925, 0.951, 0.916, 0.406, 132.1, 2700, 6.3]) },
+  { id: "sensitivity_maximum", name: "Maximum", min_votes: 1, available: true, blasphemy: true,
     members: [member("enguard_tiny_2m", 0.1), member("enguard_tiny_8m", 0.1), member("enguard_small_32m", 0.1),
       member("uget_sexual_content", 0.9), member("cbx_profanity_17m", 0.1), words[0], words[1]],
-    estimate: estimate([0.958, 0.984, 0.950, 0.330, 311.0, 5600, 4.0]) },
+    estimate: estimate([0.953, 0.984, 0.943, 0.319, 316.3, 5600, 6.4]) },
 ];
+
+/** Blasphemy detection of every rule: NO BLASPHEMY rules alone and with the Qwen check. */
+export const blasphemyEstimates = {
+  rules: { recall: 0.548, precision: 0.831, false_flags_per_hour: 1.0, findings_per_hour: 6.0,
+    seconds_per_audio_hour: 0.03, memory_mb: 1 },
+  rules_and_qwen: { recall: 0.71, precision: 0.794, false_flags_per_hour: 1.7, findings_per_hour: 8.1,
+    seconds_per_audio_hour: 79, memory_mb: 7700 },
+};
 
 const filterNames: Record<string, string> = {
   better_profanity: "better-profanity", glin_profanity: "glin-profanity", alt_profanity_check: "alt-profanity-check",
@@ -81,6 +89,6 @@ export function sensitivityCapabilities(unavailable: string[] = []): ScanCapabil
       ...rules.map((rule) => capability(rule.id, rule.available ? {} : { availability: "unavailable", reason: "missing_package" })),
     ],
     audio_filter_estimates: filterEstimates,
-    audio_sensitivity: { default: "sensitivity_balanced", rules },
+    audio_sensitivity: { default: "sensitivity_balanced", rules, blasphemy: blasphemyEstimates },
   };
 }

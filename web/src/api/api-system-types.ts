@@ -178,12 +178,26 @@ export interface AudioSensitivityRule {
   estimate: AudioFilterEstimate;
   /** False when any member is unavailable on this server. */
   available: boolean;
+  /** Whether the rule also runs the blasphemy detectors (`AudioSensitivity.blasphemy`). */
+  blasphemy?: boolean;
+}
+
+/** Measured blasphemy detection (rates are 0–1). */
+export interface AudioBlasphemyEstimate {
+  recall: number;
+  precision: number;
+  false_flags_per_hour: number;
+  findings_per_hour: number;
+  seconds_per_audio_hour: number;
+  memory_mb: number;
 }
 
 export interface AudioSensitivity {
   default: string;
   /** Slider order, from precision to recall. */
   rules: AudioSensitivityRule[];
+  /** NO BLASPHEMY rules alone, and with the Qwen check that runs when the scan runs Qwen. */
+  blasphemy?: { rules: AudioBlasphemyEstimate; rules_and_qwen: AudioBlasphemyEstimate };
 }
 
 export interface ModelDownloadState {

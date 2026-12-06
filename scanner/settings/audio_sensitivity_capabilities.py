@@ -16,7 +16,7 @@ from .audio_sensitivity import (
     DEFAULT_SENSITIVITY_RULE,
     SENSITIVITY_RULES,
 )
-from .audio_sensitivity_estimates import FILTER_ESTIMATES, RULE_ESTIMATES
+from .audio_sensitivity_estimates import BLASPHEMY_ESTIMATES, FILTER_ESTIMATES, RULE_ESTIMATES
 from .model_runtime import CapabilityEnvironment
 
 DISPLAY_NAMES = {
@@ -86,7 +86,9 @@ def audio_sensitivity_payload(capabilities: Iterable[ModelCapability]) -> dict[s
                 ],
                 "estimate": dict(RULE_ESTIMATES[rule.id]),
                 "available": rule.id in available,
+                "blasphemy": rule.blasphemy,
             }
             for rule in SENSITIVITY_RULES
         ],
+        "blasphemy": {key: dict(value) for key, value in BLASPHEMY_ESTIMATES.items()},
     }
