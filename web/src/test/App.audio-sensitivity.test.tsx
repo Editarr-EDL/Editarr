@@ -68,6 +68,26 @@ describe("New Scan audio sensitivity", () => {
     expect(request).toMatchObject({ scan_audio: true, audio_model: "whisper", audio_filter: "sensitivity_balanced" });
   });
 
+  it("estimates the whole scan time from the transcriber and Qwen categorization", async () => {
+    const capabilities = sensitivityCapabilities();
+    capabilities.audio_scan_time_estimates = {
+      transcriber_seconds_per_audio_hour: { whisper: 340, apple_speech: 35 },
+      qwen_categorization_seconds_per_finding: 1.5,
+      qwen_load_seconds: 10,
+    };
+    const withQwen = { ...capabilities, model_capabilities: [
+      ...capabilities.model_capabilities!, { ...capabilities.model_capabilities![0], id: "qwen3_vl" }] };
+    // Whisper 340 s/h × 2 h ≈ 11 min; Qwen 10 s + 100.5 findings/h × 2 h × 1.5 s ≈ 5 min.
+    let dialog = await openNewScan(withQwen);
+    expect(stat(dialog, "Memory")).toHaveTextContent("~2.6 GBpeak while scanning");
+    expect(dialog).toHaveTextContent(
+      "About 17 min for a 2-hour film: transcription ~11 min (Whisper) · detection ~4 s · Qwen rating each finding ~5 min.");
+    cleanup();
+
+    dialog = await openNewScan(capabilities);
+    expect(dialog).toHaveTextContent("About 11 min for a 2-hour film: transcription ~11 min (Whisper) · detection ~4 s.");
+  });
+
   it("moves between levels with the slider and notch labels and submits the chosen rule", async () => {
     const dialog = await openNewScan(sensitivityCapabilities());
     const slider = within(dialog).getByRole("slider", { name: "Sensitivity" });

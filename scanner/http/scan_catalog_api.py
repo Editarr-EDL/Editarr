@@ -41,6 +41,7 @@ from scanner.settings.audio_sensitivity_capabilities import (
     audio_filter_estimates,
     audio_sensitivity_payload,
 )
+from scanner.settings.audio_sensitivity_estimates import SCAN_TIME_ESTIMATES
 from scanner.settings.capabilities import (
     QWEN_MODEL_DISPLAY_NAMES,
     RECOMMENDED_QWEN_MODEL,
@@ -313,6 +314,7 @@ def api_capabilities():
         "model_capabilities": list(capabilities),
         "audio_filter_estimates": audio_filter_estimates(),
         "audio_sensitivity": audio_sensitivity_payload(capabilities),
+        "audio_scan_time_estimates": SCAN_TIME_ESTIMATES,
     }
 
 

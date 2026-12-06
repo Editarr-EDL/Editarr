@@ -14900,6 +14900,10 @@
             "type": "number",
             "title": "Seconds Per Audio Hour"
           },
+          "findings_per_hour": {
+            "type": "number",
+            "title": "Findings Per Hour"
+          },
           "sample": {
             "type": "string",
             "enum": [
@@ -14918,6 +14922,7 @@
           "false_flags_per_hour",
           "memory_mb",
           "seconds_per_audio_hour",
+          "findings_per_hour",
           "sample"
         ],
         "title": "AudioFilterEstimate",
@@ -14959,6 +14964,33 @@
           "tracks"
         ],
         "title": "AudioInventory"
+      },
+      "AudioScanTimeEstimates": {
+        "properties": {
+          "transcriber_seconds_per_audio_hour": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object",
+            "title": "Transcriber Seconds Per Audio Hour"
+          },
+          "qwen_categorization_seconds_per_finding": {
+            "type": "number",
+            "title": "Qwen Categorization Seconds Per Finding"
+          },
+          "qwen_load_seconds": {
+            "type": "number",
+            "title": "Qwen Load Seconds"
+          }
+        },
+        "type": "object",
+        "required": [
+          "transcriber_seconds_per_audio_hour",
+          "qwen_categorization_seconds_per_finding",
+          "qwen_load_seconds"
+        ],
+        "title": "AudioScanTimeEstimates",
+        "description": "Whole-scan costs beyond the filter: transcription and Qwen categorization."
       },
       "AudioSelection": {
         "properties": {
@@ -25591,6 +25623,16 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/AudioSensitivity"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "audio_scan_time_estimates": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AudioScanTimeEstimates"
               },
               {
                 "type": "null"

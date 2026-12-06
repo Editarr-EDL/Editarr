@@ -148,7 +148,13 @@ export function NewScanDialog({ form, title, meta, versions, mediaSourceId, onVe
             {simple
               ? <AudioSensitivity rules={sensitivity.rules} available={sensitivity.available} options={sensitivity.ruleOptions}
                 value={sensitivity.rule} defaultId={sensitivity.defaultRule} onChange={sensitivity.setRule}
-                memberName={memberName} disabled={adding} />
+                memberName={memberName} disabled={adding}
+                timing={capabilities?.audio_scan_time_estimates && {
+                  times: capabilities.audio_scan_time_estimates,
+                  transcriberId: form.audioModel,
+                  transcriberName: optionName(transcribers, form.audioModel),
+                  qwenAvailable: capabilities.model_capabilities?.some((item) => item.id === "qwen3_vl" && item.availability === "available") ?? false,
+                }} />
               : <ModelPicker label="Filter" options={filters} value={form.audioFilter} onChange={form.setAudioFilter}
                 info={<AudioLanguageHelp />} />}
           </div>

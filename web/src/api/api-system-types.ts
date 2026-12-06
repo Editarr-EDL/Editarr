@@ -137,6 +137,15 @@ export interface ScanCapabilities {
   audio_filter_estimates?: Record<string, AudioFilterEstimate>;
   /** Voting rules behind the Simple sensitivity slider; absent on servers without them. */
   audio_sensitivity?: AudioSensitivity;
+  /** Whole-scan costs beyond the filter, for estimating total scan time. */
+  audio_scan_time_estimates?: AudioScanTimeEstimates;
+}
+
+export interface AudioScanTimeEstimates {
+  transcriber_seconds_per_audio_hour: Record<string, number>;
+  /** Qwen categorizes every audio finding when Qwen is available on the server. */
+  qwen_categorization_seconds_per_finding: number;
+  qwen_load_seconds: number;
 }
 
 /** Evaluation estimate for an audio filter or sensitivity rule (rates are 0–1). */
@@ -148,6 +157,8 @@ export interface AudioFilterEstimate {
   false_flags_per_hour: number;
   memory_mb: number;
   seconds_per_audio_hour: number;
+  /** Every flag per hour of audio, right or wrong. */
+  findings_per_hour: number;
   /** `partial` when measured on a subset of the evaluation films. */
   sample: "full" | "partial";
 }

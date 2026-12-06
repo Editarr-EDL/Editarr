@@ -4,7 +4,8 @@ type Row = [recall: number, sexual: number, profanity: number, precision: number
 const estimate = ([recall, sexual, profanity, precision, falsePerHour, memoryMb, secondsPerHour]: Row,
   sample: AudioFilterEstimate["sample"] = "full"): AudioFilterEstimate => ({
   recall, recall_sexual: sexual, recall_profanity: profanity, precision, false_flags_per_hour: falsePerHour,
-  memory_mb: memoryMb, seconds_per_audio_hour: secondsPerHour, sample,
+  memory_mb: memoryMb, seconds_per_audio_hour: secondsPerHour,
+  findings_per_hour: Math.round((falsePerHour / (1 - precision)) * 10) / 10, sample,
 });
 
 /** Evaluation estimates from docs/model-development.md, as the backend reports them. */

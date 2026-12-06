@@ -6,7 +6,14 @@ sexual-content evaluation"): 12 films, 25.8 hours, 1,506 tagged moments
 Recall counts tagged moments caught; precision and false flags count flagged sentences.
 Memory is the measured process footprint in MB; time is classification seconds per hour
 of audio (transcription excluded).  Qwen was measured on a sample only (the first 20
-minutes of 7 films), so it is marked ``partial``.
+minutes of 7 films), so it is marked ``partial``. ``findings_per_hour`` (all flags, right or
+wrong) follows from the false flags and precision.
+
+A scan's total time also includes transcription and, where Qwen is available, Qwen's
+categorization of every finding; ``SCAN_TIME_ESTIMATES`` holds those costs as measured on
+an M4 Pro (warm models; Apple Speech from the evaluation's 12 films, the Whisper backends
+on five minutes of TV dialogue, Qwen3-VL 8B on the 81 Balanced findings of a 29-minute
+episode).
 """
 
 from __future__ import annotations
@@ -22,6 +29,7 @@ class FilterEstimate(TypedDict):
     false_flags_per_hour: float
     memory_mb: int
     seconds_per_audio_hour: float
+    findings_per_hour: float
     sample: Literal["full", "partial"]
 
 
@@ -32,7 +40,9 @@ _COLUMNS = ("recall", "recall_sexual", "recall_profanity", "precision",
 def _estimate(*values: float, sample: Literal["full", "partial"] = "full") -> FilterEstimate:
     estimate = dict(zip(_COLUMNS, values, strict=True))
     estimate["memory_mb"] = int(estimate["memory_mb"])
-    return FilterEstimate(**estimate, sample=sample)
+    false_share = 1 - estimate["precision"]
+    findings = estimate["false_flags_per_hour"] / false_share if false_share > 0 else 0.0
+    return FilterEstimate(**estimate, findings_per_hour=round(findings, 1), sample=sample)
 
 
 # Single filters at their default threshold (Advanced mode).
@@ -56,4 +66,11 @@ RULE_ESTIMATES: dict[str, FilterEstimate] = {
     "sensitivity_thorough": _estimate(0.921, 0.940, 0.915, 0.510, 70.9, 4600, 3.1),
     "sensitivity_very_thorough": _estimate(0.940, 0.962, 0.933, 0.417, 129.6, 2700, 3.8),
     "sensitivity_maximum": _estimate(0.958, 0.984, 0.950, 0.330, 311.0, 5600, 4.0),
+}
+
+# Costs outside the filter itself, for a whole-scan time estimate.
+SCAN_TIME_ESTIMATES = {
+    "transcriber_seconds_per_audio_hour": {"apple_speech": 35, "mlx_whisper": 50, "whisper": 340},
+    "qwen_categorization_seconds_per_finding": 1.5,
+    "qwen_load_seconds": 10,
 }

@@ -78,7 +78,16 @@ class AudioFilterEstimate(BaseModel):
     false_flags_per_hour: float
     memory_mb: int
     seconds_per_audio_hour: float
+    findings_per_hour: float
     sample: Literal["full", "partial"]
+
+
+class AudioScanTimeEstimates(BaseModel):
+    """Whole-scan costs beyond the filter: transcription and Qwen categorization."""
+
+    transcriber_seconds_per_audio_hour: dict[str, float]
+    qwen_categorization_seconds_per_finding: float
+    qwen_load_seconds: float
 
 
 class AudioSensitivityMember(BaseModel):
@@ -114,6 +123,7 @@ class ScanCapabilities(BaseModel):
     model_capabilities: list[ModelCapability]
     audio_filter_estimates: dict[str, AudioFilterEstimate] | None = None
     audio_sensitivity: AudioSensitivity | None = None
+    audio_scan_time_estimates: AudioScanTimeEstimates | None = None
 
 
 class ManagedModelArtifact(BaseModel):

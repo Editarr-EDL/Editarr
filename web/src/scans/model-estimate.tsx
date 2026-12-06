@@ -1,4 +1,4 @@
-import type { AudioFilterEstimate } from "../api/api-system-types";
+import type { AudioFilterEstimate, AudioScanTimeEstimates } from "../api/api-system-types";
 
 /** Film length used to turn hourly estimates into per-film numbers. */
 export const FILM_HOURS = 2;
@@ -15,6 +15,39 @@ export function formatFilmTime(secondsPerAudioHour: number): string {
   const seconds = secondsPerAudioHour * FILM_HOURS;
   if (seconds < 1) return "<1 s";
   return seconds < 90 ? `~${Math.round(seconds)} s` : `~${Math.round(seconds / 60)} min`;
+}
+
+/** Approximate duration, e.g. "~4 s", "~12 min" or "~1 h 10 min". */
+export function formatDuration(seconds: number): string {
+  if (seconds < 1) return "<1 s";
+  if (seconds < 90) return `~${Math.round(seconds)} s`;
+  const minutes = Math.round(seconds / 60);
+  return minutes < 60 ? `~${minutes} min` : `~${Math.floor(minutes / 60)} h${minutes % 60 ? ` ${minutes % 60} min` : ""}`;
+}
+
+/** Estimated seconds for each part of scanning a 2-hour film's audio. */
+export interface FilmScanTime {
+  /** Null when the transcriber's speed is unknown. */
+  transcription: number | null;
+  detection: number;
+  /** Qwen's categorization of every finding; 0 where Qwen is unavailable. */
+  categorization: number;
+  total: number;
+}
+
+/**
+ * Total time to scan a 2-hour film's audio: transcription with `transcriberId`, the filter's own
+ * detection, and, when `qwenAvailable`, Qwen categorizing each expected finding.
+ */
+export function filmScanTime(estimate: AudioFilterEstimate, times: AudioScanTimeEstimates,
+  transcriberId: string, qwenAvailable: boolean): FilmScanTime {
+  const rate = times.transcriber_seconds_per_audio_hour[transcriberId];
+  const transcription = rate === undefined ? null : rate * FILM_HOURS;
+  const detection = estimate.seconds_per_audio_hour * FILM_HOURS;
+  const categorization = qwenAvailable
+    ? times.qwen_load_seconds + estimate.findings_per_hour * FILM_HOURS * times.qwen_categorization_seconds_per_finding
+    : 0;
+  return { transcription, detection, categorization, total: (transcription ?? 0) + detection + categorization };
 }
 
 /**

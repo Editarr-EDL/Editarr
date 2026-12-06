@@ -200,6 +200,12 @@ def test_capabilities_publish_rules_estimates_and_selectable_ids(monkeypatch):
     assert precise.members[0].model_dump() == {"filter": "enguard_tiny_2m", "threshold": 0.7}
     assert precise.members[4].model_dump() == {"filter": "better_profanity", "threshold": None}
     assert precise.estimate.false_flags_per_hour == 11.1
+    # 40.2 false flags per hour at 60% precision is about 100 findings an hour.
+    assert rules[2].estimate.findings_per_hour == 100.5
+    times = payload.audio_scan_time_estimates
+    transcription = times.transcriber_seconds_per_audio_hour
+    assert transcription["whisper"] > transcription["apple_speech"]
+    assert times.qwen_categorization_seconds_per_finding > 0
 
 
 @pytest.mark.parametrize("audio_filter", ["sensitivity_balanced", "uget_sexual_content"])

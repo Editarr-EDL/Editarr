@@ -1,7 +1,7 @@
 import type { CSSProperties } from "react";
-import type { AudioSensitivityRule } from "../api/api-system-types";
+import type { AudioScanTimeEstimates, AudioSensitivityRule } from "../api/api-system-types";
 import type { ModelOption } from "./model-catalog";
-import { FILM_HOURS, formatFilmTime, formatMemory, percent } from "./model-estimate";
+import { FILM_HOURS, filmScanTime, formatDuration, formatFilmTime, formatMemory, percent } from "./model-estimate";
 import { statusView } from "./model-status";
 
 /** "any one flags" or "N of M must agree" for a rule's vote. */
@@ -18,8 +18,9 @@ export const ruleValueText = (rule: AudioSensitivityRule) => `${rule.name}, catc
  * Unavailable rules (not in `available`) are skipped by the slider and disabled as notches.
  * @param options The rules' picker options, for download status and unavailable reasons.
  * @param memberName Display name for a member filter id.
+ * @param timing Inputs for the whole-scan time line; without them only detection time is shown.
  */
-export function AudioSensitivity({ rules, available, options, value, defaultId, onChange, memberName, disabled = false }: {
+export function AudioSensitivity({ rules, available, options, value, defaultId, onChange, memberName, timing, disabled = false }: {
   rules: AudioSensitivityRule[];
   available: Set<string>;
   options: ModelOption[];
@@ -27,6 +28,7 @@ export function AudioSensitivity({ rules, available, options, value, defaultId, 
   defaultId: string;
   onChange: (ruleId: string) => void;
   memberName: (filterId: string) => string;
+  timing?: { times: AudioScanTimeEstimates; transcriberId: string; transcriberName: string; qwenAvailable: boolean };
   disabled?: boolean;
 }) {
   const index = Math.max(0, rules.findIndex((rule) => rule.id === value));
@@ -81,8 +83,9 @@ export function AudioSensitivity({ rules, available, options, value, defaultId, 
       <div><dt>Catches</dt><dd>~{percent(estimate.recall)}</dd><small>of sexual &amp; profane lines</small></div>
       <div><dt>Flags correct</dt><dd>~{percent(estimate.precision)}</dd><small>precision</small></div>
       <div><dt>False flags</dt><dd>~{Math.round(estimate.false_flags_per_hour * FILM_HOURS)}</dd><small>per 2-hour film</small></div>
-      <div><dt>Memory</dt><dd>{formatMemory(estimate.memory_mb)}</dd><small>{formatFilmTime(estimate.seconds_per_audio_hour)} per film</small></div>
+      <div><dt>Memory</dt><dd>{formatMemory(estimate.memory_mb)}</dd><small>{timing ? "peak while scanning" : `${formatFilmTime(estimate.seconds_per_audio_hour)} per film`}</small></div>
     </dl>
+    {timing && <ScanTimeLine rule={rule} timing={timing} />}
     <div className="audio-sensitivity-models">
       <span className="audio-sensitivity-models-label">Runs</span>
       <ul aria-label={`Models in ${rule.name}`}>
@@ -92,4 +95,22 @@ export function AudioSensitivity({ rules, available, options, value, defaultId, 
       {status && <span className="model-picker-badge" data-kind="status" data-tone={status.tone}>{status.chip}</span>}
     </div>
   </div>;
+}
+
+/** "About 12 min for a 2-hour film: transcription ~1 min (Apple Speech) · detection ~4 s · …". */
+function ScanTimeLine({ rule, timing }: {
+  rule: AudioSensitivityRule;
+  timing: { times: AudioScanTimeEstimates; transcriberId: string; transcriberName: string; qwenAvailable: boolean };
+}) {
+  const time = filmScanTime(rule.estimate, timing.times, timing.transcriberId, timing.qwenAvailable);
+  const parts = [
+    time.transcription === null ? `transcription with ${timing.transcriberName} (time not measured)`
+      : `transcription ${formatDuration(time.transcription)} (${timing.transcriberName})`,
+    `detection ${formatDuration(time.detection)}`,
+    time.categorization ? `Qwen rating each finding ${formatDuration(time.categorization)}` : null,
+  ].filter(Boolean);
+  return <p className="audio-sensitivity-time">
+    <strong>About {formatDuration(time.total).replace("~", "")} for a 2-hour film</strong>: {parts.join(" · ")}.
+    {" "}<span className="audio-sensitivity-hint">Cached transcripts are reused.</span>
+  </p>;
 }
