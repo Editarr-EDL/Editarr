@@ -49,6 +49,7 @@ scanner/frontend/
 web/test-results/
 web/playwright-report/
 web/coverage/
+*.tsbuildinfo
 .coverage
 
 # Environment
