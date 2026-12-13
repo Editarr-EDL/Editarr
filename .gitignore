@@ -66,6 +66,3 @@ models/
 
 # Local evaluation datasets and results (not redistributable)
 /evaluation_data/
-
-# TypeScript incremental build state
-*.tsbuildinfo
