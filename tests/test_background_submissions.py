@@ -81,9 +81,20 @@ SITES: dict[tuple[str, str, str], tuple[int, str]] = {
     ),
     ("scanner/runtime/native_lifecycle.py", "_open_logs_directory", "Popen"): (2, SYSTEM),
     ("scanner/runtime/native_lifecycle.py", "NativeInstance._become_owner", "Thread"): (1, SYSTEM),
-    ("scanner/runtime/process_control.py", "WorkerControlServer.start", "Thread"): (2, WORKER),
+    ("scanner/runtime/worker_control_server.py", "WorkerControlServer.start", "Thread"): (
+        2,
+        WORKER,
+    ),
     ("scanner/runtime/process_control.py", "ProcessControl.launch_worker", "Popen"): (1, SYSTEM),
     ("scanner/runtime/restart_service.py", "_HttpChildEndpoint.accept", "Thread"): (1, SYSTEM),
+    ("scanner/runtime/review_playback_sweeper.py", "ReviewPlaybackSweeper.__init__", "Thread"): (
+        1,
+        SYSTEM,
+    ),
+    ("scanner/runtime/review_playback_sweeper.py", "ReviewPlaybackSweeper.stop", "Thread"): (
+        1,
+        SYSTEM,
+    ),
     ("scanner/runtime/restart_service.py", "_launch_http_child", "Popen"): (1, SYSTEM),
     ("scanner/worker.py", "_prevent_idle_system_sleep", "Popen"): (1, WORKER),
     ("scanner/worker.py", "_run_scan_worker", "Thread"): (1, WORKER),

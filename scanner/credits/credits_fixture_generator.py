@@ -9,7 +9,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from .credits_eval import CreditsEvaluationCase, load_credits_evaluation_corpus
+from .credits_corpus import CreditsEvaluationCase, load_credits_evaluation_corpus
 
 
 def _background(case: CreditsEvaluationCase, frame_index: int) -> np.ndarray:
