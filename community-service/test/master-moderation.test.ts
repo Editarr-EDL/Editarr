@@ -84,6 +84,8 @@ describe('master-set moderation (§7.8)', () => {
     expect((await content(versionId)).served).toEqual(baseline.served);
     const inspected = await admin(`/admin/v1/moderation/attestation/${encodeURIComponent(`${second.submissionId}:b2`)}`);
     expect(inspected.body).toMatchObject({ resource: `attestation:${second.submissionId}:b2`, revision: 2, state: { quarantined: 0 } });
+    const malformed = await admin('/admin/v1/moderation/attestation/%E0%A4%A');
+    expect([malformed.status, malformed.body.error.code]).toEqual([404, 'not_found']);
   });
 
   it('freezes a quarantined version and advances on restore only when content changed', async () => {

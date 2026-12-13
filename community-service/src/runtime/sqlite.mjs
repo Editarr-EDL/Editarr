@@ -21,10 +21,26 @@ function record(row) {
   }));
 }
 
+const STATEMENT_CACHE_SIZE = 256;
+
 export class SqliteDatabase {
   constructor(path, options = {}) {
     this.connection = new DatabaseSync(path, options);
     this.connection.exec('PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
+    this.statements = new Map();
+  }
+
+  /** A compiled statement for `sql`, reused across executions in a bounded least-recently-used cache. */
+  compiled(sql) {
+    let statement = this.statements.get(sql);
+    if (statement) this.statements.delete(sql);
+    else {
+      statement = this.connection.prepare(sql);
+      statement.setReadBigInts(true);
+      if (this.statements.size >= STATEMENT_CACHE_SIZE) this.statements.delete(this.statements.keys().next().value);
+    }
+    this.statements.set(sql, statement);
+    return statement;
   }
 
   prepare(sql) { return new SqliteStatement(this, sql); }
@@ -48,7 +64,10 @@ export class SqliteDatabase {
     }
   }
 
-  close() { this.connection.close(); }
+  close() {
+    this.statements.clear();
+    this.connection.close();
+  }
 }
 
 class SqliteStatement {
@@ -61,15 +80,12 @@ class SqliteStatement {
   bind(...values) { return new SqliteStatement(this.database, this.sql, values.map(parameter)); }
 
   execute() {
-    const connection = this.database.connection;
     const started = performance.now();
-    const before = connection.prepare('SELECT total_changes() AS count').get().count;
-    const statement = connection.prepare(this.sql);
-    statement.setReadBigInts(true);
-    const results = statement.all(...this.values).map(record);
-    const after = connection.prepare('SELECT total_changes() AS count').get().count;
-    const changed = after - before;
-    const changes = changed === 0 ? 0 : connection.prepare('SELECT changes() AS count').get().count;
+    const totalChanges = this.database.compiled('SELECT total_changes() AS count');
+    const before = totalChanges.get().count;
+    const results = this.database.compiled(this.sql).all(...this.values).map(record);
+    const changed = Number(totalChanges.get().count - before);
+    const changes = changed === 0 ? 0 : Number(this.database.compiled('SELECT changes() AS count').get().count);
     return { success: true, results, meta: {
       changes, duration: performance.now() - started,
       rows_read: null, rows_written: changed,

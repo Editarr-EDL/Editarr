@@ -164,4 +164,16 @@ describe('Discord OAuth broker', () => {
         .bind(flow.stateId).first()).toBeNull();
     },
   );
+
+  it('releases unread Discord error bodies', async () => {
+    const flow = await start();
+    await confirm(flow);
+    let response: Response | undefined;
+    const fetchProvider = vi.fn(async () => (response = json({ message: 'rate limited' }, 429))) as typeof fetch;
+    expect((await discordOAuth(request(`${origin}/v1/discord/callback?state=${flow.stateId}&code=secret-code`,
+      flow.cookie), config, now, fetchProvider)).status).toBe(503);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    await expect(response!.body!.getReader().closed).resolves.toBeUndefined();
+  });
 });
+

@@ -19,7 +19,7 @@ describe('single-member bot REST adapter', () => {
 
   it('preserves exhausted bucket fallback with malformed JSON and no reset', async () => {
     expect(await fetchBotMember(guild, user, token, async () => new Response('invalid', {
-      headers: { 'X-RateLimiter-Remaining': '0' },
+      headers: { 'X-RateLimit-Remaining': '0' },
     }))).toEqual({ state: 'unavailable', retryAfter: 60 });
   });
   it('uses only the fixed single-member endpoint and accepts pending membership without roles', async () => {
@@ -42,10 +42,10 @@ describe('single-member bot REST adapter', () => {
 
   it('honors fractional reset and retry values without shortening a provider cooldown', async () => {
     expect(await fetchBotMember(guild, user, token, async () => Response.json({ retry_after: 130.1 }, {
-      status: 429, headers: { 'Retry-After': '120', 'X-RateLimiter-Reset-After': '140.2' },
+      status: 429, headers: { 'Retry-After': '120', 'X-RateLimit-Reset-After': '140.2' },
     }))).toEqual({ state: 'unavailable', retryAfter: 141 });
     expect(await fetchBotMember(guild, user, token, async () => Response.json({ user: { id: user } }, {
-      headers: { 'X-RateLimiter-Remaining': '0', 'X-RateLimiter-Reset-After': '2.1' },
+      headers: { 'X-RateLimit-Remaining': '0', 'X-RateLimit-Reset-After': '2.1' },
     }))).toEqual({ state: 'eligible', retryAfter: 3 });
   });
 
@@ -68,12 +68,12 @@ describe('single-member bot REST adapter', () => {
 
   it.each([429, 200])('retains cooldown headers despite invalid JSON on status %s', async (status) => {
     expect(await fetchBotMember(guild, user, token, async () => new Response('invalid', {
-      status, headers: { 'Retry-After': '120', 'X-RateLimiter-Remaining': '0',
-        'X-RateLimiter-Reset-After': '130' },
+      status, headers: { 'Retry-After': '120', 'X-RateLimit-Remaining': '0',
+        'X-RateLimit-Reset-After': '130' },
     }))).toEqual({ state: 'unavailable', retryAfter: 130 });
     expect(await fetchBotMember(guild, user, token, async () => Response.json({}, {
-      status, headers: { 'Retry-After': '120', 'X-RateLimiter-Remaining': '0',
-        'X-RateLimiter-Reset-After': '130' },
+      status, headers: { 'Retry-After': '120', 'X-RateLimit-Remaining': '0',
+        'X-RateLimit-Reset-After': '130' },
     }))).toEqual({ state: 'unavailable', retryAfter: 130 });
   });
 });

@@ -33,6 +33,12 @@ function error(status: number, code: string): Response {
   return Response.json({ error: { code } }, { status, headers });
 }
 
+/** Release an unread provider body so its pooled connection is not held until garbage collection. */
+function discard(response: Response, result: Response): Response {
+  void response.body?.cancel().catch(() => undefined);
+  return result;
+}
+
 function randomToken(): string {
   return Array.from(crypto.getRandomValues(new Uint8Array(32)), (byte) =>
     byte.toString(16).padStart(2, '0')).join('');
@@ -221,20 +227,20 @@ async function callback(request: Request, env: Env & { CATALOG_DB: SqlDatabase;
         redirect_uri: `${env.PUBLIC_ORIGIN}${callbackPath}` }),
       signal: AbortSignal.timeout(5000),
     });
-    if (!tokenResponse.ok) return error(503, 'discord_unavailable');
+    if (!tokenResponse.ok) return discard(tokenResponse, error(503, 'discord_unavailable'));
     const token = tokenSchema.parse(await readBoundedJson(tokenResponse, 16_384));
     const providerHeaders = { Authorization: `Bearer ${token.access_token}` };
     const userResponse = await fetchProvider('https://discord.com/api/v10/users/@me', {
       headers: providerHeaders, redirect: 'error', signal: AbortSignal.timeout(5000),
     });
-    if (!userResponse.ok) return error(503, 'discord_unavailable');
+    if (!userResponse.ok) return discard(userResponse, error(503, 'discord_unavailable'));
     const user = userSchema.parse(await readBoundedJson(userResponse, 16_384));
     const memberResponse = await fetchProvider(
       `https://discord.com/api/v10/users/@me/guilds/${env.DISCORD_GUILD_ID}/member`, {
         headers: providerHeaders, redirect: 'error', signal: AbortSignal.timeout(5000),
       });
-    if (memberResponse.status === 404) return error(403, 'not_a_member');
-    if (!memberResponse.ok) return error(503, 'discord_unavailable');
+    if (memberResponse.status === 404) return discard(memberResponse, error(403, 'not_a_member'));
+    if (!memberResponse.ok) return discard(memberResponse, error(503, 'discord_unavailable'));
     const member = memberSchema.parse(await readBoundedJson(memberResponse, 16_384));
     if (member.user.id !== user.id) return error(503, 'discord_unavailable');
     const recovery = await recoveryAuthorization(env.CATALOG_DB, stateId);

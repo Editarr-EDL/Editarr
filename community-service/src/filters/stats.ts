@@ -13,10 +13,37 @@ export function integerMedian(values: readonly number[]) {
 }
 
 /** Float64 median (§6.3): an even count takes the mean of the two middle values. */
-export function floatMedian(values: readonly number[]) {
+export function floatMedian(values: readonly number[] | Float64Array) {
+  return floatMedianInPlace(Float64Array.from(values));
+}
+
+/**
+ * `floatMedian` by linear-time selection, reordering `values`. Large inputs such as
+ * Theil–Sen pairwise slopes avoid a full sort.
+ */
+export function floatMedianInPlace(values: Float64Array) {
   if (values.length === 0) throw new Error('median_of_empty');
-  const sorted = Float64Array.from(values).sort(), middle = sorted.length >> 1;
-  return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+  const middle = values.length >> 1, upper = selectNth(values, middle);
+  if (values.length % 2) return upper;
+  let lower = values[0];
+  for (let index = 1; index < middle; index++) if (values[index] > lower) lower = values[index];
+  return (lower + upper) / 2;
+}
+
+/** Hoare quickselect: place the `k`th smallest value at `k`, smaller values before it. */
+function selectNth(values: Float64Array, k: number) {
+  let low = 0, high = values.length - 1;
+  while (low < high) {
+    const pivot = values[low + ((high - low) >> 1)];
+    let i = low, j = high;
+    while (i <= j) {
+      while (values[i] < pivot) i++;
+      while (values[j] > pivot) j--;
+      if (i <= j) { const swap = values[i]; values[i] = values[j]; values[j] = swap; i++; j--; }
+    }
+    if (k <= j) high = j; else if (k >= i) low = i; else break;
+  }
+  return values[k];
 }
 
 /** Integer median of an already ascending array. */
