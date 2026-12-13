@@ -23,6 +23,7 @@ from .audio_classifiers import SentenceClassifier, load_classifier
 from .audio_spans import Member, Span, narrow_units
 from .audio_units import transcript_units
 from .audio_words import _normalize_detected_word, _normalize_filter_word, _word_tokens
+from .blasphemy_words import only_deity_words
 from .processes import ScanCancelledError
 
 SEXUAL_LABEL = "sexual reference"
@@ -57,6 +58,19 @@ def _flagged_word(text: str, detector: WordDetector) -> str | None:
         if normalized and (detector(_normalize_filter_word(token)) or detector(normalized)):
             return normalized
     return None
+
+
+def _unit_word(text: str, detector: WordDetector, current: str | None) -> str | None:
+    """Label for a whole flagged unit: its first flagged non-deity word, if any.
+
+    A deity-only label would let ``without_deity_profanity`` drop the finding, so profanity
+    beside a deity word ("God, shit!") keeps the unit when it cannot be narrowed.
+    """
+    if current and not only_deity_words(current):
+        return current
+    flagged = [word for token in _word_tokens(text) if (word := _flagged_word(token, detector))]
+    return next((word for word in flagged if not only_deity_words(word)),
+                current or next(iter(flagged), None))
 
 
 def _word_hit(detector: WordDetector) -> Callable[[str], str | None]:
@@ -179,7 +193,7 @@ def sentence_filter_findings(
             if detector(text.casefold()):
                 item.votes += 1
                 item.voters.append(member)
-                item.word = item.word or _flagged_word(text, detector)
+                item.word = _unit_word(text, detector, item.word)
     flagged = [index for index, item in enumerate(evidence) if item.votes >= rule.min_votes]
     if should_cancel and should_cancel():
         raise ScanCancelledError("Scan cancelled")

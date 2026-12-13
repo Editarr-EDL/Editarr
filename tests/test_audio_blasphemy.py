@@ -200,3 +200,22 @@ def test_rule_scans_keep_profanity_beside_a_deity_word(monkeypatch):
         (item.label, item.start_seconds, item.end_seconds) for item in findings
         if item.subcategory != McfCategory.blasphemy
     ]
+
+
+def test_untimed_profanity_beside_a_deity_word_keeps_its_unit(monkeypatch):
+    segments = [{"start_seconds": 0.0, "end_seconds": 2.0, "text": "God, shit!", "words": []}]
+    monkeypatch.setattr(audio, "_transcription_with_cache", lambda *_args, **_kwargs: segments)
+    monkeypatch.setattr(audio_sentence_filters, "load_classifier", lambda _name: _Quiet())
+    flagged = {"god", "shit"}
+    monkeypatch.setattr(
+        audio_sentence_filters, "_default_word_detector",
+        lambda _name: lambda text: bool(flagged & set(re.findall(r"[a-z]+", text.casefold()))),
+    )
+
+    findings = audio.scan_audio("example.wav", "scan-1", "whisper", "sensitivity_balanced",
+                                audio_padding_seconds=0.0)
+
+    assert ("shit", 0.0, 2.0) in [
+        (item.label, item.start_seconds, item.end_seconds) for item in findings
+        if item.subcategory != McfCategory.blasphemy
+    ]
