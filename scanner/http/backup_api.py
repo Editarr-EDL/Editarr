@@ -123,6 +123,16 @@ def _counts_toward_admission(job: BackupJob) -> bool:
     return not job.cancelled and job.state != "failed"
 
 
+def _settle(job: BackupJob, state: str) -> None:
+    """Set `job.state` under `_guard`, starting its expiry window if it stopped running.
+
+    The settle time is written first because `_get` reads `_expired` before taking the lock.
+    """
+    if state not in _RUNNING:
+        job.settled = time.monotonic()
+    job.state = state
+
+
 def _complete(job: BackupJob, operation, state: str) -> None:
     try:
         result = operation()
@@ -131,7 +141,7 @@ def _complete(job: BackupJob, operation, state: str) -> None:
                 job.plan = None
                 job.archive.unlink(missing_ok=True)
                 _cleanup_directory(job)
-                job.state = "cancelled"
+                _settle(job, "cancelled")
             else:
                 if job.action == "export":
                     job.inventory = {
@@ -140,7 +150,7 @@ def _complete(job: BackupJob, operation, state: str) -> None:
                         "omitted_environment": result["omitted_environment"],
                         "identity_included": result["identity_included"],
                     }
-                job.state = state
+                _settle(job, state)
     except Exception as error:
         with _guard:
             committed = (
@@ -164,10 +174,10 @@ def _complete(job: BackupJob, operation, state: str) -> None:
             job.archive.unlink(missing_ok=True)
             if job.cancelled or not committed:
                 _cleanup_directory(job)
-            job.state = "cancelled" if job.cancelled else ("activated" if committed else "failed")
+            _settle(job, "cancelled" if job.cancelled else ("activated" if committed else "failed"))
     finally:
         with _guard:
-            if job.state not in _RUNNING:
+            if job.state not in _RUNNING and job.settled is None:
                 job.settled = time.monotonic()
             if job.state != "activating":
                 job.activating = False
@@ -305,8 +315,7 @@ def discard_backup(job_id: str, *, owner: str | None = None):
         job.cancelled = True
         if job.state == "working":
             return _public(job)
-        job.state = "cancelled"
-        job.settled = time.monotonic()
+        _settle(job, "cancelled")
         job.plan = None
         job.passphrase = None
         _cleanup_directory(job)
