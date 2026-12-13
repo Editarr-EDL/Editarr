@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 
 import pytest
 
@@ -180,3 +181,22 @@ def test_rule_scans_flag_blasphemy_but_not_sincere_mentions(monkeypatch):
 
     assert [(item.label, item.subcategory.value) for item in findings] == [
         ("god", "blasphemy")]
+
+
+def test_rule_scans_keep_profanity_beside_a_deity_word(monkeypatch):
+    segments = [_segment(0.0, "God, shit!")]
+    monkeypatch.setattr(audio, "_transcription_with_cache", lambda *_args, **_kwargs: segments)
+    monkeypatch.setattr(audio_sentence_filters, "load_classifier", lambda _name: _Quiet())
+    flagged = {"god", "shit"}
+    monkeypatch.setattr(
+        audio_sentence_filters, "_default_word_detector",
+        lambda _name: lambda text: bool(flagged & set(re.findall(r"[a-z]+", text.casefold()))),
+    )
+
+    findings = audio.scan_audio("example.wav", "scan-1", "whisper", "sensitivity_balanced",
+                                audio_padding_seconds=0.0)
+
+    assert ("shit", 1.0, 1.5) in [
+        (item.label, item.start_seconds, item.end_seconds) for item in findings
+        if item.subcategory != McfCategory.blasphemy
+    ]

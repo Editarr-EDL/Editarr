@@ -55,6 +55,7 @@ def _readopt_after_manifest_change(service: ModelAcquisitionService, artifact) -
             or recorded.get("artifact_id") != artifact.id
             or recorded.get("revision") != artifact.revision
             or recorded.get("manifest_version") == service.manifest.manifest_version
+            or not service._files_contained(artifact, directory)
         ):
             return False
         verified = service._verified_files(artifact, directory)

@@ -41,6 +41,10 @@ export function AudioSensitivity({ rules, available, options, value, defaultId, 
   const estimate = rule.estimate;
   const qwen = timing?.qwenAvailable ?? false;
   const blasphemyEstimate = rule.blasphemy && blasphemy ? (qwen ? blasphemy.rules_and_qwen : blasphemy.rules) : undefined;
+  // The sentence filters stay loaded while the blasphemy check runs, so its memory adds to the peak.
+  const peakMemory = estimate.memory_mb + (blasphemyEstimate?.memory_mb ?? 0);
+  const memoryNote = !timing ? `${formatFilmTime(estimate.seconds_per_audio_hour)} per film`
+    : qwen && !blasphemyEstimate ? "sentence filters, without Qwen" : "peak while scanning";
 
   /** Move to `target`, skipping unavailable rules in the direction of travel. */
   const select = (target: number) => {
@@ -87,7 +91,7 @@ export function AudioSensitivity({ rules, available, options, value, defaultId, 
       <div><dt>Catches</dt><dd>~{percent(estimate.recall)}</dd><small>of sexual &amp; profane lines</small></div>
       <div><dt>Flags correct</dt><dd>~{percent(estimate.precision)}</dd><small>precision</small></div>
       <div><dt>False flags</dt><dd>~{Math.round(estimate.false_flags_per_hour * FILM_HOURS)}</dd><small>per 2-hour film</small></div>
-      <div><dt>Memory</dt><dd>{formatMemory(estimate.memory_mb)}</dd><small>{timing ? "peak while scanning" : `${formatFilmTime(estimate.seconds_per_audio_hour)} per film`}</small></div>
+      <div><dt>Memory</dt><dd>{formatMemory(timing ? peakMemory : estimate.memory_mb)}</dd><small>{memoryNote}</small></div>
     </dl>
     {blasphemyEstimate && <p className="audio-sensitivity-blasphemy">
       <strong>Blasphemy</strong>: catches ~{percent(blasphemyEstimate.recall)} · ~{Math.round(blasphemyEstimate.false_flags_per_hour * FILM_HOURS)} false

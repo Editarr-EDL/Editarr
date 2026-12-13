@@ -82,7 +82,8 @@ describe("New Scan audio sensitivity", () => {
     // Whisper 340 s/h × 2 h ≈ 11 min; Qwen blasphemy 79 s/h × 2 h ≈ 3 min;
     // Qwen rating 10 s + (96.2 + 7.6 findings/h) × 2 h × 1.5 s ≈ 5 min.
     let dialog = await openNewScan(withQwen);
-    expect(stat(dialog, "Memory")).toHaveTextContent("~2.6 GBpeak while scanning");
+    // The peak includes the Qwen blasphemy check (7.7 GB) on top of the sentence filters.
+    expect(stat(dialog, "Memory")).toHaveTextContent("~10.3 GBpeak while scanning");
     expect(dialog).toHaveTextContent("Blasphemy: catches ~69% · ~3 false flags per 2-hour film · NO BLASPHEMY rules and a Qwen check.");
     expect(within(dialog).getByRole("list", { name: "Models in Balanced" })).toHaveTextContent("Qwen blasphemy check");
     expect(dialog).toHaveTextContent("About 19 min for a 2-hour film: transcription ~11 min (Whisper) · detection ~5 s · "
@@ -91,6 +92,11 @@ describe("New Scan audio sensitivity", () => {
 
     dialog = await openNewScan(capabilities);
     expect(dialog).toHaveTextContent("About 11 min for a 2-hour film: transcription ~11 min (Whisper) · detection ~5 s.");
+    cleanup();
+
+    // Without a Qwen memory figure the memory is labelled as the sentence filters' alone.
+    dialog = await openNewScan({ ...withQwen, audio_sensitivity: { ...withQwen.audio_sensitivity!, blasphemy: undefined } });
+    expect(stat(dialog, "Memory")).toHaveTextContent("~2.6 GBsentence filters, without Qwen");
   });
 
   it("moves between levels with the slider and notch labels and submits the chosen rule", async () => {

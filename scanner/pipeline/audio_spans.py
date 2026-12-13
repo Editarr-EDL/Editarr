@@ -102,12 +102,23 @@ def occlusion_spans(classifier: SentenceClassifier, threshold: float,
 
 
 def merge_spans(spans: list[Span]) -> list[Span]:
-    """Join overlapping spans and spans one word apart; keep a word only if unmixed."""
+    """Join overlapping spans and spans one word apart; keep a word only if unmixed.
+
+    Separate matches of different word-list words stay separate, so profanity beside a
+    deity word ("God, shit!") keeps its own label; overlapping ones take the longer word.
+    """
     merged: list[Span] = []
     for span in sorted(spans, key=lambda item: (item.first, item.last)):
-        if merged and span.first <= merged[-1].last + 2:
-            previous = merged[-1]
-            word = previous.word if previous.word and span.word else None
+        previous = merged[-1] if merged else None
+        distinct = (previous is not None and previous.word and span.word
+                    and previous.word != span.word)
+        if distinct and span.first > previous.last:
+            merged.append(span)
+        elif previous is not None and span.first <= previous.last + 2:
+            if distinct:
+                word = max(previous, span, key=lambda item: item.last - item.first).word
+            else:
+                word = previous.word if previous.word and span.word else None
             merged[-1] = Span(previous.first, max(previous.last, span.last), word)
         else:
             merged.append(span)

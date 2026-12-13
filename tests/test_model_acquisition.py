@@ -343,6 +343,25 @@ def test_manifest_version_change_readopts_verified_files_without_download(tmp_pa
     assert exc_info.value.code == "offline_missing"
 
 
+def test_manifest_version_change_rejects_required_file_symlinked_outside(tmp_path):
+    service = _service(tmp_path)
+    installed = service.acquire("fake-model")
+    marker = installed / ".complete.json"
+    record = json.loads(marker.read_text())
+    outside = tmp_path / "outside-weights.bin"
+    outside.write_bytes(_PAYLOADS["weights.bin"])
+    (installed / "weights.bin").unlink()
+    (installed / "weights.bin").symlink_to(outside)
+    marker.write_text(json.dumps({**record, "manifest_version": "older"}))
+
+    with pytest.raises(AcquisitionError) as exc_info:
+        service.acquire("fake-model", offline=True)
+
+    assert exc_info.value.code == "offline_missing"
+    assert json.loads(marker.read_text())["manifest_version"] == "older"
+    assert service.status("fake-model").state != "ready"
+
+
 def test_interrupted_download_is_removed_and_error_hides_secrets(tmp_path):
     service = _service(tmp_path, FakeRepository(fail=True))
 
