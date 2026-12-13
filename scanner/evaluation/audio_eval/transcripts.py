@@ -2,9 +2,10 @@
 
 The transcript (`transcripts/<imdb id>.json`) is shared by every model so they differ only
 in classification. Its times are on the film's playback timeline. A small MP3 preview
-(`audio/<imdb id>.mp3`) lets the viewer play each tagged moment; the full-rate WAV used for
-transcription is temporary. MP3 is used because every browser, including Chromium builds
-without proprietary codecs, can play it.
+(`audio/<imdb id>.mp3`) lets the viewer play each tagged moment; it starts at the track's
+first sample, so the viewer subtracts the transcript's `playback_offset_s` to seek it. The
+full-rate WAV used for transcription is temporary. MP3 is used because every browser,
+including Chromium builds without proprietary codecs, can play it.
 """
 
 from __future__ import annotations

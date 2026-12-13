@@ -382,3 +382,94 @@ def test_audio_viewer_rules_with_node():
     result = subprocess.run([node, "--test", *tests], capture_output=True, text=True,
                             timeout=120)
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_ensembles_refuse_members_scored_on_an_older_transcript(tmp_path, monkeypatch, capsys):
+    from scanner.commands import audio_eval_cli
+    from scanner.evaluation.audio_eval.ensemble import UnitTable
+
+    test_films_run_and_summary_report_each_tagged_moment(tmp_path, monkeypatch)
+    layout = AudioLayout(tmp_path / "data")
+    monkeypatch.setattr(runner, "create_backend", lambda model, **_: _WordBackend())
+    runner.run_model(layout, "words")
+    transcript = json.loads(layout.transcript("tt1").read_text())
+    transcript["segments"][0]["text"] = "We had tea."
+    write_json(layout.transcript("tt1"), transcript)
+    runner.run_model(layout, "words")
+
+    with pytest.raises(ValueError, match="stub scored an older transcript of tt1"):
+        UnitTable(layout, ["stub", "words"])
+    code = audio_eval_cli.main(["--data-root", str(layout.data_root), "ensemble",
+                                "--models", "stub,words"])
+    assert code == 2 and "older transcript" in capsys.readouterr().err
+
+
+def test_ensembles_refuse_members_without_unit_flags(tmp_path, monkeypatch):
+    from scanner.evaluation.audio_eval.ensemble import UnitTable
+
+    test_films_run_and_summary_report_each_tagged_moment(tmp_path, monkeypatch)
+    layout = AudioLayout(tmp_path / "data")
+    result = json.loads(layout.model_result("stub").read_text())
+    for flag in result["films"]["tt1"]["flags"]:
+        del flag["unit"]
+    write_json(layout.model_result("qwen"), result)
+
+    with pytest.raises(ValueError, match="qwen flags spans, not transcript units"):
+        UnitTable(layout, ["qwen", "stub"])
+
+
+def test_ensembles_keep_each_flags_tag_eligibility(tmp_path, monkeypatch):
+    from scanner.evaluation.audio_eval.ensemble import UnitTable, parse_members, write_ensemble
+
+    layout = AudioLayout(tmp_path / "data")
+    write_json(layout.films, {"tags": ["blasphemy", "sexual_reference"], "films": [{
+        "imdb_id": "tt1", "title": "Film", "duration_s": 600, "context_events": [],
+        "events": [_event("b", 60, 60, tag="blasphemy"), _event("s", 120, 120)]}]})
+    write_json(layout.transcript("tt1"), {"transcriber_revision": "test", "segments": [
+        {"text": "Oh God.", "start_seconds": 62.0, "end_seconds": 63.0, "words": []},
+        {"text": "We had sex.", "start_seconds": 121.0, "end_seconds": 122.0, "words": []},
+    ]})
+
+    class _Blasphemy(_StubBackend):
+        model_id = "rules"
+
+        def classify(self, film, units, segments):
+            return [{**flag, "tag": "blasphemy", "sexual": False}
+                    for flag in unit_flags(units[:1], [1.0])]
+
+    class _Sexual(_StubBackend):
+        model_id = "enguard"
+
+        def classify(self, film, units, segments):
+            return unit_flags(units, [0.9] * len(units))
+
+    monkeypatch.setattr(runner, "configure_model_downloads", lambda allowed: None)
+    for backend in (_Blasphemy, _Sexual):
+        monkeypatch.setattr(runner, "create_backend", lambda model, b=backend, **_: b())
+        runner.run_model(layout, backend.model_id)
+
+    table = UnitTable(layout, ["enguard", "rules"])
+    sexual = table.evaluate(table.fired(parse_members("enguard"), 1))
+    assert sexual["recall_by_tag"] == {"blasphemy": 0.0, "sexual_reference": 1.0}
+    assert (sexual["flags"], sexual["false_flags"]) == (2, 1)
+    both = table.evaluate(table.fired(parse_members("enguard,rules"), 1))
+    assert both["recall_by_tag"] == {"blasphemy": 1.0, "sexual_reference": 1.0}
+    assert (both["flags"], both["false_flags"]) == (3, 1)
+
+    write_ensemble(layout, table, parse_members("enguard,rules"), 1, "ens-test")
+    summary = {model["id"]: model["default"] for model in summarize(layout)["models"]}
+    assert summary["ens-test"]["caught"] == 2
+    assert (summary["ens-test"]["flags"], summary["ens-test"]["matched_flags"]) == (3, 2)
+    assert summary["enguard"]["recall_by_tag"]["blasphemy"]["caught"] == 0
+
+
+def test_summary_publishes_the_preview_clock_offset(tmp_path, monkeypatch):
+    test_films_run_and_summary_report_each_tagged_moment(tmp_path, monkeypatch)
+    layout = AudioLayout(tmp_path / "data")
+    transcript = json.loads(layout.transcript("tt1").read_text())
+    write_json(layout.transcript("tt1"), {**transcript, "playback_offset_s": 2.5,
+                                          "preview": "audio/tt1.mp3"})
+
+    film = summarize(layout)["films"][0]
+
+    assert (film["preview"], film["preview_offset_s"]) == ("audio/tt1.mp3", 2.5)

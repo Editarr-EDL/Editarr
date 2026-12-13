@@ -68,6 +68,11 @@ export function filmRecall(model, events) {
   return { caught, total: scored.length, recall: scored.length ? caught / scored.length : null };
 }
 
+/** Preview URL playing from film time `seconds`, on the preview's own (track) clock. */
+export function previewSrc(film, seconds) {
+  return `${film.preview}#t=${Math.max(0, seconds - (film.preview_offset_s || 0))}`;
+}
+
 export function formatTime(seconds) {
   if (seconds === null || seconds === undefined) return "–";
   const total = Math.max(0, Math.round(seconds));

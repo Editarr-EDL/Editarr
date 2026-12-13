@@ -1,7 +1,7 @@
 // Flags outside every tagged window: likely false positives, or speech the dataset tagged
 // differently (marked when another language or sexual tag is nearby).
 
-import { el, filmTitle, formatTime, models, num, state } from "./state.js";
+import { el, filmTitle, formatTime, models, num, previewSrc, state } from "./state.js";
 
 let chosen = null;
 let hideNearOther = false;
@@ -44,6 +44,6 @@ export function renderFlags(section, render) {
           el("td", {}, flag.near_other_tag ? "yes" : ""),
           el("td", {}, film?.preview ? el("audio", {
             controls: true, preload: "none", class: "mini",
-            src: `${film.preview}#t=${Math.max(0, flag.start - 1)}` }) : null));
+            src: previewSrc(film, flag.start - 1) }) : null));
       })))));
 }

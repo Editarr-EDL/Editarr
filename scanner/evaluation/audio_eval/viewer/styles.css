@@ -54,7 +54,20 @@ thead th {
   position: sticky; top: 0; z-index: 1; background: #f1f5f9; font-size: 12px; white-space: nowrap;
   cursor: default;
 }
-table.models thead th { cursor: pointer; }
+th button.sort {
+  all: unset; cursor: pointer; display: inline-block;
+}
+th button.sort:focus-visible, button.expand:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 2px;
+}
+button.expand {
+  border: 1px solid var(--line); border-radius: 4px; background: var(--panel); cursor: pointer;
+  min-width: 24px; padding: 0 4px; font: inherit; line-height: 1.4;
+}
+.visually-hidden {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
 th.sorted { color: var(--accent); }
 td.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 td.num small { color: var(--muted); }

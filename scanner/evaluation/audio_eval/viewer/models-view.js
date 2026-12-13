@@ -7,6 +7,7 @@ import {
 
 let sortKey = "recall";
 let sortDescending = true;
+let focusKey = null;
 
 function columns() {
   const tags = state.summary.tags;
@@ -147,14 +148,21 @@ export function renderModels(section, render) {
       "moments with a flag inside the match window; chance is the recall the same number of randomly ",
       "placed flags would get. Precision: share of flags inside a tagged window; base rate is the ",
       `share of runtime inside one (${pct(state.summary.base_rate)} across all films).`));
-  const head = el("tr", {}, cols.map((candidate) => el("th", {
-    class: candidate.key === sortKey ? "sorted" : null,
-    onclick: () => {
-      sortDescending = candidate.key === sortKey ? !sortDescending : true;
-      sortKey = candidate.key;
-      render();
-    },
-  }, candidate.label, candidate.key === sortKey ? (sortDescending ? " ▾" : " ▴") : "")));
+  const head = el("tr", {}, cols.map((candidate) => {
+    const sorted = candidate.key === sortKey;
+    return el("th", {
+      class: sorted ? "sorted" : null,
+      "aria-sort": sorted ? (sortDescending ? "descending" : "ascending") : "none",
+    }, el("button", {
+      type: "button", class: "sort",
+      onclick: () => {
+        sortDescending = sorted ? !sortDescending : true;
+        sortKey = candidate.key;
+        focusKey = candidate.key;
+        render();
+      },
+    }, candidate.label, sorted ? el("span", { "aria-hidden": "true" }, sortDescending ? " ▾" : " ▴") : ""));
+  }));
   const body = rows.map((model) => el("tr", {}, cols.map((candidate) => candidate.cell(model))));
   section.replaceChildren(
     controls,
@@ -166,4 +174,9 @@ export function renderModels(section, render) {
       "on macOS); “for model” subtracts the footprint before the model loaded. Each model ran in ",
       "its own process over the same transcripts; transcription time is listed under Films."),
   );
+  if (focusKey) {
+    const index = cols.findIndex((candidate) => candidate.key === focusKey);
+    focusKey = null;
+    head.children[index]?.querySelector("button")?.focus();
+  }
 }

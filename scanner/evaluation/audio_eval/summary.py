@@ -187,6 +187,8 @@ def summarize(
             "transcribe_s": transcript and transcript.get("transcribe_s"),
             "audio_track": transcript and transcript.get("audio_track"),
             "preview": transcript and transcript.get("preview"),
+            # The preview starts at the selected track's first sample, not at film time 0.
+            "preview_offset_s": (transcript or {}).get("playback_offset_s") or 0.0,
             "segments": len(segments),
         })
     payload = {

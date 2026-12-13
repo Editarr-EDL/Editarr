@@ -5,7 +5,8 @@ indexes), so an ensemble is a rule over units: a unit is flagged when at least
 `min_votes` of the chosen models flag it, each at its own threshold. `search` scores every
 subset, threshold choice and vote count against the target tags; `write_ensemble` saves
 one rule as a model result so the viewer shows it beside the single models. Models
-without unit flags (Qwen) and partial runs (`--max-minutes`) cannot be combined.
+without unit flags (Qwen), partial runs (`--max-minutes`) and runs on an older transcript
+cannot be combined.
 """
 
 from __future__ import annotations
@@ -20,7 +21,16 @@ from scipy.sparse import csr_matrix
 from scanner.pipeline.audio_units import transcript_units
 
 from .paths import AudioLayout, check_model_id, read_json, write_json
-from .scoring import DEFAULT_GRID_S, DEFAULT_TOLERANCE_S, event_window
+from .runner import transcript_digest
+from .scoring import (
+    DEFAULT_GRID_S,
+    DEFAULT_TOLERANCE_S,
+    SPECIFIC_TAGS,
+    can_match,
+    event_window,
+    flag_tag,
+    on_target_flags,
+)
 
 SCORE_THRESHOLDS = (0.1, 0.3, 0.5, 0.7, 0.9)
 
@@ -44,8 +54,37 @@ def parse_members(text: str) -> list[Member]:
     return members
 
 
+def _flag_class(flag: dict[str, Any]) -> str | None:
+    tag = flag_tag(flag)
+    return tag if tag in SPECIFIC_TAGS else None
+
+
+def _check_unit_flags(results: dict[str, dict[str, Any]]) -> None:
+    """Refuse members whose flags are not tied to transcript units (such as Qwen)."""
+    for model_id, result in results.items():
+        if any("unit" not in flag for film in result["films"].values()
+               for flag in film["flags"]):
+            raise ValueError(f"{model_id} flags spans, not transcript units; only sentence "
+                             "classifiers and profanity filters can be combined")
+
+
+def _check_transcript(results: dict[str, dict[str, Any]], imdb_id: str, digest: str) -> None:
+    """Refuse members scored on an older transcript of the film than the current one."""
+    stale = [model_id for model_id, result in results.items()
+             if result["films"][imdb_id].get("transcript_digest") != digest]
+    if stale:
+        raise ValueError(f"{', '.join(stale)} scored an older transcript of {imdb_id}; "
+                         "rerun them before combining")
+
+
 class UnitTable:
-    """All films' units concatenated, with each model's per-unit score and event overlaps."""
+    """All films' units concatenated, with each model's per-unit score and event overlaps.
+
+    Flags keep their tag eligibility (`scoring.can_match`): scores, votes and overlaps are
+    kept per flag class, where a class is a specific tag such as `blasphemy` or `None` for
+    every other on-target flag. A unit fires in a class when `min_votes` members flag it
+    with that class, and only events that class may match count it.
+    """
 
     def __init__(self, layout: AudioLayout, model_ids: list[str], *,
                  tolerance: float = DEFAULT_TOLERANCE_S, grid: float = DEFAULT_GRID_S) -> None:
@@ -57,13 +96,15 @@ class UnitTable:
             details = ", ".join(f"{model_id} {config}" for model_id, config in configs.items())
             raise ValueError("Ensemble members were run with different unit settings "
                              f"(--max-words, --merge-seconds); rerun them alike: {details}")
+        _check_unit_flags(results)
         config = next(iter(configs.values()), None)
         self.kinds = {model_id: result.get("kind") for model_id, result in results.items()}
         self.results = results
         rows: list[tuple[str, int, dict]] = []
         event_units: list[list[int]] = []
         self.event_tags: list[str] = []
-        target, near_other = [], []
+        unit_tags: list[set[str]] = []
+        near_other = []
         self.hours = 0.0
         for film in payload["films"]:
             imdb_id = film["imdb_id"]
@@ -72,6 +113,7 @@ class UnitTable:
             if any(result["films"][imdb_id].get("until_s") for result in results.values()):
                 raise ValueError("Ensembles need full-film results; rerun without --max-minutes")
             transcript = read_json(layout.transcript(imdb_id))
+            _check_transcript(results, imdb_id, transcript_digest(transcript["segments"]))
             units = transcript_units(transcript["segments"], max_words=config["max_words"],
                                      merge_s=config["merge_s"])
             offset = len(rows)
@@ -79,7 +121,9 @@ class UnitTable:
             windows = [event_window(event, tolerance, grid) for event in film["events"]]
             others = [event_window(event, tolerance, grid) for event in film["context_events"]]
             for unit in units:
-                target.append(any(w.overlaps(unit["start"], unit["end"]) for w in windows))
+                unit_tags.append({event["tag"] for event, w in zip(film["events"], windows,
+                                                                   strict=True)
+                                  if w.overlaps(unit["start"], unit["end"])})
                 near_other.append(any(w.overlaps(unit["start"], unit["end"]) for w in others))
             for event, window in zip(film["events"], windows, strict=True):
                 event_units.append([offset + unit["index"] for unit in units
@@ -87,33 +131,52 @@ class UnitTable:
                 self.event_tags.append(event["tag"])
             self.hours += (film.get("duration_s") or 0) / 3600
         self.rows = rows
+        index = {(imdb_id, unit_index): row for row, (imdb_id, unit_index, _) in enumerate(rows)}
+        scores: dict[str, dict[str | None, np.ndarray]] = {}
+        for model_id, result in results.items():
+            by_class = scores.setdefault(model_id, {})
+            for imdb_id, film_result in result["films"].items():
+                for flag in on_target_flags(film_result["flags"], self.tags):
+                    row = index.get((imdb_id, flag["unit"]))
+                    if row is None or not flag.get("sexual", True):
+                        continue
+                    values = by_class.setdefault(_flag_class(flag),
+                                                 np.zeros(len(rows), dtype=np.float32))
+                    values[row] = max(values[row], flag["score"])
+        self.classes: list[str | None] = sorted(
+            {None, *(c for by_class in scores.values() for c in by_class)},
+            key=lambda c: (c is not None, c or ""))
+        zeros = np.zeros(len(rows), dtype=np.float32)
+        self.scores = {model_id: np.stack([by_class.get(c, zeros) for c in self.classes])
+                       for model_id, by_class in scores.items()}
         pairs = [(event, unit) for event, units in enumerate(event_units) for unit in units]
-        self.events_by_unit = csr_matrix(
+        events_by_unit = csr_matrix(
             (np.ones(len(pairs), dtype=np.int32),
              ([event for event, _ in pairs], [unit for _, unit in pairs])),
             shape=(len(event_units), len(rows)))
+        # Per class: which events its flags may catch, and which units they match.
+        self.events_by_unit = []
+        target = []
+        for flag_class in self.classes:
+            probe = {"tag": flag_class} if flag_class else {}
+            eligible = np.array([can_match(probe, tag) for tag in self.event_tags], dtype=bool)
+            self.events_by_unit.append(csr_matrix(events_by_unit.multiply(eligible[:, None])))
+            target.append([any(can_match(probe, tag) for tag in tags) for tags in unit_tags])
         self.tag_masks = {tag: np.array([event_tag == tag for event_tag in self.event_tags])
                           for tag in self.tags}
-        self.target = np.array(target, dtype=bool)
+        self.target = np.array(target, dtype=bool).reshape(len(self.classes), len(rows))
         self.near_other = np.array(near_other, dtype=bool)
         self.event_units = event_units
-        index = {(imdb_id, unit_index): row for row, (imdb_id, unit_index, _) in enumerate(rows)}
-        self.scores = {}
-        for model_id, result in results.items():
-            scores = np.zeros(len(rows), dtype=np.float32)
-            for imdb_id, film_result in result["films"].items():
-                for flag in film_result["flags"]:
-                    row = index.get((imdb_id, flag.get("unit")))
-                    if row is not None:
-                        scores[row] = max(scores[row], flag["score"])
-            self.scores[model_id] = scores
 
     def fired(self, members: list[Member], min_votes: int) -> np.ndarray:
+        """Classes × units: where at least `min_votes` members flag a unit with that class."""
         votes = sum((self.scores[m.model_id] >= m.threshold).astype(np.int8) for m in members)
         return votes >= min_votes
 
     def evaluate(self, fired: np.ndarray) -> dict[str, Any]:
-        caught = (self.events_by_unit @ fired.astype(np.int32)) > 0
+        caught = np.zeros(len(self.event_tags), dtype=bool)
+        for events_by_unit, class_fired in zip(self.events_by_unit, fired, strict=True):
+            caught |= (events_by_unit @ class_fired.astype(np.int32)) > 0
         flags = int(fired.sum())
         matched = int((fired & self.target).sum())
         false = flags - matched
@@ -184,11 +247,14 @@ def write_ensemble(layout: AudioLayout, table: UnitTable, members: list[Member],
     films: dict[str, Any] = {}
     for row, (imdb_id, _, unit) in enumerate(table.rows):
         film = films.setdefault(imdb_id, {"flags": []})
-        if fired[row]:
+        for column, flag_class in enumerate(table.classes):
+            if not fired[column, row]:
+                continue
             voters = [m.label() for m in members
-                      if table.scores[m.model_id][row] >= m.threshold]
+                      if table.scores[m.model_id][column, row] >= m.threshold]
             film["flags"].append({"start": unit["start"], "end": unit["end"], "score": 1.0,
                                   "text": unit["text"], "unit": unit["index"], "sexual": True,
+                                  **({"tag": flag_class} if flag_class else {}),
                                   "label": f"{len(voters)} votes: {', '.join(voters)}"})
     component_runs = [table.results[m.model_id] for m in members]
     for imdb_id, film in films.items():
