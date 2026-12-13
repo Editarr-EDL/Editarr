@@ -1,6 +1,6 @@
 // Per-film recall for each model, plus transcription details.
 
-import { acc, el, filmsInScope, formatTime, models, num, outcome, pct, state } from "./state.js";
+import { acc, el, filmRecall, filmsInScope, formatTime, models, num, pct, state } from "./state.js";
 
 export function renderFilms(section) {
   const head = el("tr", {}, el("th", {}, "Film"), el("th", {}, "Tagged"),
@@ -25,12 +25,10 @@ export function renderFilms(section) {
           `${film.segments} segments`,
           film.audio_track ? ` · track ${film.audio_track.stream_index} ${film.audio_track.language ?? ""}` : "")),
       models().map((model) => {
-        const caught = film.events.filter(
-          (event) => outcome(model, event.models[model.id]).state === "caught").length;
-        const recall = total ? caught / total : null;
         if (!acc(model).films.includes(film.imdb_id)) return el("td", { class: "muted" }, "not run");
+        const { caught, total: scored, recall } = filmRecall(model, film.events);
         return el("td", { class: "num heat", style: `--heat:${recall ?? 0}` },
-          total ? pct(recall) : "–", total ? el("small", {}, ` ${caught}/${total}`) : null);
+          scored ? pct(recall) : "–", scored ? el("small", {}, ` ${caught}/${scored}`) : null);
       }));
   });
   section.replaceChildren(

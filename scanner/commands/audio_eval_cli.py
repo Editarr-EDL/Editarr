@@ -176,6 +176,8 @@ def _dispatch(args: argparse.Namespace, layout: AudioLayout) -> int:
         outcomes = run_all(layout, models, extra_args=_run_options(args))
         for model, code in outcomes.items():
             print(f"{model}: {'ok' if code == 0 else f'failed ({code})'}")
+        if any(code != 0 for code in outcomes.values()):
+            return 1
     elif args.command == "summarize":
         payload = summarize(layout, tolerance=args.tolerance, grid=args.grid)
         for model in payload["models"]:
@@ -191,7 +193,11 @@ def _dispatch(args: argparse.Namespace, layout: AudioLayout) -> int:
                   f"{row['caught_at_best']}/{row['events']} at {row['best_offset_s']:+g} s "
                   f"(current offset {row['current_offset_s']:+g} s)")
     elif args.command in {"ensemble-search", "ensemble"}:
-        _ensemble_command(args, layout)
+        try:
+            _ensemble_command(args, layout)
+        except ValueError as error:
+            print(f"error: {error}", file=sys.stderr)
+            return 2
     elif args.command == "viewer":
         install_viewer(layout)
         print(f"Viewer installed in {layout.results}")

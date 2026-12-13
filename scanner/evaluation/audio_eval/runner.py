@@ -7,6 +7,8 @@ rerun skips films already scored with the same unit settings and transcript.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
 import subprocess
 import sys
@@ -34,6 +36,12 @@ def clip_segments(segments: list[dict[str, Any]], until_s: float | None) -> list
     if until_s is None:
         return segments
     return [segment for segment in segments if float(segment["start_seconds"]) < until_s]
+
+
+def transcript_digest(segments: list[dict[str, Any]]) -> str:
+    """Digest of a transcript's segments, so a re-transcribed film is scored again."""
+    data = json.dumps(segments, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(data).hexdigest()
 
 
 def _existing(layout: AudioLayout, model_id: str, config: dict[str, Any]) -> dict[str, Any]:
@@ -83,9 +91,11 @@ def run_model(
                 raise MissingInput(f"Run `transcribe` first: {transcript_path} is missing")
             transcript = read_json(transcript_path)
             previous = done.get(film["imdb_id"])
+            digest = transcript_digest(transcript["segments"])
             if (
                 previous
                 and previous.get("transcriber_revision") == transcript.get("transcriber_revision")
+                and previous.get("transcript_digest") == digest
                 and previous.get("until_s") == until_s
             ):
                 continue
@@ -96,6 +106,7 @@ def run_model(
             elapsed = time.perf_counter() - started
             results[film["imdb_id"]] = {
                 "transcriber_revision": transcript.get("transcriber_revision"),
+                "transcript_digest": digest,
                 "inference_s": round(elapsed, 3),
                 "audio_s": min(film.get("duration_s") or until_s or 0, until_s or float("inf")),
                 "until_s": until_s,

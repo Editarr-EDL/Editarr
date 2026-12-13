@@ -8,12 +8,13 @@ as `near_other_tag`: the ground truth labels that moment, but not with a target 
 
 When the targets include a broad language tag such as `profanity`, every language flag is
 on target (`on_target_flags`), including Qwen's swearing or vulgarity findings. A
-`blasphemy` target counts only blasphemy flags.
+`blasphemy` target counts only blasphemy flags, and only they catch (or are matched by)
+blasphemy events; they never catch sexual tags.
 """
 
 from __future__ import annotations
 
-from bisect import bisect_left
+from bisect import bisect_left, bisect_right
 from dataclasses import dataclass
 from typing import Any
 
@@ -95,8 +96,8 @@ class FlagIndex:
 
     def overlapping(self, window: Window) -> list[dict[str, Any]]:
         first = bisect_left(self.starts, window.start - self.max_length)
-        last = bisect_left(self.starts, window.end, lo=first)
-        return [flag for flag in self.flags[first : last + 1]
+        last = bisect_right(self.starts, window.end, lo=first)
+        return [flag for flag in self.flags[first:last]
                 if window.overlaps(flag["start"], flag["end"])]
 
 
@@ -126,6 +127,19 @@ def _overlaps_any(flag: dict[str, Any], windows: list[Window]) -> bool:
     return any(window.overlaps(flag["start"], flag["end"]) for window in windows)
 
 
+def can_match(flag: dict[str, Any], event_tag: str) -> bool:
+    """Whether `flag` may catch an event tagged `event_tag`.
+
+    A specific tag such as `blasphemy` is caught only by flags claiming it, and flags
+    claiming a specific tag do not catch sexual tags.
+    """
+    if event_tag in SPECIFIC_TAGS:
+        return flag_tag(flag) == event_tag
+    if event_tag in SEXUAL_TAGS:
+        return flag_tag(flag) not in SPECIFIC_TAGS
+    return True
+
+
 def score_film(
     film: dict[str, Any], flags: list[dict[str, Any]], *, threshold: float,
     tolerance: float = DEFAULT_TOLERANCE_S, grid: float = DEFAULT_GRID_S,
@@ -136,7 +150,7 @@ def score_film(
     events = []
     for event in film["events"]:
         window = event_window(event, tolerance, grid)
-        nearby = sexual.overlapping(window)
+        nearby = [flag for flag in sexual.overlapping(window) if can_match(flag, event["tag"])]
         best = max(nearby, key=lambda flag: flag["score"], default=None)
         alternative = next(iter(other.overlapping(window)), None)
         events.append({
@@ -149,13 +163,14 @@ def score_film(
             },
             "other": None if alternative is None else alternative.get("label"),
         })
-    target = _windows(film["events"], tolerance, grid)
+    target = [(event["tag"], event_window(event, tolerance, grid)) for event in film["events"]]
     context = _windows(film.get("context_events", []), tolerance, grid)
     unmatched = []
     matched = 0
     flagged = [flag for flag in sexual.flags if flag["score"] >= threshold]
     for flag in flagged:
-        if _overlaps_any(flag, target):
+        if any(can_match(flag, tag) and window.overlaps(flag["start"], flag["end"])
+               for tag, window in target):
             matched += 1
         else:
             unmatched.append({**flag, "near_other_tag": _overlaps_any(flag, context)})

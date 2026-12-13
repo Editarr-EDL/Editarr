@@ -60,6 +60,14 @@ export function outcome(model, row) {
   return { state: "missed", row };
 }
 
+/** Caught and scored events of one film for a model; events it did not score are left out. */
+export function filmRecall(model, events) {
+  const scored = events.filter((event) => event.models[model.id]);
+  const caught = scored.filter(
+    (event) => outcome(model, event.models[model.id]).state === "caught").length;
+  return { caught, total: scored.length, recall: scored.length ? caught / scored.length : null };
+}
+
 export function formatTime(seconds) {
   if (seconds === null || seconds === undefined) return "–";
   const total = Math.max(0, Math.round(seconds));

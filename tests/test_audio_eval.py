@@ -1,5 +1,6 @@
 import csv
 import json
+from pathlib import Path
 
 import pytest
 
@@ -268,3 +269,116 @@ def test_ensembles_vote_over_shared_sentence_units(tmp_path, monkeypatch):
     ensemble = next(model for model in summary["models"] if model["id"] == "ens-test")
     assert ensemble["default"]["matched_flags"] == 1
     assert ensemble["speed"]["units"] == 3 and ensemble["kind"] == "flags"
+
+
+def test_preview_refuses_a_linked_audio_folder_and_replaces_planted_links(tmp_path, monkeypatch):
+    from scanner.evaluation.audio_eval import transcripts
+
+    def fake_ffmpeg(command, check):
+        Path(command[-1]).write_bytes(b"mp3")
+
+    monkeypatch.setattr(transcripts.subprocess, "run", fake_ffmpeg)
+    monkeypatch.setattr(transcripts, "resolve_ffmpeg", lambda: "ffmpeg")
+    layout = AudioLayout(tmp_path / "data")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    victim = outside / "victim.mp3"
+    victim.write_bytes(b"keep")
+    layout.audio.mkdir(parents=True)
+    destination = layout.preview_audio("tt1")
+    (layout.audio / ".tt1.partial.mp3").symlink_to(victim)
+    destination.symlink_to(victim)
+
+    transcripts._encode_preview(tmp_path / "film.wav", destination)
+
+    assert victim.read_bytes() == b"keep"
+    assert not destination.is_symlink() and destination.read_bytes() == b"mp3"
+    assert sorted(path.name for path in layout.audio.iterdir()) == [".tt1.partial.mp3",
+                                                                     "tt1.mp3"]
+
+    layout.audio.rename(tmp_path / "real-audio")
+    layout.audio.symlink_to(outside)
+    with pytest.raises(PermissionError):
+        transcripts._encode_preview(tmp_path / "film.wav", layout.preview_audio("tt2"))
+    assert sorted(path.name for path in outside.iterdir()) == ["victim.mp3"]
+
+
+def test_run_all_fails_when_any_model_fails(tmp_path, monkeypatch, capsys):
+    from scanner.commands import audio_eval_cli
+
+    monkeypatch.setattr(audio_eval_cli, "run_all",
+                        lambda layout, models, extra_args: {"a": 0, "b": 3})
+    code = audio_eval_cli.main(["--data-root", str(tmp_path), "run-all", "--models", "a,b"])
+    assert code == 1
+    assert capsys.readouterr().out.splitlines() == ["a: ok", "b: failed (3)"]
+
+
+def test_ensembles_refuse_members_with_different_unit_settings(tmp_path, monkeypatch, capsys):
+    from scanner.commands import audio_eval_cli
+    from scanner.evaluation.audio_eval.ensemble import UnitTable
+
+    test_films_run_and_summary_report_each_tagged_moment(tmp_path, monkeypatch)
+    layout = AudioLayout(tmp_path / "data")
+    monkeypatch.setattr(runner, "create_backend", lambda model, **_: _WordBackend())
+    runner.run_model(layout, "words", merge_s=6)
+
+    with pytest.raises(ValueError, match="unit settings"):
+        UnitTable(layout, ["stub", "words"])
+    code = audio_eval_cli.main(["--data-root", str(layout.data_root), "ensemble",
+                                "--models", "stub,words"])
+    assert code == 2 and "unit settings" in capsys.readouterr().err
+
+
+def test_rerun_rescores_a_film_whose_transcript_changed(tmp_path, monkeypatch):
+    test_films_run_and_summary_report_each_tagged_moment(tmp_path, monkeypatch)
+    layout = AudioLayout(tmp_path / "data")
+    transcript = json.loads(layout.transcript("tt1").read_text())
+    transcript["segments"].append(
+        {"text": "Sex again.", "start_seconds": 500.0, "end_seconds": 501.0, "words": []})
+    write_json(layout.transcript("tt1"), transcript)
+
+    result = runner.run_model(layout, "stub")
+
+    assert result["films"]["tt1"]["units"] == 4
+
+
+def test_flags_starting_exactly_at_the_window_end_all_count():
+    film = _film([_event("a", 150, 150)])
+    flags = [_flag(159.0, 160.0, 0.3), _flag(159.0, 159.5, 0.9)]
+    scored = score_film(film, flags, threshold=0.5, tolerance=3, grid=6)
+    assert scored["events"][0]["caught"] and scored["events"][0]["score"] == 0.9
+
+
+def test_specific_tag_events_match_only_flags_claiming_that_tag():
+    from scanner.evaluation.audio_eval.scoring import on_target_flags
+
+    film = _film([_event("s", 100, 100), _event("b", 500, 500, tag="blasphemy")])
+    blasphemy = {**_flag(101, 102, 1.0, sexual=False), "tag": "blasphemy"}
+    sexual = _flag(501, 502, 1.0)
+    flags = on_target_flags([blasphemy, sexual], ["sexual_reference", "blasphemy"])
+
+    scored = score_film(film, flags, threshold=0.5, tolerance=3, grid=6)
+
+    assert [event["caught"] for event in scored["events"]] == [False, False]
+    assert (scored["flags"], scored["matched"]) == (2, 0)
+
+    matching = on_target_flags([{**blasphemy, "start": 501, "end": 502},
+                                {**sexual, "start": 101, "end": 102}],
+                               ["sexual_reference", "blasphemy"])
+    scored = score_film(film, matching, threshold=0.5, tolerance=3, grid=6)
+    assert [event["caught"] for event in scored["events"]] == [True, True]
+    assert scored["matched"] == 2
+
+
+def test_audio_viewer_rules_with_node():
+    import shutil
+    import subprocess
+
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("Node is required for the viewer tests")
+    tests = sorted(str(path) for path in (Path(__file__).parent / "audio_eval_viewer").glob(
+        "*.test.mjs"))
+    result = subprocess.run([node, "--test", *tests], capture_output=True, text=True,
+                            timeout=120)
+    assert result.returncode == 0, result.stdout + result.stderr

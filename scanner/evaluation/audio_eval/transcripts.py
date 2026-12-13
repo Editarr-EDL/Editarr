@@ -10,6 +10,7 @@ without proprietary codecs, can play it.
 from __future__ import annotations
 
 import logging
+import os
 import subprocess
 import time
 from functools import partial
@@ -17,6 +18,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
 
+from scanner.evaluation.folder_eval.paths import ensure_results_destination
 from scanner.pipeline.apple_speech import speech_locale, transcript_revision
 from scanner.pipeline.audio import extract_audio, resolve_audio_model_name
 from scanner.pipeline.audio_timing import audio_playback_offset
@@ -58,23 +60,32 @@ def _transcriber(model: str, language: str | None):
 
 
 def _encode_preview(source: Path, destination: Path, stream_index: int | None = None) -> None:
-    """Encode mono MP3 from the transcription WAV, or from the film's selected stream."""
+    """Encode mono MP3 from the transcription WAV, or from the film's selected stream.
+
+    FFmpeg writes into a fresh private folder beside `destination`, which is then
+    atomically replaced, so neither a linked results folder nor a planted file is
+    written through.
+    """
+    ensure_results_destination(destination)
     destination.parent.mkdir(parents=True, exist_ok=True)
-    partial_path = destination.with_name(f".{destination.stem}.partial.mp3")
+    ensure_results_destination(destination)
     mapping = ["-map", f"0:{stream_index}"] if stream_index is not None else []
-    subprocess.run(
-        [resolve_ffmpeg(), "-v", "error", "-y", "-i", str(source), *mapping, "-vn", "-ac", "1",
-         "-c:a", "libmp3lame", "-b:a", PREVIEW_BITRATE, str(partial_path)],
-        check=True,
-    )
-    partial_path.replace(destination)
+    with TemporaryDirectory(prefix=f".{destination.stem}-", dir=destination.parent) as scratch:
+        partial_path = Path(scratch) / "preview.mp3"
+        subprocess.run(
+            [resolve_ffmpeg(), "-v", "error", "-y", "-i", str(source), *mapping, "-vn",
+             "-ac", "1", "-c:a", "libmp3lame", "-b:a", PREVIEW_BITRATE, str(partial_path)],
+            check=True,
+        )
+        ensure_results_destination(destination)
+        os.replace(partial_path, destination)
 
 
 def _ensure_preview(layout: AudioLayout, film: dict[str, Any], transcript: dict[str, Any]) -> None:
     """Create a missing preview from the film without transcribing it again."""
     destination = layout.preview_audio(film["imdb_id"])
     relative = f"audio/{destination.name}"
-    if not destination.is_file():
+    if destination.is_symlink() or not destination.is_file():
         log.info("%s: encoding audio preview", film["title"])
         stream = (transcript.get("audio_track") or {}).get("stream_index")
         _encode_preview(Path(film["path"]), destination, stream)

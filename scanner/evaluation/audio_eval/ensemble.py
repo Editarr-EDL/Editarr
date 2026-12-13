@@ -52,6 +52,12 @@ class UnitTable:
         payload = layout.load_films()
         self.tags = payload["tags"]
         results = {model_id: read_json(layout.model_result(model_id)) for model_id in model_ids}
+        configs = {model_id: result.get("unit_config") for model_id, result in results.items()}
+        if len({repr(config) for config in configs.values()}) > 1:
+            details = ", ".join(f"{model_id} {config}" for model_id, config in configs.items())
+            raise ValueError("Ensemble members were run with different unit settings "
+                             f"(--max-words, --merge-seconds); rerun them alike: {details}")
+        config = next(iter(configs.values()), None)
         self.kinds = {model_id: result.get("kind") for model_id, result in results.items()}
         self.results = results
         rows: list[tuple[str, int, dict]] = []
@@ -66,7 +72,6 @@ class UnitTable:
             if any(result["films"][imdb_id].get("until_s") for result in results.values()):
                 raise ValueError("Ensembles need full-film results; rerun without --max-minutes")
             transcript = read_json(layout.transcript(imdb_id))
-            config = next(iter(results.values()))["unit_config"]
             units = transcript_units(transcript["segments"], max_words=config["max_words"],
                                      merge_s=config["merge_s"])
             offset = len(rows)
@@ -190,6 +195,7 @@ def write_ensemble(layout: AudioLayout, table: UnitTable, members: list[Member],
         first = component_runs[0]["films"][imdb_id]
         film.update({
             "transcriber_revision": first.get("transcriber_revision"),
+            "transcript_digest": first.get("transcript_digest"),
             "inference_s": round(sum(r["films"][imdb_id]["inference_s"]
                                      for r in {id(r): r for r in component_runs}.values()), 3),
             "audio_s": first.get("audio_s"), "units": first.get("units"), "until_s": None,
