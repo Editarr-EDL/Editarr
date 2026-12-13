@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { primaryImageUrl } from "../api/api-service";
 import { deleteScan, fetchAssociatedScans, fetchScanHistory, fetchScanQueue } from "../api/api-scans";
 import { deleteExport } from "../api/api-reviews";
@@ -15,7 +15,7 @@ import { formatMediaDuration } from "./media-display";
 import { useVerificationAudioScan } from "../scans/use-verification-audio-scan";
 import { IDLE_SCAN_POLL_MS, scanPollDelay, useScanPolling } from "../scans/use-scan-polling";
 import { MediaWorkflowHeader } from "./media-workflow-header";
-import { navigate, type ItemRouteStep } from "../routes";
+import { type ItemRouteStep } from "../routes";
 import { ScanDeleteDialog } from "../scans/scan-components";
 import { MediaScanHistory } from "./media-scan-history";
 import { SavedReviewPanel } from "../review/review-workspace";
@@ -28,17 +28,9 @@ import { useCan } from "../auth/auth-gate";
 import { useScanRecovery } from "./use-scan-recovery";
 import { CommunityTab } from "../scans/community-tab";
 
-export type Breadcrumb = { label: string; route?: string };
+import { LibraryBreadcrumbs, type Breadcrumb } from "./library-breadcrumbs";
 
-export function LibraryBreadcrumbs({
-  crumbs,
-  onNavigate = navigate,
-}: {
-  crumbs: Breadcrumb[];
-  onNavigate?: (route: string) => void;
-}) {
-  return <nav className="library-breadcrumbs" aria-label="Breadcrumb"><ol>{crumbs.map((crumb, index) => <Fragment key={`${crumb.label}-${index}`}>{index > 0 && <li className="breadcrumb-separator" aria-hidden="true">›</li>}<li>{crumb.route ? <button className="breadcrumb-link" onClick={() => onNavigate(crumb.route!)}>{crumb.label}</button> : <span aria-current="page">{crumb.label}</span>}</li></Fragment>)}</ol></nav>;
-}
+export { LibraryBreadcrumbs, type Breadcrumb };
 
 /** Manage one catalog item, its scan history, versions, and saved reviews. */
 export function MediaDetail({ item, breadcrumbs, onNavigate, seasonNumber, onDirtyChange, stableIdentity, initialSourceId, initialStep }: { item: JellyfinMediaItem; breadcrumbs: Breadcrumb[]; onNavigate: (route: string) => void; seasonNumber?: number | null; onDirtyChange: (dirty: boolean) => void; stableIdentity?: EditarrItem; initialSourceId?: string | null; initialStep?: ItemRouteStep }) {

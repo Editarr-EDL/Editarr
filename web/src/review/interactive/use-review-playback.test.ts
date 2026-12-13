@@ -9,7 +9,7 @@ const api = vi.hoisted(() => ({
 }));
 vi.mock("../../api/api-review-playback", () => api);
 const hlsErrors = vi.hoisted(() => [] as ((event: string, data: { fatal: boolean }) => void)[]);
-vi.mock("hls.js", () => {
+vi.mock("hls.js/light", () => {
   class Hls {
     static isSupported() { return true; }
     static Events = { ERROR: "error" };

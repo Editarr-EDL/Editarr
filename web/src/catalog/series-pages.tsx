@@ -8,7 +8,7 @@ import { EmptyPage } from "../ui/EmptyPage";
 import type { LibraryView, SortDirection } from "./catalog-types";
 import { PosterSizeControl, SortMenu, ViewToggle, usePosterSize, useStickyToolbar } from "./library-controls";
 import { SortableHeader } from "./library-table";
-import { LibraryBreadcrumbs, type Breadcrumb } from "./media-detail";
+import { LibraryBreadcrumbs, type Breadcrumb } from "./library-breadcrumbs";
 import { libraryRoute, seasonRoute, seriesRoute } from "./item-breadcrumbs";
 import { formatRating } from "./media-display";
 import { MediaCard, PosterGrid } from "./media-card";
@@ -64,7 +64,7 @@ function ChildBrowser({ eyebrow, title, crumbs, noun, items, wide, onOpen, empty
         </div>
       </div>
       {view === "icon"
-        ? <PosterGrid size={posterSize} wide={wide} label={`${title} ${plural}`}>{ordered.map((item) => <MediaCard key={item.id} item={item} wide={wide} onOpen={() => onOpen(item)} />)}</PosterGrid>
+        ? <PosterGrid size={posterSize} wide={wide} label={`${title} ${plural}`}>{ordered.map((item) => <MediaCard key={item.id} item={item} wide={wide} onOpen={onOpen} />)}</PosterGrid>
         : <div className="library-table-wrap"><table className="library-table child-table" style={{ "--library-row-size": `${Math.round(posterSize / 4)}px` } as CSSProperties}>
           <thead><tr><SortableHeader label="No." active={sort === "number"} direction={direction} onClick={() => toggleSort("number")} /><SortableHeader label={noun} active={sort === "title"} direction={direction} onClick={() => toggleSort("title")} /><th>Year</th><th>Rating</th><th>Exports</th></tr></thead>
           <tbody>{ordered.map((item) => <tr key={item.id}><td>{item.index_number ?? "—"}</td><td><button className="item-link" onClick={() => onOpen(item)}>{item.name}</button></td><td>{item.year || "—"}</td><td>{formatRating(item)}</td><td><ExportBadges status={normalizedExportStatus(item)} /></td></tr>)}</tbody>

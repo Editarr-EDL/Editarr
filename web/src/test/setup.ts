@@ -1,5 +1,11 @@
 import "@testing-library/jest-dom/vitest";
-import { afterEach } from "vitest";
+import { afterEach, beforeAll, expect } from "vitest";
+
+// App integration tests open the lazily loaded item page. Load it once per file, after that
+// file's mocks are registered, so module loading does not consume a test's findBy timeout.
+beforeAll(async () => {
+  if (/[\\/]src[\\/]test[\\/]App\./.test(expect.getState().testPath ?? "")) await import("../catalog/stable-item-page");
+});
 
 // Imported lazily so each test file's API mocks apply to the registry loader.
 afterEach(async () => { (await import("../shared/mcf-registry")).forgetMcfRegistry(); });

@@ -2,9 +2,11 @@
 .workflow-release-panel {
   display: grid;
   align-content: start;
-  gap: 12px;
   min-width: 0;
 }
+
+/* The panel's gap comes from review-workflow.css; this file loads later with the item page chunk. */
+.workflow-release { gap: 12px; }
 
 .workflow-release-grid {
   display: grid;
