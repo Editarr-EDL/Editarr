@@ -14,6 +14,8 @@ audited without their values.
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import datetime
 
 from fastapi import APIRouter, Depends
@@ -106,13 +108,15 @@ def _jellyfin_snapshot(caller: Caller, username: str, password: str) -> Jellyfin
     return proof.user
 
 
-def _throttle(caller: Caller, target: int) -> str:
+@contextmanager
+def _throttle(caller: Caller, target: int) -> Iterator[str]:
+    """Hold one proof attempt for `target`; refuse once failed proofs fill its bucket."""
     key = f"link:{target}"
-    retry_after = link_proof_limiter.retry_after(username=key, address=caller.address)
-    if retry_after:
-        _refuse(caller, target, "link_proof_invalid", "proof", None)
-        raise Refusal(429, "link_throttled", "Too many failed proofs; wait and retry", True)
-    return key
+    with link_proof_limiter.attempt(username=key, address=caller.address) as retry_after:
+        if retry_after:
+            _refuse(caller, target, "link_proof_invalid", "proof", None)
+            raise Refusal(429, "link_throttled", "Too many failed proofs; wait and retry", True)
+        yield key
 
 
 @router.post("/{user_id}/link/proof", response_model=LinkProofResponse)
@@ -127,16 +131,16 @@ def prove_link(user_id: int, body: LinkProofRequest, caller: Caller = Depends(ca
         target = _target(caller, user_id)
         caller.authorize(AUDITED, LINK, target, body.reauthentication)
         actor = int(caller.own.user_id)
-        key = _throttle(caller, target.user_id)
-        try:
-            snapshot = _jellyfin_snapshot(
-                caller, body.jellyfin.username, body.jellyfin.password.get_secret_value()
-            )
-        except Refusal as refusal:
-            if refusal.code == "jellyfin_proof_failed":
-                link_proof_limiter.record_failure(username=key, address=caller.address)
-            _refuse(caller, target.user_id, refusal.code, "proof", None)
-            raise
+        with _throttle(caller, target.user_id) as key:
+            try:
+                snapshot = _jellyfin_snapshot(
+                    caller, body.jellyfin.username, body.jellyfin.password.get_secret_value()
+                )
+            except Refusal as refusal:
+                if refusal.code == "jellyfin_proof_failed":
+                    link_proof_limiter.record_failure(username=key, address=caller.address)
+                _refuse(caller, target.user_id, refusal.code, "proof", None)
+                raise
         basis = proof_basis(actor, target.user_id)
         link_proof_limiter.clear_username(key)
         if transfer_files.unsettled(caller.db, target.user_id):

@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import secrets
 import sqlite3
+from contextlib import ExitStack
 from datetime import UTC, datetime
 
 import pytest
@@ -169,6 +170,25 @@ def test_retry_window_waits_for_both_buckets_and_for_enough_failures_to_expire(
     assert limiter.retry_after(username="unused", address="shared") == 1
     seconds[0] = 13
     assert limiter.allowed(username="unused", address="shared")
+
+
+def test_running_attempts_fill_the_bucket_until_they_settle(accounts, monkeypatch):
+    """Concurrent guesses cannot all pass the check before any failure is recorded."""
+
+    monkeypatch.setattr(accounts.configuration, "auth_login_username_attempts", 2)
+    limiter = LoginRateLimiter(configuration=accounts.configuration, clock=lambda: 0.0)
+    with ExitStack() as running:
+        waits = [
+            running.enter_context(limiter.attempt(username="alpha", address="here"))
+            for _ in range(3)
+        ]
+        assert waits == [0, 0, 1]
+        limiter.record_failure(username="alpha", address="here")
+    assert limiter.retry_after(username="alpha", address="here") == 0
+    with limiter.attempt(username="alpha", address="here") as wait:
+        assert wait == 0
+        limiter.record_failure(username="alpha", address="here")
+    assert limiter.retry_after(username="alpha", address="here") > 1
 
 
 def test_refusals_never_reach_the_password_check(accounts, key_app):

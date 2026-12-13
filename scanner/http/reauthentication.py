@@ -68,17 +68,19 @@ class ReauthenticationGuard:
         """
 
         account = str(access.principal.user_id)
-        retry_after = self.limiter.retry_after(username=account, address=address)
-        if retry_after:
-            raise AccessDenied(AccessErrorCode.REAUTHENTICATION_THROTTLED, retry_after=retry_after)
-        try:
-            fresh = verify_reauthentication(db, access, proof, check_linked_password)
-        except AccessDenied as denial:
-            if denial.code is AccessErrorCode.REAUTHENTICATION_FAILED:
-                self.limiter.record_failure(username=account, address=address)
-            raise
-        self.limiter.clear_username(account)
-        return fresh
+        with self.limiter.attempt(username=account, address=address) as retry_after:
+            if retry_after:
+                raise AccessDenied(
+                    AccessErrorCode.REAUTHENTICATION_THROTTLED, retry_after=retry_after
+                )
+            try:
+                fresh = verify_reauthentication(db, access, proof, check_linked_password)
+            except AccessDenied as denial:
+                if denial.code is AccessErrorCode.REAUTHENTICATION_FAILED:
+                    self.limiter.record_failure(username=account, address=address)
+                raise
+            self.limiter.clear_username(account)
+            return fresh
 
 
 reauthentication_guard = ReauthenticationGuard()

@@ -11,6 +11,7 @@ import uuid
 from contextlib import closing
 from pathlib import Path
 
+from scanner.db import release_idle_connections
 from scanner.persistence.migrations.adoption import HEAD_REVISION, _inspect_database
 from scanner.runtime.maintenance import DatabaseMaintenance
 from scanner.runtime.runtime_paths import ensure_user_private_directory
@@ -235,6 +236,7 @@ def activate_restore(
     if not preview.stage.is_dir() or preview.stage.is_symlink():
         raise BackupError("Restore preview has expired")
     with DatabaseMaintenance(data_dir).exclusive(timeout=timeout):
+        release_idle_connections()
         if any((data_dir / name).exists() for name in (JOURNAL, GENERATION, HOLD, RECOVERY)):
             raise BackupError("Previous restore needs recovery before another activation")
         require_empty_installation(data_dir, database_path)

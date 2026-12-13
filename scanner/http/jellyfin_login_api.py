@@ -199,46 +199,48 @@ def jellyfin_login(
     address = auth_api._client_address(request).throttle_key
     bucket = _bucket(payload.username)
     now = auth_policy.session_now()
-    retry_after = jellyfin_login_limiter.retry_after(username=bucket, address=address)
-    if retry_after:
-        record_throttled(
+    with jellyfin_login_limiter.attempt(username=bucket, address=address) as retry_after:
+        if retry_after:
+            record_throttled(
+                db,
+                request,
+                jellyfin_login_limiter,
+                username=bucket,
+                address=address,
+                client_address=auth_api._client_address(request).address,
+                now=now,
+                method="password",
+            )
+            throttled = auth_api._error(
+                429, "login_throttled", "Unable to sign in with those credentials"
+            )
+            throttled.headers["Retry-After"] = str(retry_after)
+            auth_api._set_no_store(throttled)
+            return throttled
+        password = payload.password.get_secret_value()
+        if len(payload.username) > NAME_LIMIT or len(password) > PASSWORD_LIMIT:
+            jellyfin_login_limiter.record_failure(username=bucket, address=address)
+            _log_sign_in(request, now=now, status=401, refusal=_INVALID)
+            return auth_api._error(401, "invalid_credentials", _REFUSALS[_INVALID][1])
+        adapter = open_adapter(db)
+        if adapter is None:
+            return _not_configured()
+        answer = _issue_session(
             db,
             request,
-            jellyfin_login_limiter,
-            username=bucket,
-            address=address,
-            client_address=auth_api._client_address(request).address,
+            response,
+            adapter,
+            lambda: adapter.authenticate(payload.username, password),
+            remember_me=payload.remember_me,
+            return_to=payload.return_to,
             now=now,
+            refusals=_REFUSALS,
             method="password",
+            rejected=lambda: jellyfin_login_limiter.record_failure(
+                username=bucket, address=address
+            ),
+            credentials=(payload.username, password),
         )
-        throttled = auth_api._error(
-            429, "login_throttled", "Unable to sign in with those credentials"
-        )
-        throttled.headers["Retry-After"] = str(retry_after)
-        auth_api._set_no_store(throttled)
-        return throttled
-    password = payload.password.get_secret_value()
-    if len(payload.username) > NAME_LIMIT or len(password) > PASSWORD_LIMIT:
-        jellyfin_login_limiter.record_failure(username=bucket, address=address)
-        _log_sign_in(request, now=now, status=401, refusal=_INVALID)
-        return auth_api._error(401, "invalid_credentials", _REFUSALS[_INVALID][1])
-    adapter = open_adapter(db)
-    if adapter is None:
-        return _not_configured()
-    answer = _issue_session(
-        db,
-        request,
-        response,
-        adapter,
-        lambda: adapter.authenticate(payload.username, password),
-        remember_me=payload.remember_me,
-        return_to=payload.return_to,
-        now=now,
-        refusals=_REFUSALS,
-        method="password",
-        rejected=lambda: jellyfin_login_limiter.record_failure(username=bucket, address=address),
-        credentials=(payload.username, password),
-    )
-    if isinstance(answer, AuthenticationStatusResponse):
-        jellyfin_login_limiter.clear_username(bucket)
-    return answer
+        if isinstance(answer, AuthenticationStatusResponse):
+            jellyfin_login_limiter.clear_username(bucket)
+        return answer
