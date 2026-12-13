@@ -1,5 +1,6 @@
 """Scene-aware visual passes for the scan orchestrator."""
 
+import shutil
 from collections.abc import Callable
 from pathlib import Path
 
@@ -14,6 +15,21 @@ from .visual_checkpoints import save_scene_checkpoint, scene_checkpoint_path
 
 # Share of visual progress for detection when descriptions run after every scene.
 _DEFERRED_DETECTION_SHARE = 0.9
+
+
+def _discard_frames(directory: Path, keep: set[Path] | None = None) -> None:
+    """Delete a scene's extracted frames once no later step will read them.
+
+    Every source frame of a feature film can need several gigabytes, so frames
+    are released scene by scene instead of when the attempt's workspace closes.
+    ``keep`` names frames a deferred description still needs.
+    """
+    if not keep:
+        shutil.rmtree(directory, ignore_errors=True)
+        return
+    for frame in directory.glob("*.jpg"):
+        if frame not in keep:
+            frame.unlink(missing_ok=True)
 
 
 def _scan_visual_by_scene(
@@ -198,6 +214,7 @@ def _scan_visual_by_scene(
                             f"frame {coarse_idx}/{len(coarse_frames)}"
                         ),
                     )
+            _discard_frames(coarse_dir)
             if not coarse_frames:
                 root.logger.info("Scene %d has no coarse sample; fine-scanning it", scene.index)
                 flagged = True
@@ -268,13 +285,13 @@ def _scan_visual_by_scene(
                 save_scene_checkpoint(
                     scene_checkpoint_path(checkpoint_dir, scene, phase="detected"), scene_findings
                 )
-            pending.append(
-                (
-                    idx, scene,
-                    pending_scenes.spool_scene(
-                        result_dir, idx, scene.index, fine_frames, scene_findings
-                    ),
-                )
+            entry = pending_scenes.spool_scene(
+                result_dir, idx, scene.index, fine_frames, scene_findings
+            )
+            pending.append((idx, scene, entry))
+            flagged_stamps = {finding.start_seconds for finding in scene_findings}
+            _discard_frames(
+                fine_dir, {frame for frame, stamp in fine_frames if stamp in flagged_stamps}
             )
             del fine_frames, scene_findings
             if progress_callback:
@@ -300,6 +317,7 @@ def _scan_visual_by_scene(
             ),
         )
         save_result(result_path, scene_findings)
+        _discard_frames(fine_dir)
         by_scene[idx] = scene_findings
 
         if should_cancel and should_cancel():
@@ -349,6 +367,7 @@ def _scan_visual_by_scene(
                 ),
             )
             save_result(result_path_for(scene), described)
+            _discard_frames(work_dir / "fine" / f"scene_{scene.index:04d}")
             if entry is not None:
                 entry.path.unlink()
             by_scene[idx] = described

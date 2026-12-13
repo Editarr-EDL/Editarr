@@ -46,6 +46,20 @@ def test_run_command_relays_output_and_returns_success(monkeypatch):
     assert output == ["frame 1", "frame 2"]
 
 
+def test_run_command_never_lets_the_tool_read_the_callers_stdin(monkeypatch):
+    launched: list[dict] = []
+
+    def popen(*args, **kwargs):
+        launched.append(kwargs)
+        return FakeCommandProcess([])
+
+    monkeypatch.setattr(processes.subprocess, "Popen", popen)
+
+    processes.run_command(["ffmpeg", "-i", "movie.mkv", "out.wav"])
+
+    assert launched[0]["stdin"] is subprocess.DEVNULL
+
+
 def test_run_command_keeps_reading_stderr_after_undecodable_bytes():
     script = (
         "import sys; "

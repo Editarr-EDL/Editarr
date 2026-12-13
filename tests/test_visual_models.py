@@ -345,6 +345,27 @@ def test_scan_frames_caps_a_final_visual_finding_at_the_video_end(monkeypatch, t
     assert findings[0].group_key == "nudity"
 
 
+@pytest.mark.parametrize("timestamp", [10.0, 10.4])
+def test_scan_frames_drops_a_frame_at_or_past_the_video_end(monkeypatch, tmp_path, timestamp):
+    frame_path = tmp_path / "frame.jpg"
+    frame_path.write_bytes(b"test")
+    detection = visual.VisualDetection(
+        timestamp=timestamp,
+        label="Visual content",
+        confidence=0.9,
+        category=visual.McfCategoryFamily.NUDITY,
+        subcategory="nudity",
+        severity=visual.Severity.HIGH,
+    )
+    monkeypatch.setattr(visual, "_scan_frames_nudenet", lambda _frames: iter([[detection]]))
+
+    findings = visual.scan_frames(
+        [(frame_path, timestamp)], "video-1", frame_interval_seconds=1, video_duration_seconds=10
+    )
+
+    assert findings == []
+
+
 def test_clip_loader_reads_the_checkpoint_once(monkeypatch, tmp_path):
     class FakeTensor:
         def to(self, _device):

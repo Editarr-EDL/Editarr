@@ -254,3 +254,24 @@ def test_release_drops_the_d1_detector(monkeypatch):
     detector_memory.release_detector("d1-3b")
     assert d1_detector._CACHE == {}
     assert d1_detector.release() is False
+
+
+@pytest.mark.parametrize("video_model", ["d1-3b", "qwen3-vl-8b"])
+def test_each_scene_releases_its_extracted_frames_once_they_are_no_longer_needed(
+    monkeypatch, tmp_path, video_model
+):
+    fine = tmp_path / "fine"
+    on_disk: list[list[str]] = []
+
+    def on_describe(_start):
+        on_disk.append(sorted(frame.name for frame in fine.rglob("*.jpg")))
+
+    _run(monkeypatch, tmp_path, video_model, [], scenes=2, on_describe=on_describe)
+
+    if video_model == "d1-3b":
+        # Deferred descriptions keep only the flagged frames each scene still needs.
+        assert on_disk[0] == ["frame_0.jpg", "frame_0.jpg", "frame_1.jpg", "frame_1.jpg"]
+        assert on_disk[1] == ["frame_0.jpg", "frame_1.jpg"]
+    else:
+        assert on_disk == [["frame_0.jpg", "frame_1.jpg", "frame_2.jpg"]] * 2
+    assert not list(fine.rglob("*.jpg"))
