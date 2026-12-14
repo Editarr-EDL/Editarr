@@ -16,8 +16,11 @@ It requires `--notices` and installs those notices alongside the app. The workfl
 `build_media.sh` under MSYS2 UCRT64 and `build_media_wheels.ps1` under MSVC to
 build FFmpeg, ffprobe, PyAV, and OpenCV from the sources accompanying each release.
 OpenCV is built with CMake's Ninja generator in the job's active MSVC environment, using
-`opencv-ninja-generator.patch` and the scikit-build pin in `opencv-build-constraints.txt`,
-so no Visual Studio generator year is assumed.
+`opencv-ninja-generator.patch`, so no Visual Studio generator year is assumed. The PyAV
+and OpenCV build environments are pinned by `av-build-constraints.txt` and
+`opencv-build-constraints.txt`, which match the macOS and Linux recipes. The media cache
+key covers those recipes and constraints plus the NumPy, PyAV, and OpenCV versions in
+`uv.lock`, so unrelated lockfile changes reuse the cached media.
 
 For the standalone evidence workflow, pass `--unsigned-development`. That mode uses the literal metadata
 `Unsigned development build - no publisher identity`, names the artifact

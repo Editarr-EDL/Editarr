@@ -1,0 +1,3 @@
+# Build environment for av-18.1.0, whose build-system requirements are ranges.
+cython==3.3.2
+setuptools==84.2.1

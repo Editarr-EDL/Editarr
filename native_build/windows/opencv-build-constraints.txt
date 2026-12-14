@@ -1,2 +1,12 @@
-# scikit-build 0.19.1 is the first release that recognizes the Visual Studio 2026 MSVC toolchain.
+# Build environment for opencv_python_headless-5.0.0.93. Its build-system leaves
+# scikit-build, cmake, pip, and packaging unpinned; scikit-build 1.0 removed the
+# skbuild.cmaker.CMaker API that its setup.py calls. scikit-build 0.19.1 is also
+# the first release that recognizes the Visual Studio 2026 MSVC toolchain.
+cmake==4.4.5
+distro==1.9.0
+numpy==2.0.2
+packaging==26.4
+pip==26.3
 scikit-build==0.19.1
+setuptools==59.2.0
+wheel==0.48.0

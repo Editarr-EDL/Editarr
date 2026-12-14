@@ -31,7 +31,8 @@ The pinned upstream inputs are:
   `2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d`
 
 The public release job builds FFmpeg, ffprobe, PyAV, and OpenCV from pinned
-source inputs. It freezes the requested release revision, checks for the correct
+source inputs. `build_media.sh` builds the PyAV and OpenCV sdists with the exact build
+requirements in `av-build-constraints.txt` and `opencv-build-constraints.txt`. It freezes the requested release revision, checks for the correct
 version and source commit, verifies the runtime and AppDir, and exercises the
 AppImage on the Rocky baseline and the Ubuntu runner. It bundles the license
 notices and retains the versioned AppImage, notices, and source archive for

@@ -36,7 +36,8 @@ fetch_bootstrap() {
 fetch_bootstrap Third-Party-Source bdf3a2abbbebf2c6c14bba3c4988bc3428ac10f375dcc908c9e002fab35b7d3b "$sources"
 fetch_bootstrap Notices 3d6fd17785abdcacf0bacaad754b9a142730d231bfb9268a9760d29167a385fc "$notices"
 (cd "$sources" && shasum -a 256 -c MEDIA-SHA256SUMS.txt)
-cp native_build/macos/build_media.sh "$sources/build_media.sh"
+cp native_build/macos/build_media.sh native_build/macos/av-build-constraints.txt \
+  native_build/macos/opencv-build-constraints.txt "$sources/"
 sed "s/v0\.1\.2/$tag/g" "$sources/SOURCE-README.txt" > "$output/source-readme.txt"
 mv "$output/source-readme.txt" "$sources/SOURCE-README.txt"
 cp LICENSE "$notices/Editarr-GPLv3.txt"
