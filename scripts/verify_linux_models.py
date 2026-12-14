@@ -17,6 +17,7 @@ import subprocess
 import tempfile
 import time
 from pathlib import Path
+from urllib.parse import urlencode
 from urllib.request import HTTPCookieProcessor, build_opener
 
 from scripts import verify_installed_release as verifier
@@ -84,15 +85,26 @@ def sign_in(origin: str, opener, jellyfin: str | None) -> str:
     return request(origin, path, opener=opener, data=data)["csrf_token"]
 
 
+def audio_selection(origin: str, opener) -> dict:
+    """Return the app's preselected track for the current fixture, as the web UI does.
+
+    Audio scans require an explicit, file-bound selection, so read it after each
+    fixture is regenerated.
+    """
+    inventory = request(
+        origin, f"/api/media/audio-tracks?{urlencode({'item_id': MOVIE_ID})}", opener=opener
+    )
+    if inventory.get("selection") is None:
+        raise RuntimeError("the fixture's audio track was not preselected")
+    return inventory["selection"]
+
+
 def scan(origin: str, opener, csrf: str, case: dict, process) -> dict:
     """Queue the stand-in's movie with `case` and wait for its real-model result."""
-    queued = request(
-        origin,
-        "/api/scans",
-        opener=opener,
-        csrf=csrf,
-        data={"jellyfin_item_id": MOVIE_ID, **case},
-    )
+    data = {"jellyfin_item_id": MOVIE_ID, **case}
+    if case.get("scan_audio"):
+        data["audio_selection"] = audio_selection(origin, opener)
+    queued = request(origin, "/api/scans", opener=opener, csrf=csrf, data=data)
     started = time.monotonic()
     while time.monotonic() - started < 2400:
         if process.poll() is not None:
