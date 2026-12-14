@@ -184,6 +184,8 @@ def test_verifier_sets_up_signs_in_and_scans_fresh_media_through_the_stand_in(
                 smoke.scan("", None, csrf, {"scan_audio": False, "scan_video": True}, running)
             )
         # Audio scans need the app's file-bound track selection for the current fixture.
+        # Model availability depends on the test host and is not under test here.
+        monkeypatch.setattr(scanner_api, "require_available", lambda _backend: None)
         subprocess.run(
             [
                 imageio_ffmpeg.get_ffmpeg_exe(), "-v", "error", "-f", "lavfi", "-i",
