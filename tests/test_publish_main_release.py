@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -192,6 +193,18 @@ def test_preview_verifies_assets_without_publishing(publisher):
     result = publish("--verify-only")
     assert result.returncode == 0, result.stderr
     assert (distribution / "SHA256SUMS.txt").is_file()
+    assert git(repo, "ls-remote", "--tags", "origin") == ""
+    assert not state.with_suffix(".log").exists()
+
+
+def test_missing_platform_artifacts_are_named(publisher):
+    publish, repo, _, state, distribution = publisher
+    for platform in ("macos", "linux"):
+        shutil.rmtree(distribution / f"editarr-{TAG}-{platform}")
+    result = publish()
+    assert result.returncode != 0
+    assert f"editarr-{TAG}-macos editarr-{TAG}-linux" in result.stderr
+    assert "jq" not in result.stderr
     assert git(repo, "ls-remote", "--tags", "origin") == ""
     assert not state.with_suffix(".log").exists()
 

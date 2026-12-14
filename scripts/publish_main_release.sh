@@ -13,6 +13,15 @@ tag="v$version"
 [[ "$mode" == "" || "$mode" == --verify-only ]]
 [[ -s "$notes" ]]
 
+missing=()
+for platform in macos windows linux; do
+  [[ -d "$distribution/editarr-$tag-$platform" ]] || missing+=("editarr-$tag-$platform")
+done
+if (( ${#missing[@]} )); then
+  echo "Missing build artifacts: ${missing[*]}. Check the failed platform build jobs." >&2
+  exit 1
+fi
+
 macos="$distribution/editarr-$tag-macos"
 base="Editarr-$tag-macOS"
 mac_assets=("$base-arm64.dmg" "$base-Notices.tar.gz" "$base-Third-Party-Source.tar.gz")
