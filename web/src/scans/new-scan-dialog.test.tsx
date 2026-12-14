@@ -25,6 +25,8 @@ function fakeForm(overrides: Partial<NewScanForm> = {}): NewScanForm {
       onRetry: vi.fn(), onChange: vi.fn(), prepare: vi.fn() },
     needsAudioTrackRefresh: false, refreshAudioTracks: vi.fn(),
     audioModel: "whisper", setAudioModel: vi.fn(), audioFilter: "better_profanity", setAudioFilter: vi.fn(),
+    sensitivity: { mode: "advanced", setMode: vi.fn(), simpleAvailable: false, rules: [], ruleOptions: [], available: new Set<string>(),
+      rule: "", setRule: vi.fn(), defaultRule: "" },
     videoModel: "nudenet", setVideoModel: vi.fn(), qwenModel: "qwen3-vl-8b-instruct-4bit", setQwenModel: vi.fn(),
     video, canSubmit: true, setupLocked: false, ...overrides,
   } as NewScanForm;

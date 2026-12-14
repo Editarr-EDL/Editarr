@@ -34,6 +34,8 @@ dependencies = [
     "alt-profanity-check>=1.9.0",
     "mlx-vlm>=0.3.4 ; sys_platform == 'darwin'",
     "cryptography>=43.0.0",
+    "model2vec>=0.12",
+    "skops>=0.10",
 ]
 
 [project.optional-dependencies]
@@ -58,6 +60,7 @@ editarr-evaluate-subcategorization = "scanner.commands.subcategorization_eval_cl
 editarr-add-video-model-corpus-range = "scanner.commands.video_model_corpus_cli:main"
 editarr-evaluate-credits = "scanner.commands.credits_eval_cli:main"
 editarr-evaluate-folder = "scanner.commands.folder_eval_cli:main"
+editarr-evaluate-audio = "scanner.commands.audio_eval_cli:main"
 
 [build-system]
 requires = ["hatchling==1.32.0"]

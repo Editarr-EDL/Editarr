@@ -139,6 +139,23 @@ const videoModels = { video: "nudenet", combined: "d1-3b" };
 const SEVERITY_CHOICE = "qwen3-vl-4b-instruct-4bit";
 const changedModelSelects = new WeakMap();
 
+/**
+ * Switch the Audio section to Advanced. A fresh account opens on Simple with the Balanced
+ * sensitivity rule; the choice is remembered per account, so later dialogs may open on Advanced.
+ */
+async function chooseAdvancedAudio(dialog, onSimple) {
+  const tabs = dialog.getByRole("tablist", { name: "Audio settings", exact: true });
+  const advanced = tabs.getByRole("tab", { name: "Advanced", exact: true });
+  if ((await advanced.getAttribute("aria-selected")) !== "true") {
+    await expect(tabs.getByRole("tab", { name: "Simple", exact: true })).toHaveAttribute("aria-selected", "true");
+    const sensitivity = dialog.getByRole("slider", { name: "Sensitivity", exact: true });
+    await expect(sensitivity).toHaveAttribute("aria-valuetext", /^Balanced/);
+    await onSimple();
+    await advanced.click();
+  }
+  await expect(advanced).toHaveAttribute("aria-selected", "true");
+}
+
 async function submit(actor, mode, name, width) {
   const { page, context } = actor;
   await openWorkflowStep(page, "Scans", expect);
@@ -154,6 +171,10 @@ async function submit(actor, mode, name, width) {
   if (mode !== "video") {
     await expect(dialog.getByRole("button", { name: "Add to Queue", exact: true })).toBeEnabled();
     await dialog.getByLabel("Audio track", { exact: true }).selectOption("2");
+    await chooseAdvancedAudio(dialog, async () => {
+      await dialog.getByRole("slider", { name: "Sensitivity", exact: true }).scrollIntoViewIfNeeded();
+      await capture(page, run, `scan-${mode}-simple-${width}`);
+    });
     await chooseModel(dialog, "Transcriber", "whisper", expect);
     await chooseModel(dialog, "Filter", "better_profanity", expect);
   }

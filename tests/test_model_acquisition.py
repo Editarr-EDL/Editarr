@@ -147,6 +147,11 @@ def test_bundled_manifest_is_exhaustive_pinned_and_records_licenses():
         "qwen35-9b-4bit",
         "shieldstral-3b-int8",
         "d1-3b",
+        "enguard-tiny-guard-2m",
+        "enguard-tiny-guard-8m",
+        "enguard-small-guard-32m",
+        "uget-sexual-content",
+        "cbx-indic-profanity-17m",
     } == {item.id for item in downloaded}
     assert all(item.revision and len(item.revision) == 40 for item in downloaded)
     assert all(item.files and item.expected_size > 0 for item in downloaded)
@@ -168,15 +173,16 @@ def test_bundled_manifest_is_exhaustive_pinned_and_records_licenses():
         "glin-profanity-package-data",
         "alt-profanity-check-package-data",
     }
+    # Each word list's own filter comes first; sensitivity rules that use it follow.
     assert {
-        item.id: (item.backend_ids, item.package, item.license.spdx)
+        item.id: (item.backend_ids[0], item.package, item.license.spdx)
         for item in declared.artifacts
         if item.id in profanity_artifacts
     } == {
-        "better-profanity-package-data": (("better_profanity",), "better-profanity", "MIT"),
-        "glin-profanity-package-data": (("glin_profanity",), "glin-profanity", "MIT"),
+        "better-profanity-package-data": ("better_profanity", "better-profanity", "MIT"),
+        "glin-profanity-package-data": ("glin_profanity", "glin-profanity", "MIT"),
         "alt-profanity-check-package-data": (
-            ("alt_profanity_check",),
+            "alt_profanity_check",
             "alt-profanity-check",
             "MIT",
         ),
@@ -314,6 +320,46 @@ def test_corruption_cannot_appear_ready_and_offline_reuse_is_rejected(tmp_path):
     with pytest.raises(AcquisitionError, match="Connect to the network") as exc_info:
         service.acquire("fake-model", offline=True)
     assert exc_info.value.code == "offline_missing"
+
+
+def test_manifest_version_change_readopts_verified_files_without_download(tmp_path):
+    repository = FakeRepository()
+    service = _service(tmp_path, repository)
+    installed = service.acquire("fake-model")
+    marker = installed / ".complete.json"
+    record = json.loads(marker.read_text())
+    marker.write_text(json.dumps({**record, "manifest_version": "older"}))
+    assert service.status("fake-model").state == "not_downloaded"
+
+    assert service.acquire("fake-model", offline=True) == installed
+    assert json.loads(marker.read_text())["manifest_version"] == record["manifest_version"]
+    assert service.status("fake-model").state == "ready"
+    assert repository.calls == ["config.json", "weights.bin"]
+
+    (installed / "weights.bin").write_bytes(b"X" * len(_PAYLOADS["weights.bin"]))
+    marker.write_text(json.dumps({**record, "manifest_version": "older"}))
+    with pytest.raises(AcquisitionError) as exc_info:
+        service.acquire("fake-model", offline=True)
+    assert exc_info.value.code == "offline_missing"
+
+
+def test_manifest_version_change_rejects_required_file_symlinked_outside(tmp_path):
+    service = _service(tmp_path)
+    installed = service.acquire("fake-model")
+    marker = installed / ".complete.json"
+    record = json.loads(marker.read_text())
+    outside = tmp_path / "outside-weights.bin"
+    outside.write_bytes(_PAYLOADS["weights.bin"])
+    (installed / "weights.bin").unlink()
+    (installed / "weights.bin").symlink_to(outside)
+    marker.write_text(json.dumps({**record, "manifest_version": "older"}))
+
+    with pytest.raises(AcquisitionError) as exc_info:
+        service.acquire("fake-model", offline=True)
+
+    assert exc_info.value.code == "offline_missing"
+    assert json.loads(marker.read_text())["manifest_version"] == "older"
+    assert service.status("fake-model").state != "ready"
 
 
 def test_interrupted_download_is_removed_and_error_hides_secrets(tmp_path):

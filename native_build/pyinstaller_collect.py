@@ -35,6 +35,8 @@ BASE_PACKAGES: Final = (
     "glin_profanity",
     "huggingface_hub",
     "imageio_ffmpeg",
+    "model2vec",
+    "model2vec_rs",
     "nudenet",
     "numpy",
     "onnxruntime",
@@ -42,6 +44,7 @@ BASE_PACKAGES: Final = (
     "profanity_check",
     "safetensors",
     "scenedetect",
+    "skops",
     "sqlalchemy",
     "timm",
     "torch",
@@ -70,6 +73,7 @@ _DISTRIBUTION_NAMES: Final = {
     "imageio_ffmpeg": "imageio-ffmpeg",
     "mlx_vlm": "mlx-vlm",
     "mlx_whisper": "mlx-whisper",
+    "model2vec_rs": "model2vec-rs",
     "profanity_check": "alt-profanity-check",
 }
 

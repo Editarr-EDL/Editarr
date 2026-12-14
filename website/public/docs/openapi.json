@@ -14817,6 +14817,62 @@
         ],
         "title": "ArchivedScanOut"
       },
+      "AudioBlasphemy": {
+        "properties": {
+          "rules": {
+            "$ref": "#/components/schemas/AudioBlasphemyEstimate"
+          },
+          "rules_and_qwen": {
+            "$ref": "#/components/schemas/AudioBlasphemyEstimate"
+          }
+        },
+        "type": "object",
+        "required": [
+          "rules",
+          "rules_and_qwen"
+        ],
+        "title": "AudioBlasphemy",
+        "description": "The rules' blasphemy detectors: NO BLASPHEMY rules alone, and with the Qwen check\nthat runs when the scan runs Qwen."
+      },
+      "AudioBlasphemyEstimate": {
+        "properties": {
+          "recall": {
+            "type": "number",
+            "title": "Recall"
+          },
+          "precision": {
+            "type": "number",
+            "title": "Precision"
+          },
+          "false_flags_per_hour": {
+            "type": "number",
+            "title": "False Flags Per Hour"
+          },
+          "findings_per_hour": {
+            "type": "number",
+            "title": "Findings Per Hour"
+          },
+          "seconds_per_audio_hour": {
+            "type": "number",
+            "title": "Seconds Per Audio Hour"
+          },
+          "memory_mb": {
+            "type": "integer",
+            "title": "Memory Mb"
+          }
+        },
+        "type": "object",
+        "required": [
+          "recall",
+          "precision",
+          "false_flags_per_hour",
+          "findings_per_hour",
+          "seconds_per_audio_hour",
+          "memory_mb"
+        ],
+        "title": "AudioBlasphemyEstimate",
+        "description": "Measured blasphemy detection: recall of tagged moments and flag quality."
+      },
       "AudioEvidence": {
         "properties": {
           "language": {
@@ -14870,6 +14926,64 @@
         ],
         "title": "AudioEvidence"
       },
+      "AudioFilterEstimate": {
+        "properties": {
+          "recall": {
+            "type": "number",
+            "title": "Recall"
+          },
+          "recall_sexual": {
+            "type": "number",
+            "title": "Recall Sexual"
+          },
+          "recall_profanity": {
+            "type": "number",
+            "title": "Recall Profanity"
+          },
+          "precision": {
+            "type": "number",
+            "title": "Precision"
+          },
+          "false_flags_per_hour": {
+            "type": "number",
+            "title": "False Flags Per Hour"
+          },
+          "memory_mb": {
+            "type": "integer",
+            "title": "Memory Mb"
+          },
+          "seconds_per_audio_hour": {
+            "type": "number",
+            "title": "Seconds Per Audio Hour"
+          },
+          "findings_per_hour": {
+            "type": "number",
+            "title": "Findings Per Hour"
+          },
+          "sample": {
+            "type": "string",
+            "enum": [
+              "full",
+              "partial"
+            ],
+            "title": "Sample"
+          }
+        },
+        "type": "object",
+        "required": [
+          "recall",
+          "recall_sexual",
+          "recall_profanity",
+          "precision",
+          "false_flags_per_hour",
+          "memory_mb",
+          "seconds_per_audio_hour",
+          "findings_per_hour",
+          "sample"
+        ],
+        "title": "AudioFilterEstimate",
+        "description": "Measured quality and cost of an audio filter or sensitivity rule."
+      },
       "AudioInventory": {
         "properties": {
           "file_version": {
@@ -14906,6 +15020,33 @@
           "tracks"
         ],
         "title": "AudioInventory"
+      },
+      "AudioScanTimeEstimates": {
+        "properties": {
+          "transcriber_seconds_per_audio_hour": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object",
+            "title": "Transcriber Seconds Per Audio Hour"
+          },
+          "qwen_categorization_seconds_per_finding": {
+            "type": "number",
+            "title": "Qwen Categorization Seconds Per Finding"
+          },
+          "qwen_load_seconds": {
+            "type": "number",
+            "title": "Qwen Load Seconds"
+          }
+        },
+        "type": "object",
+        "required": [
+          "transcriber_seconds_per_audio_hour",
+          "qwen_categorization_seconds_per_finding",
+          "qwen_load_seconds"
+        ],
+        "title": "AudioScanTimeEstimates",
+        "description": "Whole-scan costs beyond the filter: transcription and Qwen categorization."
       },
       "AudioSelection": {
         "properties": {
@@ -14958,6 +15099,108 @@
         ],
         "title": "AudioSelectionRequest",
         "description": "A track for one file, named by a Jellyfin item and version."
+      },
+      "AudioSensitivity": {
+        "properties": {
+          "default": {
+            "type": "string",
+            "title": "Default"
+          },
+          "rules": {
+            "items": {
+              "$ref": "#/components/schemas/AudioSensitivityRule"
+            },
+            "type": "array",
+            "title": "Rules"
+          },
+          "blasphemy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AudioBlasphemy"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "default",
+          "rules"
+        ],
+        "title": "AudioSensitivity",
+        "description": "Sensitivity rules in slider order, from precision to recall."
+      },
+      "AudioSensitivityMember": {
+        "properties": {
+          "filter": {
+            "type": "string",
+            "title": "Filter"
+          },
+          "threshold": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Threshold"
+          }
+        },
+        "type": "object",
+        "required": [
+          "filter",
+          "threshold"
+        ],
+        "title": "AudioSensitivityMember"
+      },
+      "AudioSensitivityRule": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "min_votes": {
+            "type": "integer",
+            "title": "Min Votes"
+          },
+          "members": {
+            "items": {
+              "$ref": "#/components/schemas/AudioSensitivityMember"
+            },
+            "type": "array",
+            "title": "Members"
+          },
+          "estimate": {
+            "$ref": "#/components/schemas/AudioFilterEstimate"
+          },
+          "available": {
+            "type": "boolean",
+            "title": "Available"
+          },
+          "blasphemy": {
+            "type": "boolean",
+            "title": "Blasphemy",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "min_votes",
+          "members",
+          "estimate",
+          "available"
+        ],
+        "title": "AudioSensitivityRule"
       },
       "AudioTrackMetadata": {
         "properties": {
@@ -25432,6 +25675,40 @@
             },
             "type": "array",
             "title": "Model Capabilities"
+          },
+          "audio_filter_estimates": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/AudioFilterEstimate"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Audio Filter Estimates"
+          },
+          "audio_sensitivity": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AudioSensitivity"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "audio_scan_time_estimates": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AudioScanTimeEstimates"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",

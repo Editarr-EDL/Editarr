@@ -25,6 +25,7 @@ from scanner.security.access.capability_ids import Capability as C
 from scanner.security.audit.actions import AuditAction
 from scanner.security.scan_jobs.authority import JobRefusedError
 from scanner.security.scan_jobs.operation_gate import OperationGate
+from scanner.settings.audio_sensitivity import sentence_rule
 from scanner.settings.capabilities import current_environment
 from scanner.settings.config import settings
 from scanner.settings.model_scan_settings import (
@@ -133,6 +134,8 @@ def _active_model_backends(db: Session) -> set[str]:
             continue
         if scan.scan_audio and scan.audio_model:
             active.add(scan.audio_model)
+        if scan.scan_audio and scan.audio_filter:
+            active.add(scan.audio_filter)
         if scan.scan_video and scan.video_model:
             active.add(scan.video_model)
         if (
@@ -147,9 +150,10 @@ def _active_model_backends(db: Session) -> set[str]:
 def _active_description_artifacts(db: Session) -> set[str]:
     """Severity and Description (Qwen) artifacts held by active content scans.
 
-    Every video scan runs the description step, and the audio Qwen filter uses the same
-    model, so the scan's ``qwen_model`` artifact is in use whatever the video model is,
-    including while deferred descriptions run after the detector has been released.
+    Every video scan runs the description step, and the audio Qwen filter and the
+    sensitivity rules' blasphemy check use the same model, so the scan's ``qwen_model``
+    artifact is in use whatever the video model is, including while deferred descriptions
+    run after the detector has been released.
     Queued scans, like queued detector use, are not protected: a removed artifact is
     acquired again when the scan starts.
     """
@@ -160,8 +164,10 @@ def _active_description_artifacts(db: Session) -> set[str]:
             continue
         if scan.scan_mode == ScanMode.CREDITS_DETECTION:
             continue
+        audio_filter = (scan.audio_filter or "").strip().lower()
+        rule = sentence_rule(audio_filter)
         uses_qwen = scan.scan_video or (
-            scan.scan_audio and (scan.audio_filter or "").strip().lower() == "qwen"
+            scan.scan_audio and (audio_filter == "qwen" or (rule is not None and rule.blasphemy))
         )
         if uses_qwen and scan.qwen_model:
             held.add(scan.qwen_model)

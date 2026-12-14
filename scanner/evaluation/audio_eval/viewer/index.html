@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Editarr spoken sexual-content evaluation</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="page-header">
+    <div>
+      <h1>Spoken sexual-content detection</h1>
+      <p id="subtitle" class="muted">Loading summary…</p>
+    </div>
+    <label class="scope">Films
+      <select id="scope">
+        <option value="all">Each model's scored films</option>
+        <option value="common">Only films every model scored</option>
+      </select>
+    </label>
+    <nav class="tabs" aria-label="Views">
+      <a href="#models" data-tab="models">Models</a>
+      <a href="#events" data-tab="events">Tagged moments</a>
+      <a href="#films" data-tab="films">Films</a>
+      <a href="#flags" data-tab="flags">Extra flags</a>
+    </nav>
+  </header>
+  <main>
+    <section id="view-models" class="view" hidden></section>
+    <section id="view-events" class="view" hidden></section>
+    <section id="view-films" class="view" hidden></section>
+    <section id="view-flags" class="view" hidden></section>
+    <p id="load-error" class="error" hidden></p>
+  </main>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

@@ -18,6 +18,7 @@ from pathlib import Path, PurePosixPath
 from typing import Literal, Protocol
 
 from scanner.models import ModelDownloadState
+from scanner.settings.audio_sensitivity import SENTENCE_FILTER_IDS
 
 _MANIFEST_RESOURCE = "model-manifest-v1.json"
 _SAFE_ID = re.compile(r"^[a-z0-9][a-z0-9-]*$")
@@ -410,6 +411,14 @@ def artifact_ids_for_backend(
         "alt_profanity_check": (),
         "alt-profanity-check": (),
     }
+    if backend_id in SENTENCE_FILTER_IDS:
+        # Sentence filters and sensitivity rules own their downloads through the
+        # manifest's backend_ids; word lists ship with their packages.
+        return tuple(
+            artifact.id
+            for artifact in _MANIFEST.artifacts
+            if artifact.distribution == "huggingface" and backend_id in artifact.backend_ids
+        )
     try:
         artifact_ids = mapping[backend_id]
     except KeyError as exc:

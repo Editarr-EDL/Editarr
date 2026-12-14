@@ -347,6 +347,155 @@ including symlinks that resolve into them. Reviewer corrections are stored in
 `_results/corrections.json` and applied when the summary is rebuilt. Any other static
 file server shows the viewer read-only.
 
+## Spoken sexual-content evaluation
+
+`editarr-evaluate-audio` (also `python -m scanner.evaluation.audio_eval`) scores
+transcript classifiers against the `sexual_reference` and `profanity` tags of the Movie's
+Explicit Content dataset (`films --tags` chooses others). When a non-sexual language tag
+is a target, every language flag counts, including Qwen's swearing findings. Each film is transcribed once (Apple Speech by
+default), so models differ only in how they classify the same text. Results go to
+`<data root>/_results/audio/` under the same data root as the folder harness.
+
+[`films.json`](../scanner/evaluation/audio_eval/films.json) lists films only. Point
+`films` at the dataset's CSV directory and either a folder of films (matched by title and
+year) or explicit files; `<data root>/audio_films.local.json` can hold the same settings
+(`ground_truth_dir`, `movies_dir`, `films`, and per-film `offsets` in seconds):
+
+```bash
+uv run editarr-evaluate-audio films --ground-truth-dir "research/Movie's Explicit Content" \
+  --movies-dir /path/to/movies             # or --film tt1142988=/path/film.mkv (repeatable)
+uv run editarr-evaluate-audio transcribe    # --transcriber mlx_whisper|whisper
+uv run editarr-evaluate-audio run-all --allow-downloads   # the fast classifiers
+uv run editarr-evaluate-audio run --model qwen3-vl-8b --max-minutes 20 --only tt1142988
+uv run editarr-evaluate-audio align --model enguard-small-32m   # check for offset cuts
+uv run editarr-evaluate-audio summarize
+uv run editarr-evaluate-audio serve         # http://127.0.0.1:8766/_results/audio/index.html
+```
+
+`run --model ID` accepts the named candidates (`uget-sexual-content`, `enguard-tiny-2m`,
+`enguard-tiny-8m`, `enguard-small-32m`), the CobuildX multi-label classifier
+(`cbx-indic-17m` scores its overall `offensive` head; `cbx-indic-17m-sexprof` the higher
+of its `profanity` and `sexual` heads; its network is rebuilt locally so the repository's
+Python loader never runs), Editarr's Qwen language detectors
+(`qwen3-vl-8b`, `qwen3-vl-4b`, `qwen38-27b`, `qwen35-9b`; installed artifacts only), the
+profanity filters as word-list baselines, and any Hugging Face classifier as
+`hf:OWNER/REPO` or `m2v:OWNER/REPO`, with `@LABEL` naming the positive class when it is
+not obvious. Hugging Face weights download only with `--allow-downloads`. Classifiers
+score each transcript sentence (`--max-words`, `--merge-seconds` change the units);
+Qwen runs the scan's own transcript discovery and counts `sexualDialogue`, `innuendo`
+and sex findings, showing its other language findings as "flagged under another
+category". Slow models can score only each film's opening minutes with
+`--max-minutes N` (with `--only IMDB_ID` to pick films); scoring then counts only tags
+whose match window ends inside that range, and the viewer's "Only films every model
+scored" scope compares every model over the same films and minutes. `run-all` starts one
+process per model so each model's peak memory is its own; it records load time,
+inference time, CPU time, peak RSS and, on macOS, peak physical footprint including
+Metal allocations.
+
+Tags are whole seconds on a 6-second grid, so a tag at `start..end` matches flags in
+`[start - 3, end + 9]` (`summarize --tolerance/--grid`). If a local file is a different
+cut, `align --model ID` reports per film the offset at which that model's flags best
+match the tags; set a consistent offset under `offsets` and rerun `films` (results need
+no rerun). Recall counts tagged moments
+with a flag in their window; precision counts flags inside any tagged window. The
+dataset is incomplete for speech, so the "Extra flags" view marks unmatched flags that
+overlap another language or sexual tag. `sexually_suggestive` is not scored by default
+because it describes on-screen behaviour; `films --tags sexual_reference,sexually_suggestive`
+adds it back.
+
+Blasphemy is scored in its own data root so it does not replace the sexual and profanity
+results: `--data-root evaluation_data/blasphemy films --tags blasphemy` (copy the
+transcripts across). A `blasphemy` target counts only blasphemy flags: Qwen findings
+categorized `blasphemy`, `no-blasphemy` (the scan's Python port of the MIT
+[NO BLASPHEMY](https://github.com/thealialexander/blasphemy-filter) matcher) and
+`qwen3-vl-8b-blasphemy` (any Qwen id plus `-blasphemy`: the scan's blasphemy-only prompt
+over batches of 40 transcript lines, recording every phrase before the deity-word guard). Other labelled flags count only toward "any category".
+
+Sentence classifiers and profanity filters flag the same transcript sentences, so they
+can be combined. `ensemble-search` scores every subset, threshold (0.3/0.5/0.7/0.9) and
+"k of n" vote count and prints the best-F1 rules and the recall vs false-flag frontier;
+`ensemble --models a@0.7,b,c --min-votes 2 --id NAME` saves one rule as a result that
+`summarize` and the viewer treat like a model (time is the sum of its members).
+
+### Shipped sentence filters and sensitivity rules
+
+The evaluated classifiers ship as audio filters, loaded and scored by the same code the
+harness runs (`scanner/pipeline/audio_classifiers.py`, `audio_cbx.py`, and the sentence
+units in `audio_units.py`). Their weights are pinned in the model manifest and download
+on first use. A scan splits the transcript into sentences, scores each sentence, and
+stores Language findings for each flagged sentence: labelled with the profane word when a
+word-list member found one, otherwise `sexual reference` (`sexualDialogue`), or
+`offensive language` (`vulgarity`) when CobuildX's `sexual` head is below its
+`profanity` head. Deny words still add findings as before.
+
+When the transcript has word timings, each flagged sentence is narrowed to its offending
+words (`scanner/pipeline/audio_spans.py`, provenance `spans: word-occlusion-v1`). Word
+lists propose the 1-3 word runs they flag on their own; a classifier proposes the 1-3
+word window whose removal drops its score below its threshold (Model2Vec members probe
+when one voted, since re-scoring them is nearly free). The spans become one finding each
+only if the sentence, re-scored by every member with them removed, no longer collects the
+rule's votes; otherwise the whole sentence stays flagged, as for innuendo spread across a
+line. A narrowed finding is labelled with its words (a classifier span keeps the
+classifier's subcategory); only whole-sentence findings use the generic labels. On the 12 evaluation films the Balanced rule flagged 24 minutes instead of 95 (no
+padding), took about 4 s longer in total, and lost 17 of 1,506 tagged moments: mostly
+correct words a second or two outside a tag's coarse 6-second window.
+
+| Filter id | Model | Threshold |
+| --- | --- | ---: |
+| `enguard_tiny_2m`, `enguard_tiny_8m` | enguard tiny-guard 2M / 8M (Model2Vec, `FAIL` class) | 0.3 |
+| `enguard_small_32m` | enguard small-guard 32M (Model2Vec, `FAIL` class) | 0.4 |
+| `uget_sexual_content` | uget sexual_content_dection (mBERT, class 1, 128 tokens) | 0.9 |
+| `cbx_profanity_17m` | CobuildX indic profanity 17M (`offensive` head) | 0.8 |
+
+The New Scan dialog's Simple mode offers six *sensitivity rules*
+(`scanner/settings/audio_sensitivity.py`), chosen from the ensemble frontier. A sentence
+is flagged when at least `min_votes` members flag it; word-list members vote with their
+own yes/no on the sentence text.
+
+| Rule id | min votes | Members (filter@threshold) | Recall | Precision | False flags/h |
+| --- | ---: | --- | ---: | ---: | ---: |
+| `sensitivity_precise` | 3 | enguard 2M@0.7, enguard 32M@0.5, uget@0.9, CobuildX@0.1, better-profanity, glin-profanity, alt-profanity-check | 83.3% | 79.7% | 12.3 |
+| `sensitivity_careful` | 2 | enguard 2M@0.5, enguard 8M@0.3, CobuildX@0.3, better-profanity, alt-profanity-check | 85.8% | 67.4% | 26.3 |
+| `sensitivity_balanced` (default) | 1 | enguard 2M@0.5, enguard 8M@0.7, CobuildX@0.7, better-profanity | 87.8% | 60.1% | 38.4 |
+| `sensitivity_thorough` | 1 | enguard 8M@0.3, uget@0.9, CobuildX@0.7, better-profanity | 90.3% | 50.1% | 70.1 |
+| `sensitivity_very_thorough` | 1 | enguard 2M@0.3, enguard 8M@0.3, CobuildX@0.3, better-profanity, glin-profanity, alt-profanity-check | 92.5% | 40.6% | 132.1 |
+| `sensitivity_maximum` | 1 | enguard 2M/8M/32M@0.1, uget@0.9, CobuildX@0.1, better-profanity, glin-profanity | 95.3% | 31.9% | 316.3 |
+
+Every sensitivity rule also detects blasphemy (`scanner/pipeline/audio_blasphemy.py`):
+
+- Each blasphemy finding covers only the deity words of the phrase a detector found
+  (`blasphemy_words.py`): "Oh, my God" flags "God", and a whole line returned by Qwen
+  flags only its "Lord". A name stays together ("Jesus H. Christ"). When Qwen numbers a
+  neighbouring line, the phrase is found within two lines either side; a phrase that
+  cannot be placed is dropped.
+- The NO BLASPHEMY rules (`blasphemy_rules.py`, a Python port of the MIT browser
+  extension's matcher at commit `959966444de1`, identical to it on 76,024 transcript
+  texts) flag irreverent uses of deity names, such as "Oh my God", "Jesus!" or
+  "goddamn". Lighter exclamations need clause position, punctuation or conversation
+  context, and prayer context suppresses them.
+- When the scan runs Qwen, the blasphemy-only Qwen check (`qwen_blasphemy.py`) asks the
+  scan's Qwen model about 40 transcript lines at a time. A returned phrase must contain
+  a deity word, and phrases that overlap a rule finding are dropped.
+- Profanity findings made only of deity words and filler ("god", "oh my god",
+  "goddamn") are left to these detectors, so better-profanity no longer flags sincere
+  lines such as "I believe in God"; "god damn it" and "holy shit" stay as profanity.
+
+Against the films' 241 `blasphemy` tags, the rules alone catch 54.8% at 83.1% precision
+(1.0 false flags/h, almost all real exclamations the dataset left untagged). With Qwen3-VL
+8B they catch 68.5% at 81.7% precision (1.4 false flags/h), costing about 79 s per audio
+hour. Provenance records both detectors under the rule's `blasphemy` settings.
+
+The recall and precision above are measured through the scan pipeline: flags narrowed to
+their words, and deity-word profanity left to the blasphemy detectors.
+
+These figures come from 12 films (25.8 h, 1,506 tagged moments: 369 `sexual_reference`
+and 1,137 `profanity`) transcribed by Apple Speech. They are published, with memory and
+time, by `GET /api/capabilities` (`audio_filter_estimates`, `audio_sensitivity`) from
+`scanner/settings/audio_sensitivity_estimates.py`; update that file and
+`SENSITIVITY_RULES_VERSION` when a rule changes. Each rule id owns its members' manifest
+artifacts, so its download state covers every member, and scan provenance records the
+rule's members, thresholds and version under the `audio_scan` stage settings.
+
 ## Closing-credits evaluation
 
 The MTS credits detector has a CC0 authored observation corpus and deterministic generated

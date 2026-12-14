@@ -201,6 +201,16 @@ class ModelAcquisitionService:
             )
         return verified
 
+    @staticmethod
+    def _files_contained(artifact: ModelArtifact, directory: Path) -> bool:
+        """Whether every required file is a regular path inside ``directory``, not a link."""
+        root = directory.resolve()
+        for item in artifact.files:
+            target = directory.joinpath(*PurePosixPath(item.path).parts)
+            if target.is_symlink() or not target.resolve().is_relative_to(root):
+                return False
+        return True
+
     def _is_ready(self, artifact: ModelArtifact, *, verify_content: bool = False) -> bool:
         """Check completion metadata and optionally rehash each artifact file."""
         if artifact.distribution == "bundled-package":
@@ -225,10 +235,10 @@ class ModelAcquisitionService:
             ):
                 return False
             completed_files = {item.get("path"): item for item in completed.get("files", [])}
+            if not self._files_contained(artifact, directory):
+                return False
             for item in artifact.files:
                 target = directory.joinpath(*PurePosixPath(item.path).parts)
-                if target.is_symlink() or not target.resolve().is_relative_to(directory.resolve()):
-                    return False
                 recorded = completed_files.get(item.path) or {}
                 current = target.stat()
                 if (

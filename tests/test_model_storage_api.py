@@ -156,6 +156,11 @@ _QWEN_8B = "qwen3-vl-8b-instruct-4bit"
         (_scan("scanning", scan_video=False, scan_audio=True, audio_filter="qwen"), _QWEN_4B, True),
         (_scan("scanning", scan_video=False, scan_audio=True, audio_filter="better_profanity"),
          _QWEN_4B, False),
+        # Sensitivity rules run the Qwen blasphemy check with the scan's selected model.
+        (_scan("scanning", scan_video=False, scan_audio=True,
+               audio_filter="sensitivity_balanced", qwen_model=_QWEN_8B), _QWEN_8B, True),
+        (_scan("scanning", scan_video=False, scan_audio=True,
+               audio_filter="sensitivity_balanced", qwen_model=_QWEN_8B), _QWEN_4B, False),
         (_scan("complete"), _QWEN_4B, False),
     ],
 )

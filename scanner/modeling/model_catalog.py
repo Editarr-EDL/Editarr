@@ -68,6 +68,72 @@ class ModelCapability(ScanModelCapability):
     enrichment_behavior: Literal["none", "qwen_summary", "detector_findings_only"] = "none"
 
 
+class AudioFilterEstimate(BaseModel):
+    """Measured quality and cost of an audio filter or sensitivity rule."""
+
+    recall: float
+    recall_sexual: float
+    recall_profanity: float
+    precision: float
+    false_flags_per_hour: float
+    memory_mb: int
+    seconds_per_audio_hour: float
+    findings_per_hour: float
+    sample: Literal["full", "partial"]
+
+
+class AudioScanTimeEstimates(BaseModel):
+    """Whole-scan costs beyond the filter: transcription and Qwen categorization."""
+
+    transcriber_seconds_per_audio_hour: dict[str, float]
+    qwen_categorization_seconds_per_finding: float
+    qwen_load_seconds: float
+
+
+class AudioSensitivityMember(BaseModel):
+    filter: str
+    # None for word-list members, which flag on their own yes/no.
+    threshold: float | None
+
+
+class AudioSensitivityRule(BaseModel):
+    id: str
+    name: str
+    min_votes: int
+    members: list[AudioSensitivityMember]
+    estimate: AudioFilterEstimate
+    available: bool
+    # Whether the rule also runs the blasphemy detectors (see AudioSensitivity.blasphemy).
+    blasphemy: bool = False
+
+
+class AudioBlasphemyEstimate(BaseModel):
+    """Measured blasphemy detection: recall of tagged moments and flag quality."""
+
+    recall: float
+    precision: float
+    false_flags_per_hour: float
+    findings_per_hour: float
+    seconds_per_audio_hour: float
+    memory_mb: int
+
+
+class AudioBlasphemy(BaseModel):
+    """The rules' blasphemy detectors: NO BLASPHEMY rules alone, and with the Qwen check
+    that runs when the scan runs Qwen."""
+
+    rules: AudioBlasphemyEstimate
+    rules_and_qwen: AudioBlasphemyEstimate
+
+
+class AudioSensitivity(BaseModel):
+    """Sensitivity rules in slider order, from precision to recall."""
+
+    default: str
+    rules: list[AudioSensitivityRule]
+    blasphemy: AudioBlasphemy | None = None
+
+
 class ScanCapabilities(BaseModel):
     """Legacy selectable lists plus detailed native model capability records."""
 
@@ -77,6 +143,9 @@ class ScanCapabilities(BaseModel):
     qwen_models: list[ScanModelCapability]
     target_id: str
     model_capabilities: list[ModelCapability]
+    audio_filter_estimates: dict[str, AudioFilterEstimate] | None = None
+    audio_sensitivity: AudioSensitivity | None = None
+    audio_scan_time_estimates: AudioScanTimeEstimates | None = None
 
 
 class ManagedModelArtifact(BaseModel):

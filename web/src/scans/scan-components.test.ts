@@ -138,3 +138,15 @@ describe("scan provenance summary", () => {
     })).toMatch(/Join gaps 3s · Remux-2160p$/);
   });
 });
+
+describe("scan analysis details", () => {
+  it.each([
+    ["sensitivity_very_thorough", "whisper transcriber · Very thorough sensitivity"],
+    ["cbx_profanity_17m", "whisper transcriber · CobuildX profanity 17M filter"],
+    ["glin_profanity", "whisper transcriber · glin_profanity filter"],
+  ])("names the %s audio filter", (audioFilter, text) => {
+    const audioScan = { ...scan, scan_audio: true, scan_video: false, audio_model: "whisper", audio_filter: audioFilter,
+      analyzed_audio_selection: null, requested_audio_selection: null, status: "completed" } as Scan;
+    expect(scanOptionsSummary(audioScan)).toMatch(new RegExp(`^${text} · `));
+  });
+});
