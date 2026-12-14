@@ -12,9 +12,7 @@ export interface PlaybackAudio { tracks: ReviewPlaybackAudioTrack[]; selected: n
 
 type HlsModule = typeof import("hls.js");
 let hlsModule: Promise<HlsModule> | null = null;
-// The light build omits alternate audio, subtitle, and DRM support; the proxied Jellyfin stream
-// muxes its single audio track and carries no subtitle renditions.
-const loadHls = () => (hlsModule ??= import("hls.js/light"));
+const loadHls = () => (hlsModule ??= import("hls.js"));
 
 /** Play a saved review's media through a Jellyfin session for as long as the player is mounted.
  * Changing `quality` or `audioStreamIndex` restarts the session and resumes at the same position.
