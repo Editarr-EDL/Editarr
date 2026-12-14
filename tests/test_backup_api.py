@@ -180,10 +180,65 @@ def test_expired_cleaned_job_returns_not_found(backup_client, state, method):
         assert _wait(client, job.job_id)["state"] == "failed"
     assert job.state == state
     assert not job.directory.exists()
-    job.created -= backup_api._LIFETIME + 1
+    job.settled -= backup_api._LIFETIME + 1
 
     response = client.request(method, f"/api/backups/jobs/{job.job_id}")
 
     assert response.status_code == 404
     assert response.json()["detail"] == "Backup job expired"
     assert job.job_id not in backup_api._jobs
+
+
+def test_a_job_is_never_seen_settled_without_its_settle_time(backup_client):
+    seen = []
+
+    class RecordingJob(backup_api.BackupJob):
+        def __setattr__(self, name, value):
+            super().__setattr__(name, value)
+            if name == "state":
+                seen.append((value, self.settled))
+
+    job = RecordingJob(**vars(backup_api.new_job("export")))
+    job.created -= backup_api._LIFETIME + 60
+    backup_api._complete(
+        job,
+        lambda: {
+            "protection": "none",
+            "included_secret_types": [],
+            "omitted_environment": [],
+            "identity_included": False,
+        },
+        "ready",
+    )
+    assert seen[-1][0] == "ready"
+    assert seen[-1][1] is not None
+    assert not backup_api._expired(job)
+
+
+def test_a_slow_export_keeps_its_full_download_window(backup_client):
+    client, _source = backup_client
+    job = backup_api.new_job("export")
+    started, finish = threading.Event(), threading.Event()
+
+    def slow_export():
+        started.set()
+        finish.wait(5)
+        job.archive.write_bytes(b"archive")
+        return {
+            "protection": "none",
+            "included_secret_types": [],
+            "omitted_environment": [],
+            "identity_included": False,
+        }
+
+    backup_api._submit(job, slow_export, "ready", authority=ENGINE, expected_state="waiting")
+    assert started.wait(2)
+    job.created -= backup_api._LIFETIME + 60
+    assert client.get(f"/api/backups/jobs/{job.job_id}").json()["state"] == "working"
+    finish.set()
+    assert _wait(client, job.job_id)["state"] == "ready"
+
+    job.settled -= backup_api._LIFETIME - 60
+    assert client.head(f"/api/backups/jobs/{job.job_id}/download").status_code == 200
+    job.settled -= 120
+    assert client.get(f"/api/backups/jobs/{job.job_id}").status_code == 404

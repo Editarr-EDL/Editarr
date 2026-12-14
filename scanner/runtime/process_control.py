@@ -26,8 +26,6 @@ import subprocess
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from threading import Event, Thread
-from typing import Any
 
 from scanner.runtime.ipc_root import control_socket_directory
 from scanner.runtime.process_control_windows import (
@@ -67,7 +65,14 @@ from scanner.runtime.process_control_windows import (
 )
 from scanner.runtime.runtime_paths import get_runtime_paths
 
+from .isolated_processes import (
+    enter_isolated_visual_worker as enter_isolated_visual_worker,
+)
+from .isolated_processes import (
+    terminate_isolated_process as terminate_isolated_process,
+)
 from .worker_checkpoint_lease import checkpoint_writer_may_be_running
+from .worker_control_server import WorkerControlServer as WorkerControlServer
 
 # The endpoint is ready before pipeline startup, including in frozen builds.
 WORKER_START_TIMEOUT = 30.0
@@ -171,133 +176,6 @@ def connect_private_endpoint(address: Path | str, token: bytes):
     from multiprocessing.connection import Client
 
     return Client(str(address), family="AF_UNIX", authkey=token)
-
-
-class WorkerControlServer:
-    """A worker-owned control endpoint for identity proof and cooperative Quit."""
-
-    def __init__(
-        self,
-        scan_id: str,
-        token: str,
-        stop_event: Event,
-    ):
-        """Create a private worker control endpoint with its stop signal."""
-        self.scan_id = scan_id
-        self.path = worker_control_path(scan_id, token)
-        self.token = token
-        self.stop_event = stop_event
-        self._closed = Event()
-        self._socket: socket.socket | None = None
-        self._pipe_listener = None
-        self._thread: Thread | None = None
-
-    def start(self) -> None:
-        """Bind the private endpoint and start its background command listener."""
-        if os.name == "nt":
-            self._pipe_listener = create_private_listener(self.path, self.token.encode("utf-8"))
-            # Do this before returning from start().  Permanent Windows security or
-            # pipe-creation errors must fail the worker process visibly instead of
-            # becoming an indistinguishable controller identity timeout.
-            self._pipe_listener.prepare()
-            self._thread = Thread(
-                target=self._serve_pipe, name="editarr-worker-control", daemon=True
-            )
-            self._thread.start()
-            return
-        if not hasattr(socket, "AF_UNIX"):
-            raise ProcessControlError("worker control sockets are unavailable on this platform")
-        try:
-            self.path.unlink(missing_ok=True)
-            listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-            listener.bind(str(self.path))
-            os.chmod(self.path, 0o600)
-            listener.listen(4)
-            listener.settimeout(0.2)
-        except OSError as error:
-            raise ProcessControlError("could not create private worker control endpoint") from error
-        self._socket = listener
-        self._thread = Thread(target=self._serve, name="editarr-worker-control", daemon=True)
-        self._thread.start()
-
-    def _serve(self) -> None:
-        """Accept POSIX socket clients and answer authenticated worker commands."""
-        assert self._socket is not None
-        while not self._closed.is_set():
-            try:
-                client, _ = self._socket.accept()
-            except TimeoutError:
-                continue
-            except OSError:
-                return
-            with client:
-                client.settimeout(CONTROL_TIMEOUT)
-                try:
-                    payload = client.recv(512)
-                    response = self._handle_payload(payload)
-                    if response is not None:
-                        client.sendall(response)
-                except (OSError, ValueError):
-                    continue
-
-    def _serve_pipe(self) -> None:
-        """Accept Windows pipe clients and answer authenticated worker commands."""
-        assert self._pipe_listener is not None
-        while not self._closed.is_set():
-            try:
-                client = self._pipe_listener.accept()
-            except ProcessControlError:
-                self.stop_event.set()
-                return
-            except (OSError, PermissionError):
-                # A client may disconnect or fail authentication; preserve service
-                # availability and wait for the next authenticated client.
-                if self._closed.is_set():
-                    return
-                continue
-            try:
-                response = self._handle_payload(client.recv_bytes())
-                if response is not None:
-                    client.send_bytes(response)
-            except (EOFError, OSError, ValueError):
-                pass
-            finally:
-                client.close_server()
-
-    def _handle_payload(self, payload: bytes) -> bytes | None:
-        """Verify a command proof before reporting identity or requesting stop."""
-        command, encoded, supplied = payload.split(b" ", 2)
-        challenge = base64.urlsafe_b64decode(encoded + b"===")
-        supplied_proof = base64.urlsafe_b64decode(supplied.strip() + b"===")
-        expected = hmac.new(
-            self.token.encode("utf-8"), command + b":" + challenge, hashlib.sha256
-        ).digest()
-        if not challenge or not hmac.compare_digest(supplied_proof, expected):
-            return None
-        if command == b"proof":
-            return (
-                b"proof "
-                + str(os.getpid()).encode("ascii")
-                + b" "
-                + base64.urlsafe_b64encode(_proof(self.token, challenge, os.getpid()))
-            )
-        if command == b"stop":
-            self.stop_event.set()
-            return b"stopping"
-        return None
-
-    def close(self) -> None:
-        self._closed.set()
-        # Unlink before closing the listener. A controller treats connection
-        # failure as worker exit, so it must never observe that transition while a
-        # kill can still strand this socket pathname.
-        cleanup_worker_control_endpoint(self.scan_id, self.token)
-        if self._socket is not None:
-            self._socket.close()
-        if self._pipe_listener is not None:
-            self._pipe_listener.close()
-        if self._thread is not None:
-            self._thread.join(timeout=1)
 
 
 def _control_payload(identity: WorkerIdentity, command: bytes, challenge: bytes) -> bytes:
@@ -534,56 +412,10 @@ def _proven_posix_group(identity: WorkerIdentity) -> bool:
         return False
 
 
-def enter_isolated_visual_worker() -> None:
-    """Detach a short-lived POSIX visual worker inside the lifecycle adapter."""
-
-    if os.name != "posix":
-        return
-    try:
-        os.setsid()
-    except OSError:
-        return
-
-
-def terminate_isolated_process(process: Any) -> None:
-    """Stop a multiprocessing scan helper and its POSIX descendants safely."""
-
-    process_group: int | None = None
-    if process.pid and os.name == "posix":
-        try:
-            candidate = os.getpgid(process.pid)
-        except ProcessLookupError:
-            candidate = None
-        if candidate is not None and candidate != os.getpgrp():
-            process_group = candidate
-    if process_group is not None:
-        try:
-            os.killpg(process_group, signal.SIGTERM)
-        except ProcessLookupError:
-            pass
-    else:
-        try:
-            process.terminate()
-        except ProcessLookupError:
-            pass
-    process.join(timeout=2)
-    if process.is_alive():
-        if process_group is not None:
-            try:
-                os.killpg(process_group, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
-        else:
-            try:
-                process.kill()
-            except ProcessLookupError:
-                pass
-        process.join()
-
-
 def assign_current_worker_job(scan_id: str, token: str) -> _WindowsJobHandle | None:
     """Join and retain the actual interpreter's Windows Job for its lifetime."""
 
     if os.name == "nt":
         return _assign_windows_job(os.getpid(), worker_job_name(scan_id, token))
     return None
+

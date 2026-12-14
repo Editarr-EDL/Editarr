@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { alignTime, DEFAULT_MERGE_POLICY, mergeVersion, type EntryInput } from '../src/filters';
+import { fitSubmission } from '../src/filters/alignment';
+import { floatMedian } from '../src/filters/stats';
 import { mergeInput, OTHER_KEY, submission, support } from './helpers/filters';
 
 /** Identity-aligned core filters from two contributors, plus one fitted submission. */
@@ -98,5 +100,28 @@ describe('alignment fit (§6.3)', () => {
     const result = mergeVersion(mergeInput([submission('sub_X', 'c_X', [support('x0', 1, 2)], { matchKeys: [OTHER_KEY] })]));
     expect(result.submissions[0].fit).toEqual({ mode: 'none', offsetMs: 0, scale: 1, anchors: 0 });
     expect(result.filters).toHaveLength(1);
+  });
+
+  it('selects the same float median as a full sort', () => {
+    let seed = 7;
+    const random = () => (seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648) / 2_147_483_648;
+    for (const length of [1, 2, 3, 10, 11, 1000, 1001]) {
+      const values = Array.from({ length }, () => Math.floor(random() * 50) / 7);
+      const sorted = [...values].sort((a, b) => a - b), middle = length >> 1;
+      expect(floatMedian(values)).toBe(length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2);
+    }
+  });
+
+  it('fits the maximum artifact entry count with every entry as a drift anchor', () => {
+    const entries = [], core = [];
+    for (let index = 0; index < 2000; index++) {
+      const start = index * 3000;
+      entries.push({ entry: { entryId: `x${index}`, startMs: start, endMs: start + 1000, category: 'c' } });
+      const coreStart = Math.floor(1.0001 * start + 50.5);
+      core.push({ category: 'c', medianStart: coreStart, medianEnd: coreStart + 1000, index });
+    }
+    const fit = fitSubmission(entries as never, core.reverse() as never, DEFAULT_MERGE_POLICY);
+    expect(fit).toMatchObject({ mode: 'drift', anchors: 2000, offsetMs: 50 });
+    expect(fit.scale).toBeCloseTo(1.0001, 6);
   });
 });

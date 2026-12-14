@@ -61,6 +61,8 @@ class BackupJob:
     cancelled: bool = False
     activating: bool = False
     created: float = field(default_factory=time.monotonic)
+    settled: float | None = None
+    """When the job last stopped running; its download window starts here."""
 
 
 class StartBackup(BaseModel):
@@ -78,13 +80,23 @@ def _get(job_id: str, *, owner: str | None = None) -> BackupJob:
         job = _jobs.get(job_id)
     if job is None or job.owner != owner:
         raise HTTPException(404, "Backup job not found")
-    if job.state not in ("working", "activating") and time.monotonic() - job.created > _LIFETIME:
+    if _expired(job):
         with _guard:
-            if job.state not in ("working", "activating"):
+            if _expired(job):
                 _jobs.pop(job_id, None)
                 _cleanup_directory(job)
                 raise HTTPException(404, "Backup job expired")
     return job
+
+
+_RUNNING = ("working", "activating")
+
+
+def _expired(job: BackupJob) -> bool:
+    """Whether an idle job outlived its lifetime, counted from when it last settled."""
+    if job.state in _RUNNING:
+        return False
+    return time.monotonic() - (job.settled or job.created) > _LIFETIME
 
 
 def _public(job: BackupJob) -> dict:
@@ -111,6 +123,16 @@ def _counts_toward_admission(job: BackupJob) -> bool:
     return not job.cancelled and job.state != "failed"
 
 
+def _settle(job: BackupJob, state: str) -> None:
+    """Set `job.state` under `_guard`, starting its expiry window if it stopped running.
+
+    The settle time is written first because `_get` reads `_expired` before taking the lock.
+    """
+    if state not in _RUNNING:
+        job.settled = time.monotonic()
+    job.state = state
+
+
 def _complete(job: BackupJob, operation, state: str) -> None:
     try:
         result = operation()
@@ -119,7 +141,7 @@ def _complete(job: BackupJob, operation, state: str) -> None:
                 job.plan = None
                 job.archive.unlink(missing_ok=True)
                 _cleanup_directory(job)
-                job.state = "cancelled"
+                _settle(job, "cancelled")
             else:
                 if job.action == "export":
                     job.inventory = {
@@ -128,7 +150,7 @@ def _complete(job: BackupJob, operation, state: str) -> None:
                         "omitted_environment": result["omitted_environment"],
                         "identity_included": result["identity_included"],
                     }
-                job.state = state
+                _settle(job, state)
     except Exception as error:
         with _guard:
             committed = (
@@ -152,9 +174,11 @@ def _complete(job: BackupJob, operation, state: str) -> None:
             job.archive.unlink(missing_ok=True)
             if job.cancelled or not committed:
                 _cleanup_directory(job)
-            job.state = "cancelled" if job.cancelled else ("activated" if committed else "failed")
+            _settle(job, "cancelled" if job.cancelled else ("activated" if committed else "failed"))
     finally:
         with _guard:
+            if job.state not in _RUNNING and job.settled is None:
+                job.settled = time.monotonic()
             if job.state != "activating":
                 job.activating = False
             if job.action == "export" or job.state != "ready":
@@ -179,6 +203,7 @@ def _submit(
         if set_passphrase:
             job.passphrase = passphrase
         job.state = "activating" if state == "activated" else "working"
+        job.settled = None
         if state == "activated":
             job.activating = True
     background.submit(_executor, authority, lambda: _complete(job, operation, state))
@@ -218,8 +243,7 @@ def new_job(action: str, *, owner: str | None = None, passphrase: str | None = N
     ensure_user_private_directory(parent)
     with _guard:
         for job_id, old in list(_jobs.items()):
-            expired = time.monotonic() - old.created > _LIFETIME
-            if old.state not in ("working", "activating") and expired:
+            if _expired(old):
                 _jobs.pop(job_id)
                 _cleanup_directory(old)
         if sum(_counts_toward_admission(old) for old in _jobs.values()) >= _MAX_JOBS:
@@ -291,7 +315,7 @@ def discard_backup(job_id: str, *, owner: str | None = None):
         job.cancelled = True
         if job.state == "working":
             return _public(job)
-        job.state = "cancelled"
+        _settle(job, "cancelled")
         job.plan = None
         job.passphrase = None
         _cleanup_directory(job)

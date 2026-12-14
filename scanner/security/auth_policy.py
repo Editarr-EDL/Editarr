@@ -6,16 +6,19 @@ address or deployment mode stands in for one.
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Awaitable, Callable, Sequence
 from datetime import datetime, timezone
 from typing import Any
 
 from fastapi.responses import JSONResponse, Response
+from sqlalchemy.exc import OperationalError
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 from starlette.types import ASGIApp
 
 from scanner.db import get_session_factory
+from scanner.persistence.sqlite_busy import is_sqlite_lock_error
 from scanner.runtime.application_paths import application_relative_path, unique_cookie_value
 from scanner.runtime.maintenance import MaintenanceUnavailable
 from scanner.settings.config import Settings, settings
@@ -63,6 +66,9 @@ def session_now() -> datetime:
     """Return the time used for session issue, expiry, and refresh; tests replace it."""
 
     return datetime.now(timezone.utc)
+
+
+_logger = logging.getLogger(__name__)
 
 
 def policy_response(status_code: int, code: str, detail: str) -> JSONResponse:
@@ -178,6 +184,14 @@ class AuthPolicyMiddleware(BaseHTTPMiddleware):
             response.headers["Cache-Control"] = "no-store"
             response.headers["Retry-After"] = "1"
             return response
+        except OperationalError as error:
+            if not is_sqlite_lock_error(error):
+                raise
+            _logger.warning("SQLite database stayed busy while serving %s", request.url.path)
+            response = policy_response(503, "database_busy", "The database is busy; retry later")
+            response.headers["Cache-Control"] = "no-store"
+            response.headers["Retry-After"] = "1"
+            return response
         finally:
             db.close()
 
@@ -252,7 +266,7 @@ class AuthPolicyMiddleware(BaseHTTPMiddleware):
                 return policy_response(403, "origin_failed", "Request origin was rejected")
             response = await call_next(request)
             if session is not None and session_denial is None and response.status_code < 400:
-                refresh_session_activity(db, session, now=now, configuration=self._configuration)
+                self._refresh_activity(db, session, now)
             return response
 
         awaiting_setup = setup_required(db)
@@ -319,8 +333,22 @@ class AuthPolicyMiddleware(BaseHTTPMiddleware):
 
         response = await call_next(request)
         if response.status_code < 400:
-            refresh_session_activity(db, session, now=now, configuration=self._configuration)
+            self._refresh_activity(db, session, now)
         return response
+
+    def _refresh_activity(self, db: Any, session: AuthenticatedSession, now: datetime) -> None:
+        """Touch session activity without failing a request the route already completed.
+
+        The touch is coalesced and superseded by the next request, so a database that
+        stays busy must not turn a committed success into a server error.
+        """
+        try:
+            refresh_session_activity(db, session, now=now, configuration=self._configuration)
+        except OperationalError as error:
+            if not is_sqlite_lock_error(error):
+                raise
+            db.rollback()
+            _logger.warning("Skipped session activity refresh while the database stayed busy")
 
 
 def _session_precedes_cutoff(session: AuthenticatedSession, snapshot: DeploymentSnapshot) -> bool:

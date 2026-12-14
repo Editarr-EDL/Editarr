@@ -60,12 +60,6 @@ def auth_setup(
 
     now = auth_policy.session_now()
     address = auth_api._client_address(request).throttle_key
-    retry_after = setup_rate_limiter.address_retry_after(address)
-    if retry_after:
-        throttled = auth_api._error(429, "login_throttled", "Too many setup attempts; retry later")
-        throttled.headers["Retry-After"] = str(retry_after)
-        auth_api._set_no_store(throttled)
-        return throttled
 
     def issue(user_id: int):
         session = issue_session(
@@ -78,26 +72,34 @@ def auth_setup(
         )
         return user_id, session
 
-    try:
-        with JellyfinSetupClient(payload.server_url, transport=setup_transport) as client:
-            user_id, session = set_up_owner(
-                db,
-                client,
-                payload.username,
-                payload.password.get_secret_value(),
-                clock=auth_policy.session_now,
-                issue=issue,
+    with setup_rate_limiter.address_attempt(address) as retry_after:
+        if retry_after:
+            throttled = auth_api._error(
+                429, "login_throttled", "Too many setup attempts; retry later"
             )
-    except SetupRefused as refused:
-        db.rollback()
-        if refused.refusal is SetupRefusal.ALREADY_COMPLETE:
-            stored_audit.setup_failed(db, now=now)
-        else:
-            setup_rate_limiter.record_address_failure(address)
-        status, detail = _SETUP_REFUSALS[refused.refusal]
-        refusal = auth_api._error(status, refused.refusal.value, detail)
-        auth_api._set_no_store(refusal)
-        return refusal
+            throttled.headers["Retry-After"] = str(retry_after)
+            auth_api._set_no_store(throttled)
+            return throttled
+        try:
+            with JellyfinSetupClient(payload.server_url, transport=setup_transport) as client:
+                user_id, session = set_up_owner(
+                    db,
+                    client,
+                    payload.username,
+                    payload.password.get_secret_value(),
+                    clock=auth_policy.session_now,
+                    issue=issue,
+                )
+        except SetupRefused as refused:
+            db.rollback()
+            if refused.refusal is SetupRefusal.ALREADY_COMPLETE:
+                stored_audit.setup_failed(db, now=now)
+            else:
+                setup_rate_limiter.record_address_failure(address)
+            status, detail = _SETUP_REFUSALS[refused.refusal]
+            refusal = auth_api._error(status, refused.refusal.value, detail)
+            auth_api._set_no_store(refusal)
+            return refusal
     auth_api._set_session_cookie(
         response, session.token, remember_me=session.remember_me, request=request
     )

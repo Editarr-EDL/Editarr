@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sqlite3
 from collections.abc import Iterator
 from dataclasses import replace
 
@@ -9,6 +10,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 from starlette.requests import Request
@@ -121,6 +123,35 @@ def test_database_maintenance_returns_retryable_refusal_without_entering_route(
     assert response.headers["cache-control"] == "no-store"
     assert response.headers["retry-after"] == "1"
     assert "private maintenance diagnostic" not in response.text
+    assert calls == {"get": 0, "mutate": 0}
+
+
+def _database_locked(*_args, **_kwargs):
+    raise OperationalError("UPDATE", {}, sqlite3.OperationalError("database is locked"))
+
+
+def test_busy_session_touch_keeps_the_completed_response(policy_app, monkeypatch):
+    client, calls, issued = policy_app
+    monkeypatch.setattr(auth_policy, "refresh_session_activity", _database_locked)
+
+    response = client.post(
+        "/api/mutate", headers={**_session_headers(issued), "X-CSRF-Token": issued.csrf_token}
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {"ok": True}
+    assert calls["mutate"] == 1
+
+
+def test_busy_database_returns_retryable_refusal(policy_app, monkeypatch):
+    client, calls, issued = policy_app
+    monkeypatch.setattr(auth_policy, "authenticate_session", _database_locked)
+
+    response = client.get("/api/protected", headers=_session_headers(issued))
+
+    assert response.status_code == 503
+    assert response.json()["code"] == "database_busy"
+    assert response.headers["retry-after"] == "1"
     assert calls == {"get": 0, "mutate": 0}
 
 

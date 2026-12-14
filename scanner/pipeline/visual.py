@@ -335,12 +335,18 @@ def _findings_from_detections(
     frame_interval_seconds: float,
     video_duration_seconds: float | None,
 ) -> list[FindingCreate]:
-    """Normalize detector outputs into reviewable scan findings."""
+    """Normalize detector outputs into reviewable scan findings.
+
+    A frame decoded at or past the recorded media duration has no playable
+    interval, so it yields no finding rather than an empty or reversed range.
+    """
     findings: list[FindingCreate] = []
     for det in detections:
         end_seconds = det.timestamp + frame_interval_seconds
         if video_duration_seconds is not None:
             end_seconds = min(end_seconds, video_duration_seconds)
+        if end_seconds <= det.timestamp:
+            continue
         findings.append(
             FindingCreate(
                 video_id=video_id,

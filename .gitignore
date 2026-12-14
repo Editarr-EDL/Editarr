@@ -49,6 +49,7 @@ scanner/frontend/
 web/test-results/
 web/playwright-report/
 web/coverage/
+*.tsbuildinfo
 .coverage
 
 # Environment
@@ -65,6 +66,3 @@ models/
 
 # Local evaluation datasets and results (not redistributable)
 /evaluation_data/
-
-# TypeScript incremental build state
-*.tsbuildinfo

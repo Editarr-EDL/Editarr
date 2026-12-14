@@ -102,7 +102,7 @@ export function AppSidebar({ principal, route, currentLibraryId = null, librarie
       {compact && <button type="button" className="sidebar-toggle" aria-label="Open navigation" aria-expanded={drawerOpen} aria-controls="sidebar-drawer" aria-haspopup="dialog" onClick={openDrawer}>
         <span className="sidebar-hamburger" aria-hidden="true" />
       </button>}
-      <span className="brand-mark" aria-hidden="true"><img src={applicationAssetUrl("editarr-app-icon.png?v=1")} alt="" /></span><span>Editarr</span>
+      <span className="brand-mark" aria-hidden="true"><img src={applicationAssetUrl("editarr-app-icon.png?v=2")} alt="" /></span><span>Editarr</span>
       <AccountMenu principal={principal} onOpenProfile={() => openRoute("settings/profile")} />
     </div>
     {compact ? <dialog

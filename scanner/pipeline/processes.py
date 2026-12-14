@@ -73,6 +73,9 @@ def run_command(
     """Run a command, polling for cancellation and cleaning up its process tree."""
     process = subprocess.Popen(
         command,
+        # FFmpeg reads interactive keys from stdin unless told otherwise; an
+        # inherited terminal lets it consume keystrokes or stop on SIGTTIN.
+        stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.PIPE,
         # Dedicated scan workers each own a process group. Keep FFmpeg in that

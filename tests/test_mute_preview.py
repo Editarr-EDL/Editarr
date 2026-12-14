@@ -128,3 +128,24 @@ def test_mute_preview_surfaces_ffmpeg_errors(monkeypatch):
 
     with pytest.raises(ValueError, match="invalid media"):
         mute_preview.render_mute_preview("example.mkv", 1, 2)
+
+
+@pytest.mark.parametrize("video", [False, True])
+def test_previews_bound_ffmpeg_with_a_timeout_reported_as_a_render_error(monkeypatch, video):
+    timeouts: list[float] = []
+    monkeypatch.setitem(
+        sys.modules, "imageio_ffmpeg", SimpleNamespace(get_ffmpeg_exe=lambda: "ffmpeg")
+    )
+    monkeypatch.setattr(mute_preview, "playable_video_stream_index", lambda _path: 1)
+
+    def stalled(args, *, timeout=None, **_kwargs):
+        assert timeout is not None
+        timeouts.append(timeout)
+        raise subprocess.TimeoutExpired(args, timeout)
+
+    monkeypatch.setattr(mute_preview.subprocess, "run", stalled)
+    render = mute_preview.render_video_preview if video else mute_preview.render_mute_preview
+
+    with pytest.raises(ValueError, match="did not render"):
+        render("example.mkv", 4, 34, audio_stream_index=1)
+    assert timeouts == [mute_preview.PREVIEW_TIMEOUT_BASE_SECONDS + 60]

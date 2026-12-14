@@ -188,7 +188,7 @@ export function LibraryViewPage({ library, cache }: { library: JellyfinLibrary; 
       <div className="catalog-results">
         <LoadEarlierHeader start={startIndex} loading={listing.loadingEarlier} onLoadEarlier={listing.loadEarlier} />
         {view === "icon"
-          ? <PosterGrid size={posterSize} label={library.name} startIndex={startIndex}>{items.map((item, index) => <MediaCard key={item.id} item={item} index={startIndex + index} onOpen={() => openItem(item)} />)}</PosterGrid>
+          ? <PosterGrid size={posterSize} label={library.name} startIndex={startIndex}>{items.map((item, index) => <MediaCard key={item.id} item={item} index={startIndex + index} onOpen={openItem} />)}</PosterGrid>
           : <LibraryTable items={items} startIndex={startIndex} sort={sort} direction={direction} onSort={toggleSort} onOpen={openItem} />}
         <LoadMoreFooter start={startIndex} loaded={items.length} total={totalCount} loading={listing.loadingMore || jumpGroup !== null}
           complete={listing.complete} onLoadMore={listing.loadMore}

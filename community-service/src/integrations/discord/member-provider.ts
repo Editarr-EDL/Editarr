@@ -22,8 +22,8 @@ export async function fetchBotMember(guildId: string, userId: string, token: str
     const response = await client(`https://discord.com/api/v10/guilds/${guildId}/members/${userId}`, {
       headers: { Authorization: `Bot ${token}` }, redirect: 'error', signal: AbortSignal.timeout(5000),
     });
-    const reset = seconds(response.headers.get('X-RateLimiter-Reset-After'));
-    const exhausted = response.headers.get('X-RateLimiter-Remaining') === '0';
+    const reset = seconds(response.headers.get('X-RateLimit-Reset-After'));
+    const exhausted = response.headers.get('X-RateLimit-Remaining') === '0';
     const retry = seconds(response.headers.get('Retry-After'));
     const headerDelay = Math.max(retry ?? 0, exhausted || response.status === 429 ? reset ?? 0 : 0);
     const failed: MemberResult = { state: 'unavailable',

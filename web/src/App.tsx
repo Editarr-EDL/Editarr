@@ -28,13 +28,14 @@ import { writeUserValue } from "./shared/user-storage";
 import { usePrincipal } from "./auth/auth-gate";
 import { homeRoute, mayOpen } from "./auth/route-access";
 import { can } from "./auth/session";
-import { StableItemPage } from "./catalog/stable-item-page";
 import { useCommunitySync } from "./scans/use-community-sync";
 import { CommunityUpdatesEntry } from "./scans/community-updates-entry";
 
 const SettingsView = lazy(() => import("./settings/settings-view").then((module) => ({ default: module.SettingsView })));
 const UsersView = lazy(() => import("./settings/users/users-view").then((module) => ({ default: module.UsersView })));
 const ProfileView = lazy(() => import("./settings/profile/profile-view").then((module) => ({ default: module.ProfileView })));
+const loadStableItemPage = () => import("./catalog/stable-item-page");
+const StableItemPage = lazy(() => loadStableItemPage().then((module) => ({ default: module.StableItemPage })));
 const AuditHistory = lazy(() => import("./settings/audit/audit-history").then((module) => ({ default: module.AuditHistory })));
 
 /** Own the hash route, navigation shell, and shared source caches for the signed-in account. */
@@ -96,6 +97,11 @@ function App() {
   useEffect(() => {
     void refreshNavigation();
   }, [refreshNavigation]);
+  useEffect(() => {
+    // Fetch the item page once the shell is idle so opening the first title does not wait on its chunk.
+    const timer = window.setTimeout(() => { loadStableItemPage().catch(() => {}); }, 2_000);
+    return () => window.clearTimeout(timer);
+  }, []);
   useEffect(() => {
     const onHashChange = () => {
       if (
@@ -174,9 +180,9 @@ function App() {
         {route.section !== "users" && route.section !== "profile" && route.section !== "audit" && <SettingsView section={route.section} filterTab={route.filterTab} openBackups={route.openBackups} settings={settings} onSaved={async () => { libraryPageCacheRef.current.clear(); await refreshNavigation(); }} />}
       </Suspense>}
       {(route.kind === "title" || route.kind === "library" && (route.itemId || route.seriesId && !route.seasonId)) &&
-        <StableItemPage key={route.kind === "title" ? route.titleId : route.itemId || route.seriesId}
+        <Suspense fallback={<p className="loading-state">Loading…</p>}><StableItemPage key={route.kind === "title" ? route.titleId : route.itemId || route.seriesId}
           route={route} libraries={libraries} onNavigate={guardedNavigate} onReplace={replaceRoute}
-          onDirtyChange={setReviewDirty} onUnavailable={clearUnavailableMedia} onLibraryChange={setItemLibraryId} />}
+          onDirtyChange={setReviewDirty} onUnavailable={clearUnavailableMedia} onLibraryChange={setItemLibraryId} /></Suspense>}
       {route.kind === "library" && activeLibrary && route.seriesId && route.seasonId && !route.itemId && <SeasonEpisodesPage key={route.seasonId} library={activeLibrary} seriesId={route.seriesId} seasonId={route.seasonId} />}
       {route.kind === "library" && activeLibrary && !route.itemId && !route.seriesId && <LibraryViewPage key={activeLibrary.id} library={activeLibrary} cache={libraryPageCacheRef.current} />}
       {route.kind === "library" && !activeLibrary && !route.itemId && (!route.seriesId || route.seasonId) && <EmptyPage title="Library unavailable" body="Reconnect Jellyfin or choose a library from the sidebar." />}

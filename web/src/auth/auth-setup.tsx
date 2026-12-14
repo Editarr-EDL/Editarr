@@ -104,7 +104,7 @@ export function JellyfinSetup() {
   return <main className="auth-page">
     <section className={`auth-panel${restoreMode ? " auth-restore-panel" : ""}`} aria-labelledby="setup-heading" aria-busy={submissionState === "pending"}>
       <header className="auth-brand">
-        <img src={applicationAssetUrl("editarr-app-icon.png?v=1")} alt="" width="48" height="48" />
+        <img src={applicationAssetUrl("editarr-app-icon.png?v=2")} alt="" width="48" height="48" />
         <span>Editarr</span>
       </header>
       <div className="auth-heading">

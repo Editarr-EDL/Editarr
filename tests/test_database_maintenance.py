@@ -166,6 +166,25 @@ def test_pooled_connection_reopens_after_database_generation_switch(specimen):
         assert connection.execute(text("SELECT value FROM specimen")).scalar() == "restored"
 
 
+def test_sessions_share_one_pooled_connection_until_released(specimen, monkeypatch):
+    opened = []
+    original = database.initialize_sqlite_connection
+    monkeypatch.setattr(
+        database,
+        "initialize_sqlite_connection",
+        lambda connection, record: (opened.append(record), original(connection, record)),
+    )
+    for _ in range(5):
+        with database.get_session_factory()() as session:
+            assert session.execute(text("SELECT value FROM specimen")).scalar() == "original"
+    assert opened == []
+
+    database.release_idle_connections()
+    with database.get_session_factory()() as session:
+        assert session.execute(text("SELECT value FROM specimen")).scalar() == "original"
+    assert len(opened) == 1
+
+
 def test_unresolved_restore_journal_blocks_existing_engine_checkout(specimen):
     data_dir, engine = specimen
     with engine.connect() as connection:

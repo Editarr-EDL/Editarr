@@ -72,7 +72,7 @@ export async function operatorModeration(request: Request, env: Env, subject: st
       }
     } else {
       const match = path.match(/^\/admin\/v1\/moderation\/(contributor|vote|report|version|alias_suggestion|filter|attestation|submission)\/([A-Za-z0-9_.%-]{1,200})(?:\/([A-Za-z0-9_.-]{1,128}))?$/);
-      const target = match ? decodeURIComponent(match[2]) : '';
+      const target = match ? decodedSegment(match[2]) : '';
       if (!match || !(match[1] === 'attestation' ? attestationId : resourceId).safeParse(target).success) output = failure(404, 'not_found');
       else if (request.method !== 'GET') output = failure(405, 'method_not_allowed');
       else if (url.search) output = failure(400, 'invalid_moderation');
@@ -97,4 +97,9 @@ export async function operatorModeration(request: Request, env: Env, subject: st
   }
   return output;
   });
+}
+
+/** Decode one path segment; malformed percent-encoding is an unknown resource, not a service error. */
+function decodedSegment(segment: string) {
+  try { return decodeURIComponent(segment); } catch { return ''; }
 }

@@ -1,7 +1,7 @@
 import type { Cluster } from './clustering';
 import type { PreparedEntry } from './counted';
 import type { MergePolicy } from './policy';
-import { compareAscii, floatMedian, integerMedian } from './stats';
+import { compareAscii, floatMedian, floatMedianInPlace, integerMedian } from './stats';
 import type { Fit } from './types';
 
 export const IDENTITY_FIT: Readonly<Fit> = Object.freeze({ mode: 'identity', offsetMs: 0, scale: 1, anchors: 0 });
@@ -25,12 +25,24 @@ export function alignTime(timeMs: number, fit: Pick<Fit, 'offsetMs' | 'scale'>) 
 export function fitSubmission(entries: readonly PreparedEntry[], core: readonly Cluster[], policy: AlignmentPolicy): Fit {
   const N = policy.matchToleranceMs, pairs: Pair[] = [];
   const coreByCategory = new Map<string, Cluster[]>();
-  for (const cluster of core) coreByCategory.set(cluster.category, [...(coreByCategory.get(cluster.category) ?? []), cluster]);
+  for (const cluster of core) {
+    const clusters = coreByCategory.get(cluster.category);
+    if (clusters) clusters.push(cluster); else coreByCategory.set(cluster.category, [cluster]);
+  }
+  // Pair order does not affect the fit, so scan only the start window of each sorted category.
+  const startsByCategory = new Map<string, number[]>();
+  for (const [category, clusters] of coreByCategory) {
+    clusters.sort((a, b) => a.medianStart - b.medianStart);
+    startsByCategory.set(category, clusters.map(cluster => cluster.medianStart));
+  }
   for (const entry of entries) {
     const { startMs, endMs, category } = entry.entry;
-    for (const cluster of coreByCategory.get(category) ?? []) {
+    const clusters = coreByCategory.get(category), starts = startsByCategory.get(category);
+    if (!clusters || !starts) continue;
+    for (let index = lowerBound(starts, startMs - policy.alignmentSearchMs); index < clusters.length; index++) {
+      const cluster = clusters[index];
+      if (cluster.medianStart - startMs > policy.alignmentSearchMs) break;
       const clusterDuration = cluster.medianEnd - cluster.medianStart;
-      if (Math.abs(cluster.medianStart - startMs) > policy.alignmentSearchMs) continue;
       if (Math.abs(clusterDuration - (endMs - startMs)) > Math.max(N, 0.1 * clusterDuration)) continue;
       pairs.push({ entry, cluster, d: cluster.medianStart - startMs });
     }
@@ -53,15 +65,17 @@ export function fitSubmission(entries: readonly PreparedEntry[], core: readonly 
   const starts = anchors.map(pair => pair.entry.entry.startMs);
   if (anchors.length < policy.alignmentMinAnchors ||
       Math.max(...starts) - Math.min(...starts) < policy.alignmentMinDriftSpanMs) return offsetFit;
-  const slopes: number[] = [];
+  // Up to n(n − 1)/2 pairwise slopes: a preallocated buffer and selection keep this bounded.
+  const pairSlopes = new Float64Array(anchors.length * (anchors.length - 1) / 2);
+  let count = 0;
   for (let i = 0; i < anchors.length; i++) {
     for (let j = i + 1; j < anchors.length; j++) {
       const de = anchors[j].entry.entry.startMs - anchors[i].entry.entry.startMs;
-      if (de !== 0) slopes.push((anchors[j].cluster.medianStart - anchors[i].cluster.medianStart) / de);
+      if (de !== 0) pairSlopes[count++] = (anchors[j].cluster.medianStart - anchors[i].cluster.medianStart) / de;
     }
   }
-  if (slopes.length === 0) return offsetFit;
-  const scale = floatMedian(slopes);
+  if (count === 0) return offsetFit;
+  const scale = floatMedianInPlace(pairSlopes.subarray(0, count));
   if (!(Math.abs(scale - 1) <= policy.alignmentMaxScaleDeviation)) return offsetFit;
   const driftOffset = Math.floor(floatMedian(anchors.map(pair => pair.cluster.medianStart - scale * pair.entry.entry.startMs)) + 0.5);
   const driftFit: Fit = { mode: 'drift', offsetMs: driftOffset, scale, anchors: anchors.length };

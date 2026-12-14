@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 
-def test_docker_context_excludes_environment_files(tmp_path):
+def test_docker_context_excludes_environment_files_and_local_data(tmp_path):
     docker = shutil.which("docker")
     if docker is None:
         pytest.skip("Docker is not installed")
@@ -36,6 +36,16 @@ def test_docker_context_excludes_environment_files(tmp_path):
         path = context / relative
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("SYNTHETIC_SECRET=not-a-credential\n", encoding="utf-8")
+    local_data = [
+        Path("evaluation_data/film.mp4"),
+        Path("research/notes.json"),
+        Path("community-service/node_modules/pkg/index.js"),
+        Path("scanner/pipeline/__pycache__/visual.cpython-311.pyc"),
+    ]
+    for relative in local_data:
+        path = context / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("local", encoding="utf-8")
     (context / "keep.txt").write_text("retained", encoding="utf-8")
     output = tmp_path / "output"
 
@@ -50,5 +60,5 @@ def test_docker_context_excludes_environment_files(tmp_path):
 
     assert built.returncode == 0, built.stderr
     assert (output / "proof" / "keep.txt").read_text(encoding="utf-8") == "retained"
-    for relative in environment_files:
+    for relative in environment_files + local_data:
         assert not (output / "proof" / relative).exists(), relative

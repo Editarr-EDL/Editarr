@@ -25,6 +25,9 @@ def media_browser_authorization(**fields: str) -> str:
     )
 
 
+SERIES_BATCH = 100
+
+
 class JellyfinClient:
     """Translate Jellyfin payloads into the minimum stable Editarr shapes."""
 
@@ -115,6 +118,14 @@ class JellyfinClient:
         search_term: str = "",
     ) -> list[JellyfinMediaItem]:
         """Fetch a page of library items using the supplied parent and paging options."""
+        return self._item_page(
+            library_id, start_index, limit, recursive, include_item_types, search_term
+        )[0]
+
+    def _item_page(
+        self, library_id, start_index, limit, recursive, include_item_types, search_term
+    ) -> tuple[list[JellyfinMediaItem], int]:
+        """Return one page of items and the number of raw records Jellyfin sent."""
         payload = self._get_json(
             "/Items",
             params={
@@ -140,7 +151,7 @@ class JellyfinClient:
         return [
             self._media_item(item, library_id, series=contexts.get(str(item.get("SeriesId"))))
             for item in records
-        ]
+        ], len(payload["Items"])
 
     def all_items(
         self,
@@ -153,21 +164,21 @@ class JellyfinClient:
         """Retrieve every page for a bounded Jellyfin catalog query."""
         items: list[JellyfinMediaItem] = []
         page_size = 500
+        start_index = 0
         while True:
-            page = self.items(
-                library_id,
-                start_index=len(items),
-                limit=page_size,
-                recursive=recursive,
-                include_item_types=include_item_types,
-                search_term=search_term,
+            page, received = self._item_page(
+                library_id, start_index, page_size, recursive, include_item_types, search_term
             )
             items.extend(page)
-            if len(page) < page_size:
+            # Advance by the records Jellyfin sent, not those kept, so skipped
+            # malformed records neither end paging early nor repeat a page.
+            start_index += received
+            if received < page_size:
                 return items
 
     def children(self, item_id: str) -> list[JellyfinMediaItem]:
-        return self.items(item_id, recursive=False, limit=500)
+        """Return every direct child, paging past Jellyfin's per-request limit."""
+        return self.all_items(item_id, recursive=False)
 
     def seasons(self, series_id: str) -> list[JellyfinMediaItem]:
         """Use Jellyfin's series endpoint instead of traversing episode data."""
@@ -229,7 +240,7 @@ class JellyfinClient:
         )
 
     def _series_contexts(self, items: list[dict[str, object]]) -> dict[str, dict[str, object]]:
-        """Resolve linked series in one optional lookup without reusing episode IDs."""
+        """Resolve linked series in optional batched lookups without reusing episode IDs."""
         for item in items:
             if item.get("Type") == "Series" and isinstance(item.get("Id"), str):
                 self._series_cache[item["Id"]] = item
@@ -241,27 +252,24 @@ class JellyfinClient:
             and item["SeriesId"].isalnum()
             and len(item["SeriesId"]) <= 64
         } - self._series_cache.keys()
-        if identifiers:
+        ordered = sorted(identifiers)
+        # Bounded batches keep each request line within Jellyfin's URL limit.
+        for batch in (ordered[i : i + SERIES_BATCH] for i in range(0, len(ordered), SERIES_BATCH)):
             try:
+                ids, limit = ",".join(batch), str(len(batch))
                 payload = self._get_json(
-                    "/Items",
-                    params={
-                        "Ids": ",".join(sorted(identifiers)),
-                        "Limit": str(len(identifiers)),
-                        "Fields": "ProviderIds",
-                    },
+                    "/Items", params={"Ids": ids, "Limit": limit, "Fields": "ProviderIds"}
                 )
-                records = payload.get("Items") if isinstance(payload, dict) else None
-                if isinstance(records, list):
-                    for record in records:
-                        if (
-                            isinstance(record, dict)
-                            and record.get("Type") == "Series"
-                            and record.get("Id") in identifiers
-                        ):
-                            self._series_cache[record["Id"]] = record
             except JellyfinError:
-                pass
+                continue
+            records = payload.get("Items") if isinstance(payload, dict) else None
+            for record in records if isinstance(records, list) else []:
+                if (
+                    isinstance(record, dict)
+                    and record.get("Type") == "Series"
+                    and record.get("Id") in identifiers
+                ):
+                    self._series_cache[record["Id"]] = record
         return self._series_cache
 
     def primary_image(self, item_id: str, image_tag: str | None = None) -> tuple[bytes, str] | None:

@@ -3,9 +3,11 @@
 # Import row modules before metadata creation and expose their public names here.
 # ruff: noqa: F401
 
+import os
 from pathlib import Path
+from threading import Lock
 
-from sqlalchemy import create_engine, event
+from sqlalchemy import Engine, create_engine, event
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import DisconnectionError
 from sqlalchemy.orm import Session, sessionmaker
@@ -139,13 +141,39 @@ def initialize_sqlite_connection(connection, _record):
         raise RuntimeError("Runtime SQLite foreign key enforcement is required")
 
 
-def get_engine():
+_ENGINES: dict[tuple[int, str, str], Engine] = {}
+_ENGINES_LOCK = Lock()
+
+
+def get_engine() -> Engine:
+    """Return this process's shared engine for the configured database and data directory.
+
+    Reusing one pool avoids opening and initializing a new SQLite connection for every
+    session; the checkout guard below still admits each use through maintenance and
+    reopens pooled connections after a restore replaces the database file.
+    """
     ensure_user_private_directory(settings.data_dir)
     url = make_url(settings.database_url)
+    if url.get_backend_name() == "sqlite" and url.database in (None, "", ":memory:"):
+        return _create_engine()
+    key = (os.getpid(), str(settings.database_url), str(settings.data_dir))
+    with _ENGINES_LOCK:
+        engine = _ENGINES.get(key)
+        if engine is None:
+            engine = _ENGINES[key] = _create_engine()
+        return engine
+
+
+def _create_engine() -> Engine:
+    url = make_url(settings.database_url)
     connect_args: dict[str, object] = {"check_same_thread": False}
+    pool_args: dict[str, object] = {}
     if url.get_backend_name() == "sqlite":
         connect_args["timeout"] = SQLITE_BUSY_TIMEOUT_SECONDS
-    engine = create_engine(settings.database_url, connect_args=connect_args)
+        if url.database not in (None, "", ":memory:"):
+            # Never make a request wait for a pooled connection; SQLite serializes writers.
+            pool_args = {"pool_size": 10, "max_overflow": -1}
+    engine = create_engine(settings.database_url, connect_args=connect_args, **pool_args)
     maintenance = DatabaseMaintenance(settings.data_dir)
     database_path = (
         Path(url.database)
@@ -165,10 +193,9 @@ def get_engine():
         fd = maintenance.checkout()
         if fd is not None:
             record.info["maintenance_fd"] = fd
-        if (
-            database_path is not None
-            and record.info.get("database_generation") != database_path.stat().st_ino
-        ):
+        if database_path is not None and record.info.get(
+            "database_generation"
+        ) != _generation(database_path):
             if fd is not None:
                 maintenance.checkin(fd)
                 record.info.pop("maintenance_fd", None)
@@ -181,6 +208,25 @@ def get_engine():
             maintenance.checkin(fd)
 
     return engine
+
+
+def _generation(database_path: Path) -> int | None:
+    try:
+        return database_path.stat().st_ino
+    except FileNotFoundError:
+        return None
+
+
+def release_idle_connections() -> None:
+    """Close every pooled connection this process holds open while idle.
+
+    Call under exclusive maintenance before replacing the database file: no lease is
+    checked out then, and Windows cannot replace a file another handle keeps open.
+    """
+    with _ENGINES_LOCK:
+        engines = list(_ENGINES.values())
+    for engine in engines:
+        engine.dispose()
 
 
 def get_session_factory():

@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { fetchLibraryItem } from "../api/api-service";
 import type { JellyfinMediaItem } from "../api/api-media-types";
 import { libraryRootRoute as libraryRoute } from "../routes";
-import type { Breadcrumb } from "./media-detail";
+import type { Breadcrumb } from "./library-breadcrumbs";
 
 export { libraryRoute };
 export const seriesRoute = (libraryId: string, seriesId: string) =>

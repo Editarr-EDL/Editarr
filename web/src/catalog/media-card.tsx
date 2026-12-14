@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { memo, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { primaryImageUrl } from "../api/api-service";
 import type { JellyfinMediaItem } from "../api/api-media-types";
 import { exportProvenance, normalizedExportStatus } from "../review/export-status";
@@ -58,9 +58,15 @@ export function PosterGrid({ size, wide = false, startIndex = 0, children, label
  * A poster card opening one item. The EDL status shows top-left (a colored dot on phones), the resolution
  * top-right and a series label bottom-right; the title and "year · rating" sit below.
  * @param index Position in the listing, used to scroll to the card.
+ * @param onOpen Called with `item`; pass a stable callback so unchanged cards skip re-rendering.
  * @param wide Use a landscape frame, as for episode stills.
  */
-export function MediaCard({ item, onOpen, index, wide = false }: { item: JellyfinMediaItem; onOpen: () => void; index?: number; wide?: boolean }) {
+export const MediaCard = memo(function MediaCard({ item, onOpen, index, wide = false }: {
+  item: JellyfinMediaItem;
+  onOpen: (item: JellyfinMediaItem) => void;
+  index?: number;
+  wide?: boolean;
+}) {
   const id = useId();
   const imageTag = typeof item.image_tags.Primary === "string" ? item.image_tags.Primary : undefined;
   const imageUrl = item.image_url ? applicationUrl(item.image_url) : (imageTag ? primaryImageUrl(item.id, imageTag) : null);
@@ -68,7 +74,7 @@ export function MediaCard({ item, onOpen, index, wide = false }: { item: Jellyfi
   const edlState = edl.outdated ? "Outdated" : "Current";
   const described = [edl.present && `${id}-edl`, item.resolution && `${id}-res`, item.item_type === "Series" && `${id}-type`, `${id}-meta`].filter(Boolean).join(" ");
   return <div role="listitem" className="media-card-item">
-    <button type="button" className="media-card" onClick={onOpen} aria-label={`Open ${item.name}`} aria-describedby={described}
+    <button type="button" className="media-card" onClick={() => onOpen(item)} aria-label={`Open ${item.name}`} aria-describedby={described}
       data-catalog-index={index}>
       <span className={`poster-frame${wide ? " wide" : ""}`}>
         {imageUrl ? <img src={imageUrl} alt="" loading="lazy" /> : <span className="poster-fallback" aria-hidden="true">{item.name.slice(0, 1).toUpperCase()}</span>}
@@ -83,4 +89,4 @@ export function MediaCard({ item, onOpen, index, wide = false }: { item: Jellyfi
       <span id={`${id}-meta`} className="media-meta">{posterMeta(item)}</span>
     </button>
   </div>;
-}
+});

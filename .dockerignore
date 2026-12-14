@@ -1,16 +1,45 @@
+# Version control, environments, and secrets
 .git
 .venv
 **/.env
 **/.env.*
+
+# Caches and bytecode
+**/__pycache__
+**/*.pyc
+**/*.pyo
+**/*.pyd
 .pytest_cache
-__pycache__
-*.pyc
-*.pyo
-*.pyd
-*.db
-*.sqlite
-*.sqlite3
-node_modules
-web/node_modules
-web/dist
+.ruff_cache
+.cache
+.pnpm-store
+.scratch_agent
+**/.DS_Store
+**/*.tsbuildinfo
+
+# Local databases and runtime state
+**/*.db
+**/*.sqlite
+**/*.sqlite3
 data
+frames
+exports
+models
+
+# Local media, evaluation, and research data (not needed by the test image)
+evaluation_data
+research
+research.zip
+**/*.mkv
+**/*.wav
+
+# Node dependencies and generated build output
+**/node_modules
+**/dist
+build
+web/dist-operator
+web/test-results
+web/playwright-report
+web/coverage
+scanner/frontend
+community-service/.wrangler

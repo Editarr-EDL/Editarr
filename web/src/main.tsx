@@ -1,11 +1,12 @@
-import { StrictMode } from "react";
+import { lazy, StrictMode, Suspense } from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App";
 import { AuthenticationGate } from "./auth/auth-gate";
 import { AdministratorLogin } from "./auth/auth-login";
-import { JellyfinSetup } from "./auth/auth-setup";
 import { initializeRuntimeUrls } from "./shared/runtime-urls";
 import "./styles.css";
+
+const JellyfinSetup = lazy(() => import("./auth/auth-setup").then((module) => ({ default: module.JellyfinSetup })));
 
 const root = document.getElementById("root")!;
 
@@ -13,7 +14,7 @@ try {
   initializeRuntimeUrls();
   createRoot(root).render(
     <StrictMode>
-      <AuthenticationGate setupRequired={<JellyfinSetup />} unauthenticated={<AdministratorLogin />}><App /></AuthenticationGate>
+      <AuthenticationGate setupRequired={<Suspense fallback={<p className="loading-state">Loading…</p>}><JellyfinSetup /></Suspense>} unauthenticated={<AdministratorLogin />}><App /></AuthenticationGate>
     </StrictMode>
   );
 } catch (error) {

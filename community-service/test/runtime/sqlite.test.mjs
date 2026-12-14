@@ -47,3 +47,22 @@ test('enforces foreign keys, safe integer results and connection ownership', asy
     assert.throws(() => database.prepare('SELECT ?').bind(undefined), /invalid_sqlite_parameter/);
   } finally { database.close(); other.close(); }
 });
+test('reuses a bounded set of compiled statements with exact change counts', async () => {
+  const database = new SqliteDatabase(':memory:');
+  try {
+    database.connection.exec('CREATE TABLE counters (id INTEGER PRIMARY KEY, value INTEGER NOT NULL)');
+    const insert = database.prepare('INSERT INTO counters VALUES (?, 0)');
+    for (let id = 1; id <= 3; id += 1) assert.equal((await insert.bind(id).run()).meta.changes, 1);
+    const update = database.prepare('UPDATE counters SET value = value + 1 WHERE id <= ?');
+    assert.equal((await update.bind(2).run()).meta.changes, 2);
+    assert.equal((await update.bind(0).run()).meta.changes, 0);
+    assert.equal(database.compiled('SELECT 1'), database.compiled('SELECT 1'));
+    for (let index = 0; index < 300; index += 1) await database.prepare(`SELECT ${index} AS value`).first();
+    assert.equal(database.statements.size, 256);
+    assert.deepEqual(await database.prepare('SELECT * FROM counters WHERE id = ?').bind(1).first(), { id: 1, value: 1 });
+    database.connection.exec('ALTER TABLE counters ADD COLUMN label TEXT');
+    assert.deepEqual(await database.prepare('SELECT * FROM counters WHERE id = ?').bind(1).first(),
+      { id: 1, value: 1, label: null });
+    assert.equal(await database.prepare('SELECT SUM(value) AS total FROM counters').first('total'), 2);
+  } finally { database.close(); }
+});

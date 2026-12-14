@@ -14,6 +14,23 @@ from scanner.pipeline.frames import playable_video_stream_index
 from scanner.runtime.runtime_support import resolve_ffmpeg
 
 MINIMUM_MUTE_PREVIEW_SECONDS = 1.0
+PREVIEW_TIMEOUT_BASE_SECONDS = 60.0
+
+
+def _run_preview(command: list[str], duration_seconds: float) -> bytes:
+    """Run one bounded FFmpeg preview render and return its stdout.
+
+    A stalled read (for example from an unreachable network share) must not hold
+    the request thread forever, so the render is killed after a timeout that
+    grows with the clip length. A timeout surfaces as ``ValueError``.
+    """
+    timeout = PREVIEW_TIMEOUT_BASE_SECONDS + 2 * max(0.0, duration_seconds)
+    try:
+        return subprocess.run(
+            command, check=True, capture_output=True, timeout=timeout
+        ).stdout
+    except subprocess.TimeoutExpired as exc:
+        raise ValueError(f"The preview did not render within {timeout:.0f} seconds") from exc
 
 
 def render_mute_preview(
@@ -74,17 +91,15 @@ def render_mute_preview(
             *command[input_index:],
         ]
         try:
-            result = subprocess.run(hw_command, check=True, capture_output=True)
-            return result.stdout
+            return _run_preview(hw_command, duration_seconds)
         except subprocess.CalledProcessError:
             pass
 
     try:
-        result = subprocess.run(command, check=True, capture_output=True)
+        return _run_preview(command, duration_seconds)
     except subprocess.CalledProcessError as exc:
         message = exc.stderr.decode("utf-8", errors="replace").strip()
         raise ValueError(f"Unable to render mute preview: {message or exc}") from exc
-    return result.stdout
 
 
 def _video_preview_audio_map(media_path: str | Path, audio_stream_index: int | None) -> str:
@@ -163,7 +178,7 @@ def render_video_preview(
             str(output_path),
         ]
         try:
-            subprocess.run(command, check=True, capture_output=True)
+            _run_preview(command, duration_seconds)
         except subprocess.CalledProcessError as exc:
             message = exc.stderr.decode("utf-8", errors="replace").strip()
             raise ValueError(f"Unable to render video preview: {message or exc}") from exc
