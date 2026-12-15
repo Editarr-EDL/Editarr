@@ -33,17 +33,21 @@ function listeningAddress(snapshot: DeploymentSnapshot): string {
 function NetworkAddresses({ configuration }: { configuration: DeploymentConfiguration }) {
   const { active, next_start: next } = configuration;
   const urls = next.network_urls ?? [];
-  const pending = active.bind_host !== next.bind_host;
+  // Any change to where Editarr listens or is published only applies after restart.
+  const pending = active.bind_host !== next.bind_host
+    || active.listening_port !== next.listening_port
+    || active.base_url !== next.base_url;
+  const lead = pending ? "After restart, other" : "Other";
   if (next.bind_host === "127.0.0.1") {
     return pending ? <p className="general-settings-note">After restart, only this computer can open Editarr.</p> : null;
   }
   if (next.base_url_source !== "local_default") {
-    return <p className="general-settings-note">Other devices open Editarr at its Base URL: {next.base_url}</p>;
+    return <p className="general-settings-note">{lead} devices open Editarr at its Base URL: {next.base_url}</p>;
   }
   if (urls.length === 0) {
-    return <p className="general-settings-note">{pending ? "After restart, other" : "Other"} devices can open Editarr at http://&lt;this computer’s IP address&gt;:{next.listening_port}/.</p>;
+    return <p className="general-settings-note">{lead} devices can open Editarr at http://&lt;this computer’s IP address&gt;:{next.listening_port}/.</p>;
   }
-  return <p className="general-settings-note">{pending ? "After restart, other" : "Other"} devices on this network can open{" "}
+  return <p className="general-settings-note">{lead} devices on this network can open{" "}
     {urls.map((url, index) => <span key={url}>{index > 0 && ", "}<a href={url}>{url}</a></span>)}.</p>;
 }
 

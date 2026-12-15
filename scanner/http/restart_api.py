@@ -28,13 +28,17 @@ router = APIRouter()
 def _reconnect_base(request: Request, snapshot: DeploymentSnapshot) -> str:
     """Return where this browser should reconnect after the next service starts.
 
-    A localhost-default service that listens beyond loopback is reached by whatever
-    address the browser used, such as this computer's LAN IP; keep that address.
+    When both the active and next services use the localhost default and the next
+    one listens beyond loopback, the browser's address (such as this computer's LAN
+    IP) still reaches it, so keep that address. Any other transition, such as
+    clearing an HTTPS Base URL, must use the resolved next-start Base URL.
     """
 
     origin = getattr(request.state, "authentication_origin", None)
+    active = getattr(request.app.state, "deployment_snapshot", None)
     if (
         snapshot.base_url_source != "local_default"
+        or getattr(active, "base_url_source", None) != "local_default"
         or snapshot.bind_host == LOOPBACK_HOST
         or not isinstance(origin, PublicOrigin)
     ):

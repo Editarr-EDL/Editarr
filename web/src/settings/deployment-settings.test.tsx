@@ -221,6 +221,37 @@ describe("deployment settings", () => {
     expect(within(screen.getByRole("region", { name: "Next connection" })).getByText("All network interfaces (0.0.0.0)")).toBeVisible();
   });
 
+  it("labels a LAN address for a pending port change as available after restart", async () => {
+    const local = {
+      ...deploymentConfiguration().active,
+      base_url: "http://localhost:3348",
+      public_origin: "http://localhost:3348",
+      prefix: "/",
+      listening_port: 3348,
+      base_url_source: "local_default",
+      bind_host: "0.0.0.0",
+      bind_host_source: "saved",
+      network_urls: ["http://192.168.1.20:3348/"],
+    };
+    const next = {
+      ...local,
+      base_url: "http://localhost:9001",
+      public_origin: "http://localhost:9001",
+      listening_port: 9001,
+      network_urls: ["http://192.168.1.20:9001/"],
+    };
+    vi.stubGlobal("fetch", installApi(deploymentConfiguration({
+      active: local,
+      next_start: next,
+      saved: { base_url: null, port: 9001, network_access: true },
+      restart_required: true,
+    })));
+    renderAuthenticatedApp();
+
+    expect(await screen.findByText(/After restart, other devices on this network can open/)).toBeVisible();
+    expect(screen.getByRole("link", { name: "http://192.168.1.20:9001/" })).toBeVisible();
+  });
+
   it("lets an operator explicitly persist the displayed seed without changing its text", async () => {
     const initial = deploymentConfiguration();
     const saved = deploymentConfiguration({

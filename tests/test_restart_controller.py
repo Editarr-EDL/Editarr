@@ -290,7 +290,28 @@ def test_local_default_reconnect_keeps_the_lan_address_only_when_listening_on_it
     store = DeploymentStore(tmp_path)
     store.update(port=9001, network_access=network_access)
     snapshot = resolve_deployment_snapshot(store=store, environment={})
+    active = resolve_deployment_snapshot(store=DeploymentStore(tmp_path / "active"), environment={})
     request = SimpleNamespace(
-        state=SimpleNamespace(authentication_origin=PublicOrigin("http", "192.168.1.20", 3348))
+        state=SimpleNamespace(authentication_origin=PublicOrigin("http", "192.168.1.20", 3348)),
+        app=SimpleNamespace(state=SimpleNamespace(deployment_snapshot=active)),
     )
     assert _reconnect_base(request, snapshot) == expected
+
+
+def test_clearing_an_https_base_url_reconnects_to_the_next_start_url(tmp_path):
+    from scanner.http.restart_api import _reconnect_base
+    from scanner.security.auth_origin import PublicOrigin
+
+    store = DeploymentStore(tmp_path)
+    store.update(base_url="https://editarr.example/editarr", network_access=True)
+    active = resolve_deployment_snapshot(store=store, environment={})
+    store.update(base_url=None)
+    snapshot = resolve_deployment_snapshot(store=store, environment={})
+    assert (snapshot.base_url_source, snapshot.bind_host) == ("local_default", "0.0.0.0")
+    request = SimpleNamespace(
+        state=SimpleNamespace(
+            authentication_origin=PublicOrigin("https", "editarr.example", 443)
+        ),
+        app=SimpleNamespace(state=SimpleNamespace(deployment_snapshot=active)),
+    )
+    assert _reconnect_base(request, snapshot) == "http://localhost:3348"
