@@ -126,7 +126,10 @@
   align-items: start;
   gap: 12px;
 }
-.deployment-form > :is(.deployment-choice, .deployment-actions) { grid-column: 1 / -1; }
+.deployment-form > :is(.deployment-choice, .deployment-actions, .deployment-network) { grid-column: 1 / -1; }
+.deployment-network { display: grid; gap: 10px; }
+.deployment-network .general-settings-note { margin: 0; overflow-wrap: anywhere; }
+.deployment-network a { color: #b9d4ff; text-decoration: underline; text-underline-offset: 3px; }
 .deployment-snapshots, .deployment-connection-columns {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

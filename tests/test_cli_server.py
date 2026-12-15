@@ -28,6 +28,126 @@ def test_server_launch_passes_original_policy_to_controller(monkeypatch, tmp_pat
     assert context.original_argv == tuple(arguments)
 
 
+def test_server_launch_without_host_uses_saved_network_access(monkeypatch, tmp_path):
+    captured = []
+    monkeypatch.setattr(restart_service, "run_controller", captured.append)
+    monkeypatch.setattr(cli.settings, "data_dir", tmp_path)
+    monkeypatch.setattr(cli.settings, "log_dir", tmp_path / "logs")
+    monkeypatch.delenv("EDITARR_BASE_URL", raising=False)
+    DeploymentStore(tmp_path).update(network_access=True)
+    monkeypatch.setattr(sys, "argv", ["editarr", "--api-only"])
+    cli.main()
+    assert captured[0].host == "0.0.0.0"
+    assert captured[0].snapshot.bind_host_source == "saved"
+
+
+def test_native_launcher_listens_on_all_interfaces_when_network_access_is_saved(
+    monkeypatch, tmp_path
+):
+    # The macOS launcher passes no --host, so only the saved setting can widen the bind.
+    contexts = []
+
+    class Instance:
+        def __init__(self, _paths):
+            self.quit_event = Event()
+
+        def activate_existing(self, *, open_ui):
+            return False
+
+        def claim_or_open_existing(self, url, *, open_ui):
+            assert url == "http://localhost:3348/"
+            return True
+
+        def ready(self, url, *, open_ui):
+            pass
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(cli, "is_frozen_application", lambda: True)
+    monkeypatch.setattr("scanner.runtime.native_lifecycle.NativeInstance", Instance)
+    monkeypatch.setattr(
+        restart_service, "run_controller", lambda context, **_: contexts.append(context)
+    )
+    monkeypatch.setattr(
+        "scanner.runtime.runtime_logging.redirect_standard_streams", lambda *_: None
+    )
+    monkeypatch.setattr(cli.settings, "data_dir", tmp_path)
+    monkeypatch.setattr(cli.settings, "log_dir", tmp_path / "logs")
+    monkeypatch.delenv("EDITARR_BASE_URL", raising=False)
+    DeploymentStore(tmp_path).update(network_access=True)
+
+    cli._run_server(cli._build_parser().parse_args(["--no-browser"]))
+
+    assert contexts[0].host == "0.0.0.0"
+    assert contexts[0].snapshot.bind_host_source == "saved"
+    assert contexts[0].snapshot.cookie_secure is False
+
+
+def test_controller_restart_applies_a_newly_saved_network_access_choice(monkeypatch, tmp_path):
+    monkeypatch.setattr(cli.settings, "data_dir", tmp_path)
+    monkeypatch.delenv("EDITARR_BASE_URL", raising=False)
+    store = DeploymentStore(tmp_path)
+    initial = cli.resolve_server_launch_context(
+        cli._build_parser().parse_args(["--no-browser"]), original_argv=("--no-browser",)
+    )
+    assert initial.host == "127.0.0.1"
+    stop = Event()
+
+    class Connection:
+        def __init__(self, messages):
+            self.messages = list(messages)
+            self.sent = []
+
+        def send(self, value):
+            self.sent.append(value)
+
+        def poll(self, _timeout):
+            if not self.messages:
+                stop.set()
+            return bool(self.messages)
+
+        def recv(self):
+            message = self.messages.pop(0)
+            if message == ("restart",):
+                store.update(network_access=True)
+            return message
+
+        def close(self):
+            pass
+
+    first = Connection([("ready", initial.snapshot), ("reserve",), ("restart",)])
+    second = Connection([])
+    connections = iter([first, second])
+
+    class Endpoint:
+        def __init__(self):
+            self.connection = next(connections)
+
+        def accept(self, _timeout):
+            return self.connection
+
+        def close(self):
+            pass
+
+    class Process:
+        def poll(self):
+            return None
+
+    monkeypatch.setattr(restart_service, "_HttpChildEndpoint", Endpoint)
+    monkeypatch.setattr(restart_service, "_launch_http_child", lambda _endpoint: Process())
+    monkeypatch.setattr(restart_service, "_stop_child", lambda _child: None)
+    monkeypatch.setattr(restart_service, "_full_quit_owned_workers", lambda: None)
+
+    restart_service.run_controller(initial, stop_event=stop)
+
+    first_start, second_start = first.sent[0], second.sent[0]
+    assert first_start[1]["host"] == "127.0.0.1"
+    assert second_start[1]["host"] == "0.0.0.0"
+    assert second_start[1]["snapshot"].bind_host_source == "saved"
+    assert second_start[2]["outcome"] == "applied"
+
+
 def test_native_launcher_uses_ready_snapshot_url_and_no_browser_seam(monkeypatch, tmp_path):
     calls: list[object] = []
 

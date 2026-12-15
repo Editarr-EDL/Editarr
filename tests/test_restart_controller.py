@@ -275,3 +275,22 @@ def test_controller_reports_initial_readiness_timeout_without_a_wall_clock_wait(
     assert stopped == [process, process]
 
 
+
+
+@pytest.mark.parametrize(
+    ("network_access", "expected"),
+    [(True, "http://192.168.1.20:9001"), (False, "http://localhost:9001")],
+)
+def test_local_default_reconnect_keeps_the_lan_address_only_when_listening_on_it(
+    tmp_path, network_access, expected
+):
+    from scanner.http.restart_api import _reconnect_base
+    from scanner.security.auth_origin import PublicOrigin
+
+    store = DeploymentStore(tmp_path)
+    store.update(port=9001, network_access=network_access)
+    snapshot = resolve_deployment_snapshot(store=store, environment={})
+    request = SimpleNamespace(
+        state=SimpleNamespace(authentication_origin=PublicOrigin("http", "192.168.1.20", 3348))
+    )
+    assert _reconnect_base(request, snapshot) == expected

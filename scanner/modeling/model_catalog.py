@@ -9,6 +9,7 @@ from pydantic import (
     ConfigDict,
     Field,
     PrivateAttr,
+    StrictBool,
     StrictInt,
     field_validator,
     model_validator,
@@ -211,6 +212,7 @@ class DeploymentUpdate(BaseModel):
 
     base_url: str | None = None
     port: StrictInt | None = None
+    network_access: StrictBool | None = None
 
 
 class DeploymentSnapshotDto(BaseModel):
@@ -223,6 +225,9 @@ class DeploymentSnapshotDto(BaseModel):
     base_url_source: Literal["saved", "environment", "local_default"]
     port_source: Literal["cli", "saved", "default"]
     cli_port_override: int | None
+    bind_host: str = "127.0.0.1"
+    bind_host_source: Literal["cli", "saved", "default"] = "default"
+    network_urls: list[str] = Field(default_factory=list)
 
 
 class DeploymentSavedOverrides(BaseModel):
@@ -230,6 +235,7 @@ class DeploymentSavedOverrides(BaseModel):
 
     base_url: str | None
     port: int | None
+    network_access: bool | None = None
 
 
 class RestartCapability(BaseModel):

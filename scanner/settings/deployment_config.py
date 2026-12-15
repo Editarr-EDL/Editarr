@@ -22,7 +22,9 @@ from scanner.runtime.runtime_paths import ensure_user_private_directory
 
 from .deployment_codec import _decode_overrides, _encode_overrides, _merge_cookie_scope
 from .deployment_model import (
+    ALL_INTERFACES_HOST,
     DEFAULT_LISTENING_PORT,
+    LOOPBACK_HOST,
     CookieScope,
     DeploymentConfigurationError,
     DeploymentConfigurationUnavailable,
@@ -74,12 +76,13 @@ class DeploymentStore:
         *,
         base_url: str | None | object = _UNSET,
         port: int | None | object = _UNSET,
+        network_access: bool | None | object = _UNSET,
         cookie_scope: CookieScope | object = _UNSET,
     ) -> DeploymentOverrides:
         """Validate a merged update then replace the file atomically.
 
-        Omitted fields are retained.  ``None`` clears a saved base URL or port;
-        callers cannot select a persistence location.
+        Omitted fields are retained.  ``None`` clears a saved base URL, port, or
+        network-access choice; callers cannot select a persistence location.
         """
 
         with self._locked(create_directory=True):
@@ -88,6 +91,7 @@ class DeploymentStore:
                 current,
                 base_url=base_url,
                 port=port,
+                network_access=network_access,
                 cookie_scope=cookie_scope,
             )
             self._write_unlocked(proposed)
@@ -138,6 +142,7 @@ class DeploymentStore:
         *,
         base_url: str | None | object = _UNSET,
         port: int | None | object = _UNSET,
+        network_access: bool | None | object = _UNSET,
         cookie_scope: CookieScope | object = _UNSET,
     ) -> DeploymentOverrides:
         """Validate and merge an update without touching the deployment file.
@@ -154,6 +159,7 @@ class DeploymentStore:
             current,
             base_url=base_url,
             port=port,
+            network_access=network_access,
             cookie_scope=cookie_scope,
         )
 
@@ -163,6 +169,7 @@ class DeploymentStore:
         *,
         base_url: str | None | object,
         port: int | None | object,
+        network_access: bool | None | object,
         cookie_scope: CookieScope | object,
     ) -> DeploymentOverrides:
         """Return one validated merged override object for preview or persistence."""
@@ -173,11 +180,19 @@ class DeploymentStore:
             base_url = parse_base_url(base_url).base_url
         if port is not _UNSET and port is not None:
             port = validate_port(cast(int, port))
+        if network_access is not _UNSET and network_access is not None:
+            if not isinstance(network_access, bool):
+                raise DeploymentConfigurationError("network access must be a boolean or null")
         if cookie_scope is not _UNSET and not isinstance(cookie_scope, CookieScope):
             raise DeploymentConfigurationError("cookie scope is invalid")
         return DeploymentOverrides(
             base_url=current.base_url if base_url is _UNSET else cast(str | None, base_url),
             port=current.port if port is _UNSET else cast(int | None, port),
+            network_access=(
+                current.network_access
+                if network_access is _UNSET
+                else cast(bool | None, network_access)
+            ),
             cookie_scope=(
                 current.cookie_scope
                 if cookie_scope is _UNSET
@@ -270,13 +285,26 @@ def resolve_deployment_snapshot(
     overrides: DeploymentOverrides | None = None,
     cli_port_override: int | None = None,
     environment: Mapping[str, str] | None = None,
-    bind_host: str = "127.0.0.1",
+    bind_host: str | None = None,
     auth_cookie_secure: bool = True,
     auth_cookie_secure_overridden: bool = False,
 ) -> DeploymentSnapshot:
-    """Resolve one next-start snapshot without mutating Settings or the saved file."""
+    """Resolve one next-start snapshot without mutating Settings or the saved file.
+
+    ``bind_host`` is an explicit ``--host`` override; when omitted, the saved
+    network-access choice selects all interfaces or loopback.
+    """
 
     overrides = store.read() if overrides is None else overrides
+    bind_host_source: Literal["cli", "saved", "default"]
+    if bind_host is not None:
+        bind_host_source = "cli"
+    elif overrides.network_access is not None:
+        bind_host = ALL_INTERFACES_HOST if overrides.network_access else LOOPBACK_HOST
+        bind_host_source = "saved"
+    else:
+        bind_host = LOOPBACK_HOST
+        bind_host_source = "default"
     if cli_port_override is not None:
         port = validate_port(cli_port_override)
         port_source: Literal["cli", "saved", "default"] = "cli"
@@ -298,7 +326,7 @@ def resolve_deployment_snapshot(
             parsed = parse_base_url(environment_seed)
             base_url_source = "environment"
         else:
-            if bind_host not in {"127.0.0.1", "0.0.0.0", "::"}:
+            if bind_host not in {LOOPBACK_HOST, ALL_INTERFACES_HOST, "::"}:
                 raise DeploymentConfigurationError(
                     "A Base URL is required unless binding to loopback or all interfaces"
                 )
@@ -331,6 +359,8 @@ def resolve_deployment_snapshot(
         cookie_secure=cookie_secure,
         session_not_before=overrides.cookie_scope.not_before,
         legacy_cookie_paths=overrides.cookie_scope.legacy_paths,
+        bind_host=bind_host,
+        bind_host_source=bind_host_source,
     )
 
 

@@ -642,9 +642,11 @@ settings routes. Their paths are application-relative, so a deployment at `/edit
 uses `/editarr/api/settings/deployment` publicly.
 
 The PUT request is field-selective: `{"base_url": string | null, "port": integer |
-null}`. An omitted field is unchanged; `null` clears that explicit saved override; an
-empty Base URL is invalid. Base path is derived from Base URL and cannot be edited
-separately. Saving only a port never turns the displayed environment seed or derived
+null, "network_access": boolean | null}`. An omitted field is unchanged; `null` clears
+that explicit saved override; an empty Base URL is invalid. `network_access: true`
+makes the next service listen on all interfaces (`0.0.0.0`), `false` or no override
+keeps the loopback listener (`127.0.0.1`), and an explicit `--host` masks it. Base path
+is derived from Base URL and cannot be edited separately. Saving only a port never turns the displayed environment seed or derived
 localhost URL into a saved Base URL.
 
 Both methods return `DeploymentConfiguration`:
@@ -658,7 +660,10 @@ Both methods return `DeploymentConfiguration`:
     "listening_port": 3348,
     "base_url_source": "saved",
     "port_source": "saved",
-    "cli_port_override": null
+    "cli_port_override": null,
+    "bind_host": "127.0.0.1",
+    "bind_host_source": "default",
+    "network_urls": []
   },
   "next_start": {
     "base_url": "https://example.com/editarr",
@@ -667,9 +672,12 @@ Both methods return `DeploymentConfiguration`:
     "listening_port": 3348,
     "base_url_source": "saved",
     "port_source": "saved",
-    "cli_port_override": null
+    "cli_port_override": null,
+    "bind_host": "127.0.0.1",
+    "bind_host_source": "default",
+    "network_urls": []
   },
-  "saved": { "base_url": "https://example.com/editarr", "port": 3348 },
+  "saved": { "base_url": "https://example.com/editarr", "port": 3348, "network_access": null },
   "restart_required": false,
   "restart": {
     "supported": false,
@@ -686,8 +694,12 @@ Both methods return `DeploymentConfiguration`:
 
 `active` is immutable for the current HTTP generation. `saved` reports only explicit
 file overrides (nullable), while `next_start` resolves saved values, the environment
-seed, the selected port, and any explicit `--port` override. Thus a CLI port override
-can mask a saved port in `next_start` and leave `restart_required` false. Save never
+seed, the selected port and listening address, and any explicit `--port` or `--host`
+override. Thus a CLI port override can mask a saved port in `next_start` and leave
+`restart_required` false. `bind_host_source` is `cli`, `saved`, or `default`; a change of
+`bind_host` requires a restart. `network_urls` lists direct `http://<lan-ip>:<port>/`
+addresses for a localhost-default snapshot that listens on all interfaces, and is empty
+otherwise (a saved or environment Base URL remains the address to use). Save never
 changes routes, origin checks, cookie scope, or the bound listener. A Base URL edit that
 changes canonical origin or prefix stages only the active prefix for later cookie cleanup;
 Reauthentication applies after the replacement service starts successfully.
@@ -698,7 +710,7 @@ storage returns `503 {"code":"deployment_configuration_unavailable","detail":"De
 settings are temporarily unavailable"}` without exposing storage paths or content.
 
 The backing `${data_dir}/deployment.json` file is versioned, lock-protected, and atomically
-replaced. Its optional public overrides are `base_url` and `port`; its `cookie_scope`
+replaced. Its optional public overrides are `base_url`, `port`, and `network_access`; its `cookie_scope`
 member is non-secret service-managed transition metadata (`not_before`, `legacy_paths`,
 and a pending previous path, plus durable active-scope bookkeeping). It is not a third
 configuration API. A missing file means no overrides; a corrupt/unreadable file produces
@@ -741,7 +753,9 @@ response before shutdown begins:
 }
 ```
 
-The reconnect URL comes from resolved next-start state. Concurrent requests return
+The reconnect URL comes from resolved next-start state. For a localhost-default service
+that will listen on all interfaces, it keeps the address the browser used (for example
+`http://192.168.1.20:3348`) with the next port. Concurrent requests return
 `409 restart_in_progress`; unsupported launches return `409 restart_unsupported`; a
 lost controller returns `503 restart_unavailable`. The protected GET can return `401`
 after a Base URL scope transition because successful activation invalidates the old

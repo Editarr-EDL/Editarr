@@ -6,10 +6,13 @@ from fastapi.responses import JSONResponse
 from scanner.models import RestartCapability
 from scanner.security.access.capability_ids import Capability as C
 from scanner.security.audit.actions import AuditAction
+from scanner.security.auth_origin import PublicOrigin
 from scanner.settings.deployment_config import (
     DeploymentConfigurationError,
     DeploymentConfigurationUnavailable,
+    DeploymentSnapshot,
 )
+from scanner.settings.deployment_model import LOOPBACK_HOST
 
 from .deployment_api import (
     _next_start_snapshot,
@@ -20,6 +23,23 @@ from .deployment_api import (
 from .operations_access import Operator, operation
 
 router = APIRouter()
+
+
+def _reconnect_base(request: Request, snapshot: DeploymentSnapshot) -> str:
+    """Return where this browser should reconnect after the next service starts.
+
+    A localhost-default service that listens beyond loopback is reached by whatever
+    address the browser used, such as this computer's LAN IP; keep that address.
+    """
+
+    origin = getattr(request.state, "authentication_origin", None)
+    if (
+        snapshot.base_url_source != "local_default"
+        or snapshot.bind_host == LOOPBACK_HOST
+        or not isinstance(origin, PublicOrigin)
+    ):
+        return snapshot.base_url
+    return PublicOrigin(origin.scheme, origin.host, snapshot.listening_port).serialized
 
 
 @router.get(
@@ -78,6 +98,6 @@ def post_restart(
         content={
             "status": "accepted",
             "target_generation": client.capability.target_generation,
-            "reconnect_url": f"{snapshot.base_url}/#/settings/general",
+            "reconnect_url": f"{_reconnect_base(request, snapshot)}/#/settings/general",
         },
     )
