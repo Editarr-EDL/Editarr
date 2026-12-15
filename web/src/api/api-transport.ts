@@ -177,6 +177,16 @@ export async function apiRequest(input: RequestInfo | URL, init: RequestInit = {
  * @param response Failed HTTP response.
  * @param fallback Message when the response has no usable detail.
  */
+/** Describe the first entry of a request-validation list, e.g. "Unable to save (new_manual_filters.0.id: ...)". */
+function validationMessage(detail: unknown, fallback: string): string {
+  const first: unknown = Array.isArray(detail) ? detail[0] : null;
+  if (!first || typeof first !== "object") return fallback;
+  const { loc, msg } = first as { loc?: unknown; msg?: unknown };
+  if (typeof msg !== "string" || !msg) return fallback;
+  const field = Array.isArray(loc) ? loc.filter((part) => part !== "body").join(".") : "";
+  return `${fallback} (${field ? `${field}: ` : ""}${msg})`;
+}
+
 export async function responseError(response: Response, fallback: string): Promise<ApiError> {
   const body: unknown = await response.json().catch(() => ({}));
   const errorBody = body !== null && typeof body === "object" ? body as {
@@ -191,7 +201,7 @@ export async function responseError(response: Response, fallback: string): Promi
     ? errorBody.detail
     : typeof structuredDetail?.message === "string"
       ? structuredDetail.message
-      : fallback;
+      : validationMessage(errorBody.detail, fallback);
   const code = typeof structuredDetail?.code === "string"
     ? structuredDetail.code
     : typeof errorBody.code === "string" ? errorBody.code : undefined;

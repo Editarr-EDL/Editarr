@@ -1,7 +1,8 @@
 import type { FilterSelectionRule, McfCategoryFamily, McfRegistry } from "../api/api-mcf-types";
+import { randomUuid } from "../shared/random-uuid";
 
 export function newFilterRule(): FilterSelectionRule {
-  return { id: globalThis.crypto.randomUUID(), disposition: "allow", evidence_source: null,
+  return { id: randomUuid(), disposition: "allow", evidence_source: null,
     category: null, subcategory: null, label_contains: null, severity: null, mcf_channel: null };
 }
 

@@ -13,6 +13,7 @@ import {
 } from "./interactive-model";
 import type { RangeLoop } from "./use-player-clock";
 import { usePlayerClock } from "./use-player-clock";
+import { randomUuid } from "../../shared/random-uuid";
 
 type Workspace = ReturnType<typeof useSavedReviewWorkspace>;
 
@@ -67,7 +68,7 @@ export function restoreFilter(draft: ReviewDraft, deleted: DeletedFilter): Revie
   };
 }
 
-const newId = () => globalThis.crypto?.randomUUID?.() ?? `manual-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+const newId = () => randomUuid();
 
 /** State and actions of the interactive review: playback mode, editing, range testing, and undo.
  * A new filter stays local and out of the draft, so it is neither shown as an edit nor saved,

@@ -5,6 +5,7 @@ import { CommunityApiError } from "../api/api-community";
 import { masterErrorText } from "./community-master-format";
 import { notifyCommunityVoteChanged } from "./community-master-events";
 import { VoteMenuButton } from "./vote-menu-button";
+import { randomUuid } from "../shared/random-uuid";
 
 type Pending = { vote: VoteValue; operationId: string };
 
@@ -42,7 +43,7 @@ export function MasterVote({ linkId, filterId, name, myVote, unavailable = null,
   return <span className="master-votes">
     <VoteMenuButton value={myVote} name={name} busy={busy}
       unavailable={unavailable ?? (pending && !busy ? "Retry the vote that didn’t go through first." : null)}
-      onChoose={(vote) => void send({ vote, operationId: `vote-${crypto.randomUUID()}` }, false)} />
+      onChoose={(vote) => void send({ vote, operationId: `vote-${randomUuid()}` }, false)} />
     {pending && <button type="button" className="btn-secondary compact-button" disabled={busy}
       onClick={() => void send(pending, true)}>Retry vote</button>}
     {error && <span className="master-inline-error" role="alert">{error}</span>}
