@@ -242,6 +242,23 @@ def test_existing_file_without_network_access_decodes_and_round_trips(tmp_path):
     assert json.loads(store.path.read_text()) == installed
 
 
+def test_network_access_off_is_never_written_for_older_versions(tmp_path):
+    store = DeploymentStore(tmp_path)
+    store.update(port=9201)
+    original = store.path.read_bytes()
+
+    assert store.update(network_access=False).network_access is None
+    assert store.path.read_bytes() == original
+    store.update(network_access=True)
+    store.update(network_access=False)
+    assert store.path.read_bytes() == original
+
+    (tmp_path / "deployment.json").write_text('{"version": 1, "network_access": false}')
+    assert store.read().network_access is None
+    store.update(port=9202)
+    assert "network_access" not in json.loads(store.path.read_text())
+
+
 def test_non_boolean_persisted_network_access_is_rejected(tmp_path):
     (tmp_path / "deployment.json").write_text('{"version": 1, "network_access": 1}')
     with pytest.raises(DeploymentConfigurationError, match="network_access"):

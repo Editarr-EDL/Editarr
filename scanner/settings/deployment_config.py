@@ -183,6 +183,9 @@ class DeploymentStore:
         if network_access is not _UNSET and network_access is not None:
             if not isinstance(network_access, bool):
                 raise DeploymentConfigurationError("network access must be a boolean or null")
+            # "Off" is the default; store it as no override so the file stays
+            # readable by versions that predate this setting.
+            network_access = network_access or None
         if cookie_scope is not _UNSET and not isinstance(cookie_scope, CookieScope):
             raise DeploymentConfigurationError("cookie scope is invalid")
         return DeploymentOverrides(

@@ -50,7 +50,7 @@ def _decode_overrides(raw: object) -> DeploymentOverrides:
     return DeploymentOverrides(
         base_url=base_url,
         port=port,
-        network_access=network_access,
+        network_access=network_access or None,
         cookie_scope=cookie_scope,
     )
 
@@ -157,8 +157,9 @@ def _encode_overrides(overrides: DeploymentOverrides) -> dict[str, object]:
         payload["base_url"] = overrides.base_url
     if overrides.port is not None:
         payload["port"] = overrides.port
-    if overrides.network_access is not None:
-        payload["network_access"] = overrides.network_access
+    # Older versions reject unknown keys, so only an enabled setting is written.
+    if overrides.network_access:
+        payload["network_access"] = True
     scope = overrides.cookie_scope
     if scope != CookieScope():
         cookie_scope: dict[str, object] = {"legacy_paths": list(scope.legacy_paths)}

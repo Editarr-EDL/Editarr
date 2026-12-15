@@ -644,8 +644,9 @@ uses `/editarr/api/settings/deployment` publicly.
 The PUT request is field-selective: `{"base_url": string | null, "port": integer |
 null, "network_access": boolean | null}`. An omitted field is unchanged; `null` clears
 that explicit saved override; an empty Base URL is invalid. `network_access: true`
-makes the next service listen on all interfaces (`0.0.0.0`), `false` or no override
-keeps the loopback listener (`127.0.0.1`), and an explicit `--host` masks it. Base path
+makes the next service listen on all interfaces (`0.0.0.0`), `false` clears the override
+like `null` (so older versions can still read the file) and keeps the loopback listener
+(`127.0.0.1`), and an explicit `--host` masks it. Base path
 is derived from Base URL and cannot be edited separately. Saving only a port never turns the displayed environment seed or derived
 localhost URL into a saved Base URL.
 
