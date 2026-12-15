@@ -173,10 +173,6 @@ export async function apiRequest(input: RequestInfo | URL, init: RequestInit = {
   return response;
 }
 
-/** Convert an API error response into a structured, user-facing error.
- * @param response Failed HTTP response.
- * @param fallback Message when the response has no usable detail.
- */
 /** Describe the first entry of a request-validation list, e.g. "Unable to save (new_manual_filters.0.id: ...)". */
 function validationMessage(detail: unknown, fallback: string): string {
   const first: unknown = Array.isArray(detail) ? detail[0] : null;
@@ -187,6 +183,10 @@ function validationMessage(detail: unknown, fallback: string): string {
   return `${fallback} (${field ? `${field}: ` : ""}${msg})`;
 }
 
+/** Convert an API error response into a structured, user-facing error.
+ * @param response Failed HTTP response.
+ * @param fallback Message when the response has no usable detail.
+ */
 export async function responseError(response: Response, fallback: string): Promise<ApiError> {
   const body: unknown = await response.json().catch(() => ({}));
   const errorBody = body !== null && typeof body === "object" ? body as {
