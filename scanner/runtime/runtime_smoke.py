@@ -105,6 +105,28 @@ def _smoke_release_media(ffmpeg: str) -> None:
             raise RuntimeError("Packaged NudeNet did not return a detection list")
 
 
+def _smoke_legacy_classifier_head() -> None:
+    """Round-trip a legacy Model2Vec-style head so skops resolves scikit-learn types by name."""
+    import warnings
+
+    import numpy as np
+    import skops.io
+    from sklearn.neural_network import MLPClassifier
+    from sklearn.pipeline import Pipeline
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        head = Pipeline([("head", MLPClassifier(hidden_layer_sizes=(2,), max_iter=2))])
+        head.fit(np.array([[0.0, 1.0], [1.0, 0.0]] * 2), ["PASS", "FAIL"] * 2)
+    payload = skops.io.dumps(head)
+    untrusted = skops.io.get_untrusted_types(data=payload)
+    if any(not name.startswith("sklearn.") for name in untrusted):
+        raise RuntimeError("Legacy classifier head requires non-scikit-learn types")
+    restored = skops.io.loads(payload, trusted=untrusted)
+    if list(restored.classes_) != ["FAIL", "PASS"]:
+        raise RuntimeError("Bundled skops did not restore a scikit-learn classifier head")
+
+
 def _smoke_d1_remote_code() -> None:
     """Load d1-3B's remote-code path where d1-3B can run, otherwise confirm it is gated off."""
     from scanner.pipeline import d1_detector
@@ -139,6 +161,7 @@ def run_runtime_smoke() -> int:
         for name in _MACOS_IMPORTS:
             importlib.import_module(name)
     _smoke_d1_remote_code()
+    _smoke_legacy_classifier_head()
 
     from scanner.pipeline.audio_filters import _load_alt_profanity_check_detector
 

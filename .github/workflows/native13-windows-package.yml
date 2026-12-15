@@ -150,8 +150,10 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
           Set-Location -LiteralPath $env:EDITARR_WINDOWS_SOURCE
+          # Key the media on its recipe, build constraints, and the lock pins it uses.
+          $lockPins = @(git show "${env:RELEASE_REVISION}:uv.lock" | python native_build/media_lock_pins.py)
           $paths = @(
-            "${env:RELEASE_REVISION}:uv.lock"
+            'HEAD:native_build/windows/av-build-constraints.txt'
             'HEAD:native_build/windows/build_media.sh'
             'HEAD:native_build/windows/build_media_wheels.ps1'
             'HEAD:native_build/windows/opencv-build-constraints.txt'
@@ -163,7 +165,7 @@ jobs:
           $blobs = @(git rev-parse $paths)
           $compiler = (Get-Item -LiteralPath (Get-Command cl.exe).Source).VersionInfo.FileVersion
           $sdk = (Get-Item -LiteralPath (Get-Command rc.exe).Source).VersionInfo.FileVersion
-          $identity = @($env:MINGW_TOOLCHAIN, $compiler, $sdk, $env:ImageVersion, '3.11.16', $env:EDITARR_BUILD_JOBS) + $blobs
+          $identity = @($env:MINGW_TOOLCHAIN, $compiler, $sdk, $env:ImageVersion, '3.11.16', $env:EDITARR_BUILD_JOBS) + $lockPins + $blobs
           $data = [Text.Encoding]::UTF8.GetBytes($identity -join '|')
           $digest = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($data)).ToLowerInvariant()
           "key=editarr-media-windows-x64-$digest" >> $env:GITHUB_OUTPUT

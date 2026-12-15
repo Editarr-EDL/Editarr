@@ -2,6 +2,8 @@
 # Build the baseline Linux media libraries from the release's source archive.
 set -euo pipefail
 
+# Build requirements are pinned by the constraint files beside this recipe.
+recipe=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 sources=$(cd "${1:?provide the unpacked media source directory}" && pwd)
 output=${2:?provide a new build directory}
 mkdir -p "$output"
@@ -57,6 +59,7 @@ mkdir ffmpeg-shared ffmpeg-helpers "$output/helpers"
 
 CPPFLAGS="-I$prefix/include" CFLAGS="-I$prefix/include" LDFLAGS="-L$prefix/lib" \
     uv build --wheel --python "$EDITARR_BUILD_PYTHON" \
+        --build-constraints "$recipe/av-build-constraints.txt" \
         --out-dir "$output/wheels" "$sources/av-18.1.0.tar.gz"
 
 opencv="$output/src/opencv_python_headless-5.0.0.93"
@@ -67,4 +70,6 @@ export CMAKE_ARGS="-DPYTHON3_NUMPY_INCLUDE_DIRS=$numpy_headers
 -DWITH_IPP=OFF -DWITH_OPENCL=OFF -DWITH_OPENEXR=OFF -DWITH_UNIFONT=OFF
 -DWITH_KLEIDICV=OFF -DWITH_ITT=OFF -DBUILD_TESTS=OFF
 -DBUILD_PERF_TESTS=OFF -DBUILD_EXAMPLES=OFF"
-uv build --wheel --python "$EDITARR_BUILD_PYTHON" --out-dir "$output/wheels" "$opencv"
+uv build --wheel --python "$EDITARR_BUILD_PYTHON" \
+    --build-constraints "$recipe/opencv-build-constraints.txt" \
+    --out-dir "$output/wheels" "$opencv"

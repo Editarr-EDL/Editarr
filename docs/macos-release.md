@@ -42,6 +42,11 @@ UV_NO_SYNC=1 uv run python scripts/package_macos.py --runtime /path/to/runtime-o
   --notices /path/to/notices --out-dir /path/to/package-output
 ```
 
+`build_media.sh` builds PyAV and OpenCV with the exact build requirements in the
+`av-build-constraints.txt` and `opencv-build-constraints.txt` files beside it. The
+source archive ships the recipe with both files. Keep them with the recipe when
+running it elsewhere.
+
 The native runtime smoke exercises the embedded helpers, scene detection and
 MP3/MP4 previews with generated media. It also loads a generated module with the
 pinned d1-3B remote code's imports through the transformers remote-code loader

@@ -35,7 +35,7 @@ try {
   $env:DISTUTILS_USE_SDK = '1'
   $env:INCLUDE = "$prefix\include;$oldInclude"
   $env:LIB = "$imports;$oldLib"
-  uv build --wheel --managed-python --python $pythonVersion --out-dir $rawWheels (Join-Path $Sources 'av-18.1.0.tar.gz')
+  uv build --wheel --managed-python --python $pythonVersion --build-constraints (Join-Path $PSScriptRoot 'av-build-constraints.txt') --out-dir $rawWheels (Join-Path $Sources 'av-18.1.0.tar.gz')
 } finally {
   $env:INCLUDE = $oldInclude
   $env:LIB = $oldLib

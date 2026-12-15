@@ -1,13 +1,15 @@
 """Check that real Linux evidence fails closed when required work is missing."""
 
+import subprocess
 from types import SimpleNamespace
 
+import imageio_ffmpeg
 import pytest
 from fastapi.testclient import TestClient
 
 import scanner.api as scanner_api
 import scanner.security.auth_policy as auth_policy
-from scanner.http import scan_jobs_api
+from scanner.http import audio_tracks_api, scan_jobs_api
 from scanner.repository import update_scan_status
 from scanner.runtime.scan_version import prepare_scan_fingerprint
 from scanner.settings.capabilities import (
@@ -133,6 +135,7 @@ def test_verifier_sets_up_signs_in_and_scans_fresh_media_through_the_stand_in(
 ):
     media = tmp_path / "real fixture.mp4"
     app.include_router(scan_jobs_api.router)
+    app.include_router(audio_tracks_api.router)
     monkeypatch.setattr(scanner_api, "_start_scan_queue_worker_if_needed", lambda: None)
     monkeypatch.setattr(auth_policy, "get_session_factory", lambda: app.state.factory)
     origin = parse_base_url("http://testserver")
@@ -180,8 +183,27 @@ def test_verifier_sets_up_signs_in_and_scans_fresh_media_through_the_stand_in(
             results.append(
                 smoke.scan("", None, csrf, {"scan_audio": False, "scan_video": True}, running)
             )
+        # Audio scans need the app's file-bound track selection for the current fixture.
+        # Model availability depends on the test host and is not under test here.
+        monkeypatch.setattr(scanner_api, "require_available", lambda _backend: None)
+        subprocess.run(
+            [
+                imageio_ffmpeg.get_ffmpeg_exe(), "-v", "error", "-f", "lavfi", "-i",
+                "sine=frequency=440:sample_rate=16000", "-t", "1", "-y", str(media),
+            ],
+            check=True,
+            timeout=30,
+        )
+        results.append(
+            smoke.scan(
+                "", None, csrf,
+                {"scan_audio": True, "scan_video": False, "audio_model": "whisper",
+                 "audio_filter": "better_profanity"},
+                running,
+            )
+        )
 
-    assert [result["status"] for result in results] == ["complete", "complete"]
-    assert len({result["scan_id"] for result in results}) == 2
+    assert [result["status"] for result in results] == ["complete"] * 3
+    assert len({result["scan_id"] for result in results}) == 3
     assert None not in {result["video_hash"] for result in results}
-    assert results[0]["video_hash"] != results[1]["video_hash"]
+    assert len({result["video_hash"] for result in results}) == 3

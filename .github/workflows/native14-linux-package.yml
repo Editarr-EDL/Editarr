@@ -48,11 +48,16 @@ jobs:
         id: release-inputs
         shell: bash
         run: |
+          set -o pipefail
+          # Key the media on its recipe, build constraints, and the lock pins it uses.
+          media_pins=$(git show "$REVISION:uv.lock" | python3 native_build/media_lock_pins.py)
           cache_hash=$(
             {
-              printf '%s\n' "$ROCKY_IMAGE"
-              git rev-parse "$REVISION:uv.lock" "$REVISION:scripts/prepare_alpha_distribution.py" \
+              printf '%s\n' "$ROCKY_IMAGE" "$media_pins"
+              git rev-parse "$REVISION:scripts/prepare_alpha_distribution.py" \
                 "$REVISION:native_build/linux/build_media.sh" \
+                "$REVISION:native_build/linux/av-build-constraints.txt" \
+                "$REVISION:native_build/linux/opencv-build-constraints.txt" \
                 "$REVISION:native_build/linux/prepare_appimage_sources.sh" \
                 "$REVISION:native_build/linux/build_package_ci.sh" \
                 "$REVISION:native_build/linux/media_cache.sh"

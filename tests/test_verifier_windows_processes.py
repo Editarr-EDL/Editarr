@@ -21,7 +21,7 @@ def test_windows_process_inventory_retries_timeout_and_preserves_full_command_li
 
     def run(command, *, capture_output, encoding, check, timeout):
         assert command[:4] == ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command"]
-        assert "-Property ProcessId,ParentProcessId,CommandLine" in command[4]
+        assert "-Property ProcessId,ParentProcessId,CommandLine,CreationDate" in command[4]
         assert capture_output and encoding == "utf-8" and check
         timeouts.append(timeout)
         if len(timeouts) == 1:
@@ -32,6 +32,27 @@ def test_windows_process_inventory_retries_timeout_and_preserves_full_command_li
 
     assert verifier_windows_processes.windows_process_rows() == [(17, 5, command_line)]
     assert timeouts == [15, 30]
+
+
+def test_windows_process_inventory_drops_reused_parent_ids(monkeypatch):
+    records = [
+        {"ProcessId": 7664, "ParentProcessId": 8152, "CommandLine": "Editarr.exe", "Created": 300},
+        {"ProcessId": 9316, "ParentProcessId": 7664, "CommandLine": "VCTIP.EXE", "Created": 100},
+        {"ProcessId": 9400, "ParentProcessId": 7664, "CommandLine": "worker", "Created": 400},
+        {"ProcessId": 9500, "ParentProcessId": 1, "CommandLine": "orphan", "Created": 50},
+    ]
+    monkeypatch.setattr(
+        verifier_windows_processes.subprocess,
+        "run",
+        lambda *_args, **_options: SimpleNamespace(stdout=json.dumps(records)),
+    )
+
+    assert verifier_windows_processes.windows_process_rows() == [
+        (7664, 8152, "Editarr.exe"),
+        (9316, 0, "VCTIP.EXE"),
+        (9400, 7664, "worker"),
+        (9500, 1, "orphan"),
+    ]
 
 
 def test_windows_process_inventory_fails_if_both_queries_time_out(monkeypatch):

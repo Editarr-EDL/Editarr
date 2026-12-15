@@ -61,8 +61,14 @@ jobs:
           "$RUNNER_TEMP/release-tools/bin/pip" install uv==0.12.5
           echo "$RUNNER_TEMP/release-tools/bin" >> "$GITHUB_PATH"
           printf 'xcode=%s\n' "$(xcodebuild -version | tr '\n' ' ' | tr ' ' '-')" >> "$GITHUB_OUTPUT"
-          media_inputs=$(git rev-parse "$REVISION:uv.lock" "$REVISION:native_build/macos/build_media.sh")
-          printf 'media=%s\n' "$(printf '%s' "$media_inputs" | shasum -a 256 | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+          set -o pipefail
+          # Key the media on its recipe, build constraints, and the lock pins it uses.
+          media_pins=$(git show "$REVISION:uv.lock" | python3 native_build/media_lock_pins.py)
+          media_recipe=$(git rev-parse "$REVISION:native_build/macos/build_media.sh" \
+            "$REVISION:native_build/macos/av-build-constraints.txt" \
+            "$REVISION:native_build/macos/opencv-build-constraints.txt")
+          media_inputs=$(printf '%s\n%s' "$media_pins" "$media_recipe" | shasum -a 256 | cut -d ' ' -f 1)
+          printf 'media=%s\n' "$media_inputs" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@v5
         with:
           path: |

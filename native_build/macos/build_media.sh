@@ -2,6 +2,8 @@
 # Build the release's media inputs from the source archives shipped with the DMG.
 set -euo pipefail
 
+# Build requirements are pinned by the constraint files beside this recipe.
+recipe=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 sources=$(cd "${1:?provide the unpacked media source directory}" && pwd)
 output=${2:?provide a new build directory}
 mkdir "$output"
@@ -42,7 +44,9 @@ build ffmpeg-8.1.3 --install-name-dir=@rpath --disable-autodetect --disable-doc 
 
 CPPFLAGS="-I$prefix/include" CFLAGS="-I$prefix/include" \
     LDFLAGS="-L$prefix/lib -Wl,-rpath,$prefix/lib" \
-    uv build --wheel --python 3.11 --out-dir "$output/wheels" "$sources/av-18.1.0.tar.gz"
+    uv build --wheel --python 3.11 \
+        --build-constraints "$recipe/av-build-constraints.txt" \
+        --out-dir "$output/wheels" "$sources/av-18.1.0.tar.gz"
 
 opencv="$output/src/opencv_python_headless-5.0.0.93"
 patch -d "$opencv" -p1 < "$sources/opencv-optional-typing.patch"
@@ -52,4 +56,6 @@ export CMAKE_ARGS="-DPYTHON3_NUMPY_INCLUDE_DIRS=$numpy_headers
 -DWITH_AVFOUNDATION=OFF -DWITH_IPP=OFF -DWITH_OPENCL=OFF -DWITH_OPENEXR=OFF
 -DWITH_UNIFONT=OFF -DWITH_KLEIDICV=OFF -DWITH_ITT=OFF -DBUILD_TESTS=OFF
 -DBUILD_PERF_TESTS=OFF -DBUILD_EXAMPLES=OFF"
-uv build --wheel --python 3.11 --out-dir "$output/wheels" "$opencv"
+uv build --wheel --python 3.11 \
+    --build-constraints "$recipe/opencv-build-constraints.txt" \
+    --out-dir "$output/wheels" "$opencv"
