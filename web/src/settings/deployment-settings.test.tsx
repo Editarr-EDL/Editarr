@@ -252,6 +252,21 @@ describe("deployment settings", () => {
     expect(screen.getByRole("link", { name: "http://192.168.1.20:9001/" })).toBeVisible();
   });
 
+  it("keeps the public Base URL notice for a loopback reverse-proxy port change", async () => {
+    const active = { ...deploymentConfiguration().active, base_url_source: "saved" };
+    const next = { ...active, listening_port: 9001 };
+    vi.stubGlobal("fetch", installApi(deploymentConfiguration({
+      active,
+      next_start: next,
+      saved: { base_url: active.base_url, port: 9001, network_access: null },
+      restart_required: true,
+    })));
+    renderAuthenticatedApp();
+
+    expect(await screen.findByText("After restart, other devices open Editarr at its Base URL: https://editarr.example.com/editarr")).toBeVisible();
+    expect(screen.queryByText(/only this computer can open Editarr/)).not.toBeInTheDocument();
+  });
+
   it("lets an operator explicitly persist the displayed seed without changing its text", async () => {
     const initial = deploymentConfiguration();
     const saved = deploymentConfiguration({

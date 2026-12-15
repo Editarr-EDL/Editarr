@@ -38,11 +38,13 @@ function NetworkAddresses({ configuration }: { configuration: DeploymentConfigur
     || active.listening_port !== next.listening_port
     || active.base_url !== next.base_url;
   const lead = pending ? "After restart, other" : "Other";
-  if (next.bind_host === "127.0.0.1") {
-    return pending ? <p className="general-settings-note">After restart, only this computer can open Editarr.</p> : null;
-  }
+  // A saved or environment Base URL (for example a reverse proxy) is the public
+  // address regardless of the upstream listener.
   if (next.base_url_source !== "local_default") {
     return <p className="general-settings-note">{lead} devices open Editarr at its Base URL: {next.base_url}</p>;
+  }
+  if (next.bind_host === "127.0.0.1") {
+    return pending ? <p className="general-settings-note">After restart, only this computer can open Editarr.</p> : null;
   }
   if (urls.length === 0) {
     return <p className="general-settings-note">{lead} devices can open Editarr at http://&lt;this computer’s IP address&gt;:{next.listening_port}/.</p>;
