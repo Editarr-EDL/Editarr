@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from scripts.prepare_main_release import git
+from scripts.release_failures import missing_artifacts
 
 PUBLISH = Path(__file__).parents[1] / "scripts/publish_main_release.sh"
 TAG = "v0.1.4"
@@ -222,6 +223,20 @@ def test_missing_artifact_from_a_cancelled_build_points_to_runner_capacity(
     assert "no GitHub-hosted runner was available" in result.stderr
     assert "gh run rerun 49794669004 --failed" in result.stderr
     assert "Windows" not in result.stderr
+
+
+def test_missing_artifact_annotation_is_what_the_release_retry_reads(publisher, monkeypatch):
+    publish, _, _, _, distribution = publisher
+    shutil.rmtree(distribution / f"editarr-{TAG}-macos")
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    result = publish()
+    assert result.returncode != 0
+    annotation = next(
+        line.split("::", 2)[2]
+        for line in result.stdout.splitlines()
+        if line.startswith("::error title=Missing build artifacts::")
+    )
+    assert missing_artifacts([annotation]) == {f"editarr-{TAG}-macos"}
 
 
 @pytest.mark.parametrize(("platform", "damage"), [("windows", "digest"), ("linux", "provenance")])

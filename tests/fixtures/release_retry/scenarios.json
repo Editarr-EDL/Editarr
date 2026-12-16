@@ -1,0 +1,497 @@
+{
+ "description": "Variations of runner-not-acquired.json. Each case replaces one job's steps and failure annotations; log replaces the job log (null removes it).",
+ "base": "runner-not-acquired",
+ "cases": {
+  "build-failed-then-runner-lost-in-cleanup": {
+   "description": "The installer step fails, post steps run, then the runner is lost.",
+   "job": "Build macOS",
+   "update": {
+    "conclusion": "failure",
+    "runner_name": "GitHub Actions 1000000323"
+   },
+   "steps": [
+    {
+     "name": "Set up job",
+     "conclusion": "success"
+    },
+    {
+     "name": "Run actions/checkout@v6",
+     "conclusion": "success"
+    },
+    {
+     "name": "Install release toolchain",
+     "conclusion": "success"
+    },
+    {
+     "name": "Build and verify the versioned installer",
+     "conclusion": "failure"
+    },
+    {
+     "name": "Run actions/upload-artifact@v7",
+     "conclusion": "skipped"
+    },
+    {
+     "name": "Post Run actions/cache@v5",
+     "conclusion": "success"
+    },
+    {
+     "name": "Post Run actions/checkout@v6",
+     "conclusion": "cancelled"
+    }
+   ],
+   "annotations": [
+    {
+     "annotation_level": "failure",
+     "message": "Process completed with exit code 2."
+    },
+    {
+     "annotation_level": "failure",
+     "message": "The hosted runner: GitHub Actions 1000000323 lost communication with the server. Anything in your workflow that terminates the runner process, starves it for CPU/Memory, or blocks its network access can cause this error."
+    }
+   ],
+   "action": "skip",
+   "kind": "genuine"
+  },
+  "step-failed-and-later-steps-ran-before-runner-loss": {
+   "description": "No exit-code annotation, but post steps succeeded after the failed step.",
+   "job": "Build macOS",
+   "update": {
+    "conclusion": "failure",
+    "runner_name": "GitHub Actions 1000000323"
+   },
+   "steps": [
+    {
+     "name": "Set up job",
+     "conclusion": "success"
+    },
+    {
+     "name": "Run actions/checkout@v6",
+     "conclusion": "success"
+    },
+    {
+     "name": "Install release toolchain",
+     "conclusion": "success"
+    },
+    {
+     "name": "Build and verify the versioned installer",
+     "conclusion": "failure"
+    },
+    {
+     "name": "Run actions/upload-artifact@v7",
+     "conclusion": "skipped"
+    },
+    {
+     "name": "Post Run actions/cache@v5",
+     "conclusion": "success"
+    }
+   ],
+   "annotations": [
+    {
+     "annotation_level": "failure",
+     "message": "The hosted runner: GitHub Actions 1000000323 lost communication with the server. Anything in your workflow that terminates the runner process, starves it for CPU/Memory, or blocks its network access can cause this error."
+    }
+   ],
+   "action": "skip",
+   "kind": "genuine"
+  },
+  "timed-out-with-shutdown-signal": {
+   "description": "The job hit timeout-minutes; the runner shutdown that follows is not the cause.",
+   "job": "Build macOS",
+   "update": {
+    "conclusion": "timed_out",
+    "runner_name": "GitHub Actions 1000000323"
+   },
+   "steps": [
+    {
+     "name": "Set up job",
+     "conclusion": "success"
+    },
+    {
+     "name": "Run actions/checkout@v6",
+     "conclusion": "success"
+    },
+    {
+     "name": "Install release toolchain",
+     "conclusion": "success"
+    },
+    {
+     "name": "Build and verify the versioned installer",
+     "conclusion": "cancelled"
+    }
+   ],
+   "annotations": [
+    {
+     "annotation_level": "failure",
+     "message": "The job has exceeded the maximum execution time of 3h0m0s"
+    },
+    {
+     "annotation_level": "failure",
+     "message": "The runner has received a shutdown signal. This can happen when the runner service is stopped, or a manually started runner is canceled."
+    },
+    {
+     "annotation_level": "failure",
+     "message": "The operation was canceled."
+    }
+   ],
+   "action": "skip",
+   "kind": "genuine"
+  },
+  "runner-lost-mid-build": {
+   "description": "The runner disappears while the installer step runs.",
+   "job": "Build macOS",
+   "update": {
+    "conclusion": "failure",
+    "runner_name": "GitHub Actions 1000000323"
+   },
+   "steps": [
+    {
+     "name": "Set up job",
+     "conclusion": "success"
+    },
+    {
+     "name": "Run actions/checkout@v6",
+     "conclusion": "success"
+    },
+    {
+     "name": "Install release toolchain",
+     "conclusion": "success"
+    },
+    {
+     "name": "Build and verify the versioned installer",
+     "conclusion": "failure"
+    },
+    {
+     "name": "Run actions/upload-artifact@v7",
+     "conclusion": null
+    }
+   ],
+   "annotations": [
+    {
+     "annotation_level": "failure",
+     "message": "The hosted runner: GitHub Actions 1000000323 lost communication with the server. Anything in your workflow that terminates the runner process, starves it for CPU/Memory, or blocks its network access can cause this error."
+    }
+   ],
+   "action": "rerun",
+   "kind": "infrastructure"
+  },
+  "runner-shutdown-mid-build": {
+   "description": "GitHub shuts the runner down while the installer step runs.",
+   "job": "Build macOS",
+   "update": {
+    "conclusion": "cancelled",
+    "runner_name": "GitHub Actions 1000000323"
+   },
+   "steps": [
+    {
+     "name": "Set up job",
+     "conclusion": "success"
+    },
+    {
+     "name": "Run actions/checkout@v6",
+     "conclusion": "success"
+    },
+    {
+     "name": "Install release toolchain",
+     "conclusion": "success"
+    },
+    {
+     "name": "Build and verify the versioned installer",
+     "conclusion": "cancelled"
+    },
+    {
+     "name": "Run actions/upload-artifact@v7",
+     "conclusion": "skipped"
+    }
+   ],
+   "annotations": [
+    {
+     "annotation_level": "failure",
+     "message": "The runner has received a shutdown signal. This can happen when the runner service is stopped, or a manually started runner is canceled."
+    },
+    {
+     "annotation_level": "failure",
+     "message": "The operation was canceled."
+    }
+   ],
+   "action": "rerun",
+   "kind": "infrastructure"
+  },
+  "publish-checkout-failed": {
+   "description": "Publication fails in checkout while macOS had no runner.",
+   "job": "Verify release files",
+   "steps": [
+    {
+     "name": "Set up job",
+     "conclusion": "success"
+    },
+    {
+     "name": "Run actions/checkout@v6",
+     "conclusion": "failure"
+    },
+    {
+     "name": "Run actions/download-artifact@v8",
+     "conclusion": "skipped"
+    },
+    {
+     "name": "Prepare release provenance and notes",
+     "conclusion": "skipped"
+    },
+    {
+     "name": "Upload and publish the verified release",
+     "conclusion": "skipped"
+    }
+   ],
+   "annotations": [
+    {
+     "annotation_level": "failure",
+     "message": "The process '/usr/bin/git' failed with exit code 128"
+    }
+   ],
+   "log": null,
+   "action": "skip",
+   "kind": "genuine"
+  },
+  "publish-download-failed": {
+   "description": "Publication fails downloading the artifacts that were built.",
+   "job": "Verify release files",
+   "steps": [
+    {
+     "name": "Set up job",
+     "conclusion": "success"
+    },
+    {
+     "name": "Run actions/checkout@v6",
+     "conclusion": "success"
+    },
+    {
+     "name": "Run actions/download-artifact@v8",
+     "conclusion": "failure"
+    },
+    {
+     "name": "Prepare release provenance and notes",
+     "conclusion": "skipped"
+    },
+    {
+     "name": "Upload and publish the verified release",
+     "conclusion": "skipped"
+    }
+   ],
+   "annotations": [
+    {
+     "annotation_level": "failure",
+     "message": "Unable to download artifact(s): Artifact download failed after 5 retries."
+    }
+   ],
+   "log": null,
+   "action": "skip",
+   "kind": "genuine"
+  },
+  "publish-provenance-failed": {
+   "description": "Release provenance fails, so the upload step is skipped.",
+   "job": "Verify release files",
+   "steps": [
+    {
+     "name": "Set up job",
+     "conclusion": "success"
+    },
+    {
+     "name": "Run actions/checkout@v6",
+     "conclusion": "success"
+    },
+    {
+     "name": "Run actions/download-artifact@v8",
+     "conclusion": "success"
+    },
+    {
+     "name": "Prepare release provenance and notes",
+     "conclusion": "failure"
+    },
+    {
+     "name": "Verify the downloadable release files",
+     "conclusion": "skipped"
+    },
+    {
+     "name": "Upload and publish the verified release",
+     "conclusion": "skipped"
+    }
+   ],
+   "annotations": [
+    {
+     "annotation_level": "failure",
+     "message": "Process completed with exit code 1."
+    }
+   ],
+   "log": null,
+   "action": "skip",
+   "kind": "genuine"
+  },
+  "publish-upload-failed-for-another-reason": {
+   "description": "The upload step fails for a reason other than missing files.",
+   "job": "Verify release files",
+   "steps": [
+    {
+     "name": "Set up job",
+     "conclusion": "success"
+    },
+    {
+     "name": "Run actions/checkout@v6",
+     "conclusion": "success"
+    },
+    {
+     "name": "Run actions/download-artifact@v8",
+     "conclusion": "success"
+    },
+    {
+     "name": "Prepare release provenance and notes",
+     "conclusion": "success"
+    },
+    {
+     "name": "Verify the downloadable release files",
+     "conclusion": "skipped"
+    },
+    {
+     "name": "Upload and publish the verified release",
+     "conclusion": "failure"
+    }
+   ],
+   "annotations": [
+    {
+     "annotation_level": "failure",
+     "message": "Process completed with exit code 1."
+    }
+   ],
+   "log": "2026-12-16T12:38:38.2985274Z HTTP 422: Validation Failed\n2026-12-16T12:38:38.2995073Z ##[error]Process completed with exit code 1.\n",
+   "action": "skip",
+   "kind": "genuine"
+  },
+  "publish-missing-a-built-platform": {
+   "description": "The message also names the Windows files, whose build succeeded.",
+   "job": "Verify release files",
+   "steps": [
+    {
+     "name": "Set up job",
+     "conclusion": "success"
+    },
+    {
+     "name": "Run actions/checkout@v6",
+     "conclusion": "success"
+    },
+    {
+     "name": "Run actions/download-artifact@v8",
+     "conclusion": "success"
+    },
+    {
+     "name": "Prepare release provenance and notes",
+     "conclusion": "success"
+    },
+    {
+     "name": "Verify the downloadable release files",
+     "conclusion": "skipped"
+    },
+    {
+     "name": "Upload and publish the verified release",
+     "conclusion": "failure"
+    }
+   ],
+   "annotations": [
+    {
+     "annotation_level": "failure",
+     "message": "Process completed with exit code 1."
+    },
+    {
+     "annotation_level": "failure",
+     "message": "Missing build artifacts: editarr-v0.1.27-macos editarr-v0.1.27-windows."
+    }
+   ],
+   "log": null,
+   "action": "skip",
+   "kind": "genuine"
+  },
+  "publish-missing-another-version": {
+   "description": "The missing files belong to a version whose build is not in this run.",
+   "job": "Verify release files",
+   "steps": [
+    {
+     "name": "Set up job",
+     "conclusion": "success"
+    },
+    {
+     "name": "Run actions/checkout@v6",
+     "conclusion": "success"
+    },
+    {
+     "name": "Run actions/download-artifact@v8",
+     "conclusion": "success"
+    },
+    {
+     "name": "Prepare release provenance and notes",
+     "conclusion": "success"
+    },
+    {
+     "name": "Verify the downloadable release files",
+     "conclusion": "skipped"
+    },
+    {
+     "name": "Upload and publish the verified release",
+     "conclusion": "failure"
+    }
+   ],
+   "annotations": [
+    {
+     "annotation_level": "failure",
+     "message": "Process completed with exit code 1."
+    },
+    {
+     "annotation_level": "failure",
+     "message": "Missing build artifacts: editarr-v0.1.26-macos."
+    }
+   ],
+   "log": null,
+   "action": "skip",
+   "kind": "genuine"
+  },
+  "publish-missing-from-annotation": {
+   "description": "The publish script's annotation names the macOS files that no runner built.",
+   "job": "Verify release files",
+   "steps": [
+    {
+     "name": "Set up job",
+     "conclusion": "success"
+    },
+    {
+     "name": "Run actions/checkout@v6",
+     "conclusion": "success"
+    },
+    {
+     "name": "Run actions/download-artifact@v8",
+     "conclusion": "success"
+    },
+    {
+     "name": "Prepare release provenance and notes",
+     "conclusion": "success"
+    },
+    {
+     "name": "Verify the downloadable release files",
+     "conclusion": "skipped"
+    },
+    {
+     "name": "Upload and publish the verified release",
+     "conclusion": "failure"
+    }
+   ],
+   "annotations": [
+    {
+     "annotation_level": "failure",
+     "message": "Process completed with exit code 1."
+    },
+    {
+     "annotation_level": "failure",
+     "message": "Missing build artifacts: editarr-v0.1.27-macos."
+    }
+   ],
+   "log": null,
+   "action": "rerun",
+   "kind": "downstream"
+  }
+ }
+}

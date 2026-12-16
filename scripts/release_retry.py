@@ -11,7 +11,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import re
 import subprocess
 import sys
 import time
@@ -20,6 +19,15 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable
 
+from scripts.release_failures import (
+    CANCELLED_BY_PERSON,
+    FAILED,
+    PUBLISH_JOB,
+    classify_job,
+    needs_publish_evidence,
+    publish_excuse,
+)
+
 RELEASE_WORKFLOW = ".github/workflows/release.yml"
 MAX_ATTEMPTS = 4
 # Minutes to wait after attempt N completes before starting attempt N + 1.
@@ -27,21 +35,6 @@ BACKOFF_MINUTES = (5, 20, 60)
 SCAN_HOURS = 24
 # Scans report exhaustion for attempts that completed this recently, covering a delayed tick.
 SCAN_REPORT_MINUTES = 60
-FAILED = {"failure", "cancelled", "timed_out", "startup_failure", "action_required"}
-INFRASTRUCTURE = tuple(
-    re.compile(pattern, re.IGNORECASE)
-    for pattern in (
-        r"was not acquired by runner",
-        r"lost communication with the server",
-        r"runner has received a shutdown signal",
-        r"hosted runner encountered an error while running your job",
-        r"encountered an internal error when running your job",
-    )
-)
-USER_CANCELLED = re.compile(r"\bcancel+ed by\b", re.IGNORECASE)
-CANCELLED_BY_PERSON = "cancelled by a person"
-PUBLISH_JOB = re.compile(r"^Verify release files v(\d+\.\d+\.\d+)$")
-VERSION = re.compile(r"\bv(\d+\.\d+\.\d+)\b")
 
 
 @dataclass
@@ -57,38 +50,6 @@ class Assessment:
     reason: str
     wait_seconds: float = 0
     verdicts: list[Verdict] = field(default_factory=list)
-
-
-def classify_job(
-    job: dict[str, Any], annotations: list[dict[str, Any]], run_conclusion: str | None
-) -> tuple[str, str]:
-    """Return ``(kind, reason)`` for one job of a completed release run attempt."""
-    conclusion = job.get("conclusion")
-    if conclusion not in FAILED:
-        return "ok", str(conclusion or job.get("status"))
-    if any(USER_CANCELLED.search(str(note.get("message") or "")) for note in annotations):
-        return "genuine", CANCELLED_BY_PERSON
-    failures = [
-        str(note.get("message") or "")
-        for note in annotations
-        if note.get("annotation_level") == "failure"
-    ]
-    for message in failures:
-        if any(pattern.search(message) for pattern in INFRASTRUCTURE):
-            return "infrastructure", message.splitlines()[0]
-    started = [
-        step for step in job.get("steps") or [] if step.get("conclusion") not in {None, "skipped"}
-    ]
-    # A user cancellation cancels the whole run, so a lone unstarted cancelled job
-    # in a failed run is one that no runner ever picked up.
-    if (
-        conclusion == "cancelled"
-        and not started
-        and not job.get("runner_name")
-        and run_conclusion == "failure"
-    ):
-        return "infrastructure", "cancelled before any step ran; no runner was assigned"
-    return "genuine", failures[0].splitlines()[0] if failures else f"job {conclusion}"
 
 
 def ineligible(run: dict[str, Any], repository: str) -> str | None:
@@ -117,8 +78,13 @@ def assess(
     annotations: dict[int, list[dict[str, Any]]],
     repository: str,
     now: datetime,
+    logs: dict[int, str] | None = None,
 ) -> Assessment:
-    """Decide whether the run's current attempt should be re-run, and when."""
+    """Decide whether the run's current attempt should be re-run, and when.
+
+    ``logs`` holds job logs for failed publish jobs whose annotations do not say why
+    publication stopped.
+    """
     problem = ineligible(run, repository)
     if problem:
         return Assessment("skip", problem)
@@ -127,26 +93,16 @@ def assess(
         for job in jobs
     ]
     failed = [verdict for verdict in verdicts if verdict.kind != "ok"]
-    unbuilt = {
-        match[1]
-        for verdict in failed
-        if verdict.kind == "infrastructure" and (match := VERSION.search(verdict.job))
-    }
     if any(verdict.reason == CANCELLED_BY_PERSON for verdict in failed):
         return Assessment("skip", f"run was {CANCELLED_BY_PERSON}", verdicts=verdicts)
-    conclusions = {job["name"]: job.get("conclusion") for job in jobs}
-    for verdict in failed:
-        match = PUBLISH_JOB.match(verdict.job)
-        # Publication always fails when a build of its version produced no files. A
-        # cancelled publish job was stopped by someone or something else, so never excuse it.
-        if (
-            verdict.kind == "genuine"
-            and match
-            and match[1] in unbuilt
-            and conclusions.get(verdict.job) == "failure"
-        ):
-            verdict.kind = "downstream"
-            verdict.reason = f"needs the v{match[1]} build files that were never produced"
+    unbuilt = {verdict.job for verdict in failed if verdict.kind == "infrastructure"}
+    logs = logs or {}
+    for job, verdict in zip(jobs, verdicts, strict=True):
+        if verdict.kind != "genuine" or not PUBLISH_JOB.match(verdict.job):
+            continue
+        excuse = publish_excuse(job, annotations.get(job["id"], []), logs.get(job["id"]), unbuilt)
+        if excuse:
+            verdict.kind, verdict.reason = "downstream", excuse
     if not failed:
         return Assessment("skip", "no failed jobs", verdicts=verdicts)
     genuine = [verdict.job for verdict in failed if verdict.kind == "genuine"]
@@ -204,6 +160,20 @@ class GitHub:
         output = self._api(f"actions/workflows/release.yml/runs?{query}", ".workflow_runs[]")
         return [json.loads(line) for line in output.splitlines() if line]
 
+    def log(self, job_id: int) -> str | None:
+        try:
+            return subprocess.check_output(
+                [
+                    "gh",
+                    "api",
+                    "--allow-escape-sequences",
+                    f"repos/{self.repository}/actions/jobs/{job_id}/logs",
+                ],
+                text=True,
+            )
+        except subprocess.CalledProcessError:
+            return None  # Expired or unavailable logs leave publication unexplained.
+
     def rerun_failed(self, run_id: int) -> None:
         subprocess.run(
             ["gh", "run", "rerun", str(run_id), "--failed", "--repo", self.repository], check=True
@@ -218,7 +188,15 @@ def evaluate(client: GitHub, run: dict[str, Any], now: datetime) -> Assessment:
     annotations = {
         job["id"]: client.annotations(job["id"]) for job in jobs if job.get("conclusion") in FAILED
     }
-    return assess(run, jobs, annotations, client.repository, now)
+    logs = {
+        job["id"]: client.log(job["id"])
+        for job in jobs
+        if needs_publish_evidence(job)
+        and not any(
+            "Missing build artifacts:" in str(n.get("message")) for n in annotations[job["id"]]
+        )
+    }
+    return assess(run, jobs, annotations, client.repository, now, logs)
 
 
 def process(

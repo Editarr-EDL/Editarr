@@ -14,6 +14,8 @@ from scripts.release_retry import assess, process
 
 FIXTURES = Path(__file__).parent / "fixtures/release_retry"
 REPOSITORY = "Editarr-EDL/Editarr"
+# The incident's publish job explains the missing macOS files only in its log.
+LOGS = {153423991502: (FIXTURES / "runner-not-acquired-publish.log").read_text()}
 
 
 def load(name):
@@ -33,10 +35,10 @@ def later(run, minutes):
 
 def test_unacquired_macos_runner_is_retried_after_backoff():
     run, jobs, annotations = load("runner-not-acquired")
-    soon = assess(run, jobs, annotations, REPOSITORY, later(run, 1))
+    soon = assess(run, jobs, annotations, REPOSITORY, later(run, 1), LOGS)
     assert soon.action == "wait"
     assert soon.wait_seconds == pytest.approx(4 * 60)
-    ready = assess(run, jobs, annotations, REPOSITORY, later(run, 5))
+    ready = assess(run, jobs, annotations, REPOSITORY, later(run, 5), LOGS)
     assert ready.action == "rerun"
     kinds = {verdict.job: verdict.kind for verdict in ready.verdicts if verdict.kind != "ok"}
     assert kinds == {
@@ -47,16 +49,16 @@ def test_unacquired_macos_runner_is_retried_after_backoff():
 
 def test_unstarted_cancelled_job_counts_as_runner_failure_without_annotation():
     run, jobs, _ = load("runner-not-acquired")
-    assert assess(run, jobs, {}, REPOSITORY, later(run, 5)).action == "rerun"
+    assert assess(run, jobs, {}, REPOSITORY, later(run, 5), LOGS).action == "rerun"
     run["conclusion"] = "cancelled"
-    assert assess(run, jobs, {}, REPOSITORY, later(run, 5)).action == "skip"
+    assert assess(run, jobs, {}, REPOSITORY, later(run, 5), LOGS).action == "skip"
 
 
 def test_genuine_build_failures_are_never_retried():
     run, jobs, annotations = load("build-failure")
     # This failed macOS build also carries GitHub's capacity notice, which is not a cause.
     assert any("capacity" in note["message"] for note in annotations[151359105171])
-    result = assess(run, jobs, annotations, REPOSITORY, later(run, 60))
+    result = assess(run, jobs, annotations, REPOSITORY, later(run, 60), LOGS)
     assert result.action == "skip"
     assert "Build macOS v0.1.25" in result.reason
     assert {v.kind for v in result.verdicts if v.kind != "ok"} == {"genuine"}
@@ -69,7 +71,7 @@ def test_genuine_failure_alongside_runner_failure_is_not_retried():
     annotations[linux["id"]] = [
         {"annotation_level": "failure", "message": "Process completed with exit code 2."}
     ]
-    assert assess(run, jobs, annotations, REPOSITORY, later(run, 60)).action == "skip"
+    assert assess(run, jobs, annotations, REPOSITORY, later(run, 60), LOGS).action == "skip"
 
 
 @pytest.mark.parametrize(
@@ -85,14 +87,14 @@ def test_lost_runner_during_a_started_job_is_retried(message):
     windows = next(job for job in jobs if job["name"].startswith("Build Windows"))
     windows["conclusion"] = "failure"
     annotations[windows["id"]] = [{"annotation_level": "failure", "message": message}]
-    assert assess(run, jobs, annotations, REPOSITORY, later(run, 5)).action == "rerun"
+    assert assess(run, jobs, annotations, REPOSITORY, later(run, 5), LOGS).action == "rerun"
 
 
 def test_publish_failure_is_only_excused_for_a_version_that_was_not_built():
     run, jobs, annotations = load("runner-not-acquired")
     publish = next(job for job in jobs if job["name"].startswith("Verify release files"))
     publish["name"] = "Verify release files v0.1.26"
-    assert assess(run, jobs, annotations, REPOSITORY, later(run, 5)).action == "skip"
+    assert assess(run, jobs, annotations, REPOSITORY, later(run, 5), LOGS).action == "skip"
 
 
 def test_cancelled_publish_job_is_never_excused():
@@ -101,7 +103,7 @@ def test_cancelled_publish_job_is_never_excused():
     publish["conclusion"] = "cancelled"
     annotations[publish["id"]] = []
     run["conclusion"] = "cancelled"
-    assert assess(run, jobs, annotations, REPOSITORY, later(run, 5)).action == "skip"
+    assert assess(run, jobs, annotations, REPOSITORY, later(run, 5), LOGS).action == "skip"
 
 
 def test_run_cancelled_by_a_person_is_never_retried():
@@ -113,7 +115,7 @@ def test_run_cancelled_by_a_person_is_never_retried():
         {"annotation_level": "failure", "message": "The operation was canceled."},
     ]
     run["conclusion"] = "cancelled"
-    result = assess(run, jobs, annotations, REPOSITORY, later(run, 5))
+    result = assess(run, jobs, annotations, REPOSITORY, later(run, 5), LOGS)
     assert (result.action, result.reason) == ("skip", "run was cancelled by a person")
 
 
@@ -121,10 +123,15 @@ def test_retries_are_bounded():
     run, jobs, annotations = load("runner-not-acquired")
     for attempt, minutes in enumerate(release_retry.BACKOFF_MINUTES, start=1):
         run["run_attempt"] = attempt
-        assert assess(run, jobs, annotations, REPOSITORY, later(run, minutes - 1)).action == "wait"
-        assert assess(run, jobs, annotations, REPOSITORY, later(run, minutes)).action == "rerun"
+        assert (
+            assess(run, jobs, annotations, REPOSITORY, later(run, minutes - 1), LOGS).action
+            == "wait"
+        )
+        assert (
+            assess(run, jobs, annotations, REPOSITORY, later(run, minutes), LOGS).action == "rerun"
+        )
     run["run_attempt"] = release_retry.MAX_ATTEMPTS
-    assert assess(run, jobs, annotations, REPOSITORY, later(run, 600)).action == "exhausted"
+    assert assess(run, jobs, annotations, REPOSITORY, later(run, 600), LOGS).action == "exhausted"
 
 
 @pytest.mark.parametrize(
@@ -141,7 +148,7 @@ def test_retries_are_bounded():
 def test_only_completed_main_push_release_runs_are_eligible(field, value):
     run, jobs, annotations = load("runner-not-acquired")
     run[field] = value
-    assert assess(run, jobs, annotations, REPOSITORY, later(run, 60)).action == "skip"
+    assert assess(run, jobs, annotations, REPOSITORY, later(run, 60), LOGS).action == "skip"
 
 
 class FakeGitHub:
@@ -152,6 +159,7 @@ class FakeGitHub:
         self.current, self.job_list, self.notes = load(fixture)
         self.reruns = []
         self.fail_rerun = False
+        self.logs_read = []
 
     def run(self, run_id):
         return copy.deepcopy(self.current)
@@ -161,6 +169,10 @@ class FakeGitHub:
 
     def annotations(self, job_id):
         return self.notes.get(job_id, [])
+
+    def log(self, job_id):
+        self.logs_read.append(job_id)
+        return LOGS.get(job_id)
 
     def rerun_failed(self, run_id):
         if self.fail_rerun:
@@ -235,3 +247,29 @@ def test_scan_reports_only_recently_exhausted_runs(monkeypatch, capsys):
     assert "::error title=Release retries exhausted::" in capsys.readouterr().out
     client.current["updated_at"] = (now - timedelta(hours=3)).isoformat()
     assert release_retry.main(["scan"]) == 0
+
+
+SCENARIOS = json.loads((FIXTURES / "scenarios.json").read_text())
+
+
+@pytest.mark.parametrize("name", sorted(SCENARIOS["cases"]))
+def test_failure_scenarios(name):
+    case = SCENARIOS["cases"][name]
+    run, jobs, annotations = load(SCENARIOS["base"])
+    job = next(job for job in jobs if job["name"].startswith(case["job"]))
+    job.update(case.get("update", {}), steps=case["steps"])
+    annotations[job["id"]] = case["annotations"]
+    logs = dict(LOGS)
+    if "log" in case:
+        logs[job["id"]] = case["log"]
+    result = assess(run, jobs, annotations, REPOSITORY, later(run, 5), logs)
+    verdict = next(verdict for verdict in result.verdicts if verdict.job == job["name"])
+    assert (result.action, verdict.kind) == (case["action"], case["kind"]), verdict.reason
+
+
+def test_incident_publish_job_is_excused_only_by_its_missing_files_log():
+    run, jobs, annotations = load("runner-not-acquired")
+    assert assess(run, jobs, annotations, REPOSITORY, later(run, 5), {}).action == "skip"
+    client = FakeGitHub("runner-not-acquired")
+    _, result = process(client, 1, wait=False, dry_run=True, clock=lambda: later(run, 5))
+    assert (result.action, client.logs_read) == ("rerun", [153423991502])

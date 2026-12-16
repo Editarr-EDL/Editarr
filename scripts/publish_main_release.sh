@@ -39,6 +39,10 @@ for platform in macos windows linux; do
 done
 if (( ${#missing[@]} )); then
   echo "Missing build artifacts: ${missing[*]}. Check the failed platform build jobs." >&2
+  # scripts/release_retry.py reads this annotation to tell missing builds from other failures.
+  if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
+    echo "::error title=Missing build artifacts::Missing build artifacts: ${missing[*]}."
+  fi
   for cause in ${causes[@]+"${causes[@]}"}; do
     echo "$cause" >&2
     if [[ "${GITHUB_ACTIONS:-}" == true ]]; then echo "::error title=Build files missing::$cause"; fi

@@ -45,9 +45,16 @@ handles these failures. When a release run for a push to `main` fails or is
 cancelled, `scripts/release_retry.py` reads the attempt's jobs and failure
 annotations. A job is a runner failure when GitHub reports that no runner
 acquired it, the runner lost communication with the server or shut down, or
-GitHub had an internal error running it. A job cancelled before any step ran
-and without a runner in a failed run also counts. A failed publishing job
-counts only when a build of its version had a runner failure. A run that a
+GitHub had an internal error running it. The job must have failed or been
+cancelled, not timed out. It must have no other failure annotation, such as a
+nonzero exit code. At most the step that was running when the runner was lost
+may have failed, with no later step running. A job cancelled before any step ran
+and without a runner in a failed run also counts. A failed publishing job is
+excused only when its upload step alone failed with the "Missing build
+artifacts" message, and every artifact it names comes from a build of its
+version that had a runner failure. The retry reads that message from the
+publishing job's annotation, or from its log for older runs. Checkout,
+download, provenance, and other upload failures count as genuine. A run that a
 person cancelled is never retried. If every failed job is a runner failure, the
 workflow waits 5, 20, or 60 minutes after attempts 1, 2, and 3, then runs
 `gh run rerun <run id> --failed`. Successful builds and their artifacts are
