@@ -29,9 +29,10 @@ for platform in macos windows linux; do
   result=$(build_result "$platform")
   label=${platform/macos/macOS}; label=${label/windows/Windows}; label=${label/linux/Linux}
   if [[ "$result" == cancelled ]]; then
-    causes+=("The $label build was cancelled before producing files, which usually means"\
-" no GitHub-hosted runner was available. The Editarr release retry workflow re-runs it"\
-" automatically; once its retries are exhausted, run: gh run rerun ${GITHUB_RUN_ID:-<run id>} --failed")
+    cause="The $label build was cancelled before producing files, which usually means"
+    cause+=" no GitHub-hosted runner was available. The Editarr release retry workflow re-runs it"
+    cause+=" automatically; once its retries are exhausted, run: gh run rerun ${GITHUB_RUN_ID:-<run id>} --failed"
+    causes+=("$cause")
   elif [[ -n "$result" ]]; then
     causes+=("The $label build job result was $result.")
   fi

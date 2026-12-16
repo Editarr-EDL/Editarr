@@ -25,6 +25,8 @@ MAX_ATTEMPTS = 4
 # Minutes to wait after attempt N completes before starting attempt N + 1.
 BACKOFF_MINUTES = (5, 20, 60)
 SCAN_HOURS = 24
+# Scans report exhaustion for attempts that completed this recently, covering a delayed tick.
+SCAN_REPORT_MINUTES = 60
 FAILED = {"failure", "cancelled", "timed_out", "startup_failure", "action_required"}
 INFRASTRUCTURE = tuple(
     re.compile(pattern, re.IGNORECASE)
@@ -37,6 +39,7 @@ INFRASTRUCTURE = tuple(
     )
 )
 USER_CANCELLED = re.compile(r"\bcancel+ed by\b", re.IGNORECASE)
+CANCELLED_BY_PERSON = "cancelled by a person"
 PUBLISH_JOB = re.compile(r"^Verify release files v(\d+\.\d+\.\d+)$")
 VERSION = re.compile(r"\bv(\d+\.\d+\.\d+)\b")
 
@@ -63,6 +66,8 @@ def classify_job(
     conclusion = job.get("conclusion")
     if conclusion not in FAILED:
         return "ok", str(conclusion or job.get("status"))
+    if any(USER_CANCELLED.search(str(note.get("message") or "")) for note in annotations):
+        return "genuine", CANCELLED_BY_PERSON
     failures = [
         str(note.get("message") or "")
         for note in annotations
@@ -71,8 +76,6 @@ def classify_job(
     for message in failures:
         if any(pattern.search(message) for pattern in INFRASTRUCTURE):
             return "infrastructure", message.splitlines()[0]
-    if any(USER_CANCELLED.search(str(note.get("message") or "")) for note in annotations):
-        return "genuine", "cancelled by a person"
     started = [
         step for step in job.get("steps") or [] if step.get("conclusion") not in {None, "skipped"}
     ]
@@ -103,6 +106,11 @@ def ineligible(run: dict[str, Any], repository: str) -> str | None:
     return None
 
 
+def completed_at(run: dict[str, Any]) -> datetime:
+    """Return when the run's latest attempt completed, from its ``updated_at`` time."""
+    return datetime.fromisoformat(run["updated_at"].replace("Z", "+00:00"))
+
+
 def assess(
     run: dict[str, Any],
     jobs: list[dict[str, Any]],
@@ -124,10 +132,19 @@ def assess(
         for verdict in failed
         if verdict.kind == "infrastructure" and (match := VERSION.search(verdict.job))
     }
+    if any(verdict.reason == CANCELLED_BY_PERSON for verdict in failed):
+        return Assessment("skip", f"run was {CANCELLED_BY_PERSON}", verdicts=verdicts)
+    conclusions = {job["name"]: job.get("conclusion") for job in jobs}
     for verdict in failed:
         match = PUBLISH_JOB.match(verdict.job)
-        # Publication always fails when a build of its version produced no files.
-        if verdict.kind == "genuine" and match and match[1] in unbuilt:
+        # Publication always fails when a build of its version produced no files. A
+        # cancelled publish job was stopped by someone or something else, so never excuse it.
+        if (
+            verdict.kind == "genuine"
+            and match
+            and match[1] in unbuilt
+            and conclusions.get(verdict.job) == "failure"
+        ):
             verdict.kind = "downstream"
             verdict.reason = f"needs the v{match[1]} build files that were never produced"
     if not failed:
@@ -144,8 +161,7 @@ def assess(
             f"runner failures persisted through {attempt} attempts; re-run failed jobs manually",
             verdicts=verdicts,
         )
-    completed = datetime.fromisoformat(run["updated_at"].replace("Z", "+00:00"))
-    ready = completed + timedelta(minutes=BACKOFF_MINUTES[attempt - 1])
+    ready = completed_at(run) + timedelta(minutes=BACKOFF_MINUTES[attempt - 1])
     wait = max(0.0, (ready - now).total_seconds())
     action = "wait" if wait else "rerun"
     reason = f"infrastructure failure; attempt {attempt + 1} of {MAX_ATTEMPTS}"
@@ -176,13 +192,15 @@ class GitHub:
         return [json.loads(line) for line in output.splitlines() if line]
 
     def recent_runs(self, since: datetime) -> list[dict[str, Any]]:
-        query = urllib.parse.urlencode({
-            "event": "push",
-            "branch": "main",
-            "status": "completed",
-            "created": f">={since.strftime('%Y-%m-%dT%H:%M:%SZ')}",
-            "per_page": 100,
-        })
+        query = urllib.parse.urlencode(
+            {
+                "event": "push",
+                "branch": "main",
+                "status": "completed",
+                "created": f">={since.strftime('%Y-%m-%dT%H:%M:%SZ')}",
+                "per_page": 100,
+            }
+        )
         output = self._api(f"actions/workflows/release.yml/runs?{query}", ".workflow_runs[]")
         return [json.loads(line) for line in output.splitlines() if line]
 
@@ -281,9 +299,13 @@ def main(argv: list[str] | None = None) -> int:
     if path := os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(path, "a", encoding="utf-8") as handle:
             handle.write(report)
-    # Scans revisit the same runs every tick, so only the per-run check reports exhaustion.
     exhausted = [run for run, assessment in results if assessment.action == "exhausted"]
-    if args.command != "run" or not exhausted:
+    if args.command == "scan":
+        # Scans revisit the same runs every tick, so only report recently completed attempts.
+        # Attempts re-run with GITHUB_TOKEN may not start a workflow_run check of their own.
+        recent = datetime.now(timezone.utc) - timedelta(minutes=SCAN_REPORT_MINUTES)
+        exhausted = [run for run in exhausted if completed_at(run) >= recent]
+    if not exhausted:
         return 0
     run = exhausted[0]
     print(

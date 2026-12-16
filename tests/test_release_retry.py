@@ -95,6 +95,28 @@ def test_publish_failure_is_only_excused_for_a_version_that_was_not_built():
     assert assess(run, jobs, annotations, REPOSITORY, later(run, 5)).action == "skip"
 
 
+def test_cancelled_publish_job_is_never_excused():
+    run, jobs, annotations = load("runner-not-acquired")
+    publish = next(job for job in jobs if job["name"].startswith("Verify release files"))
+    publish["conclusion"] = "cancelled"
+    annotations[publish["id"]] = []
+    run["conclusion"] = "cancelled"
+    assert assess(run, jobs, annotations, REPOSITORY, later(run, 5)).action == "skip"
+
+
+def test_run_cancelled_by_a_person_is_never_retried():
+    run, jobs, annotations = load("runner-not-acquired")
+    linux = next(job for job in jobs if job["name"].startswith("Build Linux"))
+    linux["conclusion"] = "cancelled"
+    annotations[linux["id"]] = [
+        {"annotation_level": "failure", "message": "The run was canceled by @someone."},
+        {"annotation_level": "failure", "message": "The operation was canceled."},
+    ]
+    run["conclusion"] = "cancelled"
+    result = assess(run, jobs, annotations, REPOSITORY, later(run, 5))
+    assert (result.action, result.reason) == ("skip", "run was cancelled by a person")
+
+
 def test_retries_are_bounded():
     run, jobs, annotations = load("runner-not-acquired")
     for attempt, minutes in enumerate(release_retry.BACKOFF_MINUTES, start=1):
@@ -193,7 +215,23 @@ def test_retry_workflow_follows_the_release_workflow_name():
 
 def test_dry_run_reports_without_rerunning():
     client = FakeGitHub("runner-not-acquired")
-    _, result = process(client, 1, wait=False, dry_run=True,
-                        clock=lambda: later(client.current, 10))
+    _, result = process(
+        client, 1, wait=False, dry_run=True, clock=lambda: later(client.current, 10)
+    )
     assert (result.action, client.reruns) == ("rerun", [])
     assert "dry run" in result.reason
+
+
+def test_scan_reports_only_recently_exhausted_runs(monkeypatch, capsys):
+    client = FakeGitHub("runner-not-acquired")
+    client.current["run_attempt"] = release_retry.MAX_ATTEMPTS
+    client.recent_runs = lambda since: [copy.deepcopy(client.current)]
+    monkeypatch.setattr(release_retry, "GitHub", lambda repository: client)
+    monkeypatch.setenv("GITHUB_REPOSITORY", REPOSITORY)
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    now = datetime.now(release_retry.timezone.utc)
+    client.current["updated_at"] = (now - timedelta(minutes=10)).isoformat()
+    assert release_retry.main(["scan"]) == 1
+    assert "::error title=Release retries exhausted::" in capsys.readouterr().out
+    client.current["updated_at"] = (now - timedelta(hours=3)).isoformat()
+    assert release_retry.main(["scan"]) == 0

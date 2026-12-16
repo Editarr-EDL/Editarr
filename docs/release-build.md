@@ -46,8 +46,9 @@ cancelled, `scripts/release_retry.py` reads the attempt's jobs and failure
 annotations. A job is a runner failure when GitHub reports that no runner
 acquired it, the runner lost communication with the server or shut down, or
 GitHub had an internal error running it. A job cancelled before any step ran
-and without a runner also counts. A publishing job counts only when a build of
-its version had a runner failure. If every failed job is a runner failure, the
+and without a runner in a failed run also counts. A failed publishing job
+counts only when a build of its version had a runner failure. A run that a
+person cancelled is never retried. If every failed job is a runner failure, the
 workflow waits 5, 20, or 60 minutes after attempts 1, 2, and 3, then runs
 `gh run rerun <run id> --failed`. Successful builds and their artifacts are
 reused, and publishing runs again. A run has at most 4 attempts. Build, test,
@@ -57,8 +58,9 @@ The workflow also scans release runs from the last 24 hours twice an hour.
 This catches attempts whose completion did not trigger it, such as reruns
 started with `GITHUB_TOKEN`. Each check writes a job summary with the
 classification of every failed job. When a run's completion check finds that
-the retries are used up, it fails with an error annotation; scans only report
-such runs in their summary.
+the retries are used up, it fails with an error annotation. Scans fail the
+same way for such runs whose last attempt completed within the past hour and
+otherwise only list them in their summary.
 
 The build stays on `macos-26` because the release needs Xcode 26 for its
 macOS 26.2 target. `macos-latest` uses the same runner pool and will later
