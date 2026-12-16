@@ -13,7 +13,6 @@ import json
 import os
 import subprocess
 import sys
-import time
 import urllib.parse
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -50,6 +49,9 @@ class Assessment:
     reason: str
     wait_seconds: float = 0
     verdicts: list[Verdict] = field(default_factory=list)
+    # The attempt these verdicts describe, so a re-run never acts on a newer attempt.
+    attempt: int | None = None
+    updated_at: str | None = None
 
 
 def ineligible(run: dict[str, Any], repository: str) -> str | None:
@@ -196,35 +198,55 @@ def evaluate(client: GitHub, run: dict[str, Any], now: datetime) -> Assessment:
             "Missing build artifacts:" in str(n.get("message")) for n in annotations[job["id"]]
         )
     }
-    return assess(run, jobs, annotations, client.repository, now, logs)
+    assessment = assess(run, jobs, annotations, client.repository, now, logs)
+    assessment.attempt, assessment.updated_at = run["run_attempt"], run.get("updated_at")
+    return assessment
+
+
+def attempt_changed(assessment: Assessment, latest: dict[str, Any]) -> str | None:
+    """Explain how the run moved on since it was assessed, or return ``None``."""
+    if latest.get("status") != "completed":
+        return f"run is now {latest.get('status')}"
+    if latest.get("run_attempt") != assessment.attempt:
+        return f"run is now on attempt {latest.get('run_attempt')}"
+    if latest.get("updated_at") != assessment.updated_at:
+        return "run was updated"
+    return None
 
 
 def process(
     client: GitHub,
     run_id: int,
     *,
-    wait: bool,
     dry_run: bool = False,
-    sleep: Callable[[float], None] = time.sleep,
     clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
 ) -> tuple[dict[str, Any], Assessment]:
-    """Assess one run and re-run its failed jobs when allowed, waiting for backoff if asked."""
+    """Assess one run and re-run its failed jobs when allowed.
+
+    Nothing sleeps here: a run still inside its backoff delay is left for a later scan.
+    The run is fetched again right before re-running, and the re-run happens only if
+    the assessed attempt is still the run's current, unchanged attempt.
+    """
     run = client.run(run_id)
     assessment = evaluate(client, run, clock())
-    if assessment.action == "wait" and wait:
-        sleep(assessment.wait_seconds)
-        run = client.run(run_id)
-        assessment = evaluate(client, run, clock())
-    if assessment.action == "rerun" and dry_run:
+    if assessment.action != "rerun":
+        return run, assessment
+    if dry_run:
         assessment.reason += " (dry run: not re-run)"
-    elif assessment.action == "rerun":
-        try:
-            client.rerun_failed(run_id)
-        except subprocess.CalledProcessError:
-            latest = client.run(run_id)
-            if latest.get("status") == "completed" and latest["run_attempt"] == run["run_attempt"]:
-                raise
-            assessment.reason += " (already re-run elsewhere)"
+        return run, assessment
+    if change := attempt_changed(assessment, client.run(run_id)):
+        assessment.action = "skip"
+        assessment.reason = (
+            f"attempt {assessment.attempt} changed while it was assessed ({change}); "
+            "a later check assesses the current attempt"
+        )
+        return run, assessment
+    try:
+        client.rerun_failed(run_id)
+    except subprocess.CalledProcessError:
+        if not attempt_changed(assessment, client.run(run_id)):
+            raise
+        assessment.reason += " (already re-run elsewhere)"
     return run, assessment
 
 
@@ -240,7 +262,8 @@ def summary(results: list[tuple[dict[str, Any], Assessment]]) -> str:
             "",
         ]
         if assessment.action == "wait":
-            lines += [f"Eligible in {round(assessment.wait_seconds / 60)} minutes.", ""]
+            minutes = round(assessment.wait_seconds / 60)
+            lines += [f"Eligible in {minutes} minutes; a scheduled scan re-runs it then.", ""]
         failed = [verdict for verdict in assessment.verdicts if verdict.kind != "ok"]
         if failed:
             lines += ["| Job | Classification | Evidence |", "| --- | --- | --- |"]
@@ -256,7 +279,6 @@ def main(argv: list[str] | None = None) -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     single = commands.add_parser("run", help="assess one completed release run")
     single.add_argument("run_id", type=int)
-    single.add_argument("--wait", action="store_true", help="sleep through the backoff delay")
     scan = commands.add_parser("scan", help="assess recent failed release runs on main")
     scan.add_argument("--hours", type=float, default=SCAN_HOURS)
     for command in (single, scan):
@@ -264,11 +286,11 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     client = GitHub(os.environ["GITHUB_REPOSITORY"])
     if args.command == "run":
-        results = [process(client, args.run_id, wait=args.wait, dry_run=args.dry_run)]
+        results = [process(client, args.run_id, dry_run=args.dry_run)]
     else:
         since = datetime.now(timezone.utc) - timedelta(hours=args.hours)
         results = [
-            process(client, run["id"], wait=False, dry_run=args.dry_run)
+            process(client, run["id"], dry_run=args.dry_run)
             for run in client.recent_runs(since)
             if run.get("conclusion") in {"failure", "cancelled"}
         ]

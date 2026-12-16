@@ -6,10 +6,10 @@ on:
   workflow_run:
     workflows: [Editarr release]
     types: [completed]
-  # Safety net for runs whose completion event did not start this workflow, such as
-  # attempts that this workflow re-ran with GITHUB_TOKEN.
+  # Re-runs runs whose backoff delay has passed, and covers attempts whose completion
+  # did not start this workflow, such as attempts re-run with GITHUB_TOKEN.
   schedule:
-    - cron: '23,53 * * * *'
+    - cron: '7,22,37,52 * * * *'
   workflow_dispatch:
 
 permissions: {}
@@ -25,13 +25,15 @@ jobs:
         && contains(fromJSON('["failure", "cancelled"]'), github.event.workflow_run.conclusion)
       )
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 15
     permissions:
       actions: write
       checks: read
       contents: read
+    # One group serializes every check so two never re-run the same run. A group keeps
+    # only one pending check and drops older pending ones; the next scan covers them.
     concurrency:
-      group: editarr-release-retry-${{ github.event.workflow_run.id || 'scan' }}
+      group: editarr-release-retry
       cancel-in-progress: false
     steps:
       # workflow_run and schedule always use the default branch's trusted script.
@@ -45,7 +47,7 @@ jobs:
           RUN_ID: ${{ github.event.workflow_run.id }}
         run: |
           if [[ -n "$RUN_ID" ]]; then
-            python3 -m scripts.release_retry run "$RUN_ID" --wait
+            python3 -m scripts.release_retry run "$RUN_ID"
           else
             python3 -m scripts.release_retry scan
           fi

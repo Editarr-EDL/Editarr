@@ -160,11 +160,14 @@ class FakeGitHub:
         self.reruns = []
         self.fail_rerun = False
         self.logs_read = []
+        # Simulates another check finishing a re-run while this one fetches details.
+        self.on_jobs = lambda: None
 
     def run(self, run_id):
         return copy.deepcopy(self.current)
 
     def jobs(self, run_id, attempt):
+        self.on_jobs()
         return copy.deepcopy(self.job_list)
 
     def annotations(self, job_id):
@@ -180,24 +183,32 @@ class FakeGitHub:
         self.reruns.append(run_id)
 
 
-def test_waiting_rechecks_the_run_before_rerunning():
+def test_backoff_never_sleeps_and_leaves_the_rerun_to_a_later_scan():
     client = FakeGitHub("runner-not-acquired")
-    now = [later(client.current, 1)]
-
-    def sleep(seconds):
-        now[0] += timedelta(seconds=seconds)
-
-    _, result = process(client, 1, wait=True, sleep=sleep, clock=lambda: now[0])
+    _, result = process(client, 1, clock=lambda: later(client.current, 1))
+    assert (result.action, client.reruns) == ("wait", [])
+    _, result = process(client, 1, clock=lambda: later(client.current, 5))
     assert (result.action, client.reruns) == ("rerun", [1])
 
-    client.reruns.clear()
-    now[0] = later(client.current, 1)
 
-    def manual_rerun(seconds):
-        client.current["status"] = "in_progress"
-
-    _, result = process(client, 1, wait=True, sleep=manual_rerun, clock=lambda: now[0])
+@pytest.mark.parametrize(
+    "newer",
+    [
+        # Another check re-ran it and the newer attempt already failed genuinely.
+        {"run_attempt": 2, "updated_at": "2026-12-16T14:05:00Z"},
+        # The newer attempt reached the attempt limit.
+        {"run_attempt": release_retry.MAX_ATTEMPTS, "updated_at": "2026-12-16T16:05:00Z"},
+        {"status": "queued"},
+        {"updated_at": "2026-12-16T12:50:00Z"},
+    ],
+)
+def test_stale_assessment_never_reruns_a_newer_attempt(newer):
+    client = FakeGitHub("runner-not-acquired")
+    client.on_jobs = lambda: client.current.update(newer)
+    _, result = process(client, 1, clock=lambda: later(client.current, 10))
     assert (result.action, client.reruns) == ("skip", [])
+    assert "changed while it was assessed" in result.reason
+    assert (result.attempt, result.updated_at) == (1, "2026-12-16T12:38:40Z")
 
 
 def test_rerun_race_with_another_retry_is_tolerated():
@@ -205,14 +216,14 @@ def test_rerun_race_with_another_retry_is_tolerated():
     client.fail_rerun = True
     clock = lambda: later(client.current, 10)  # noqa: E731
     with pytest.raises(subprocess.CalledProcessError):
-        process(client, 1, wait=False, clock=clock)
+        process(client, 1, clock=clock)
 
     def rerun_elsewhere(run_id):
         client.current["status"] = "queued"
         raise subprocess.CalledProcessError(1, ["gh", "run", "rerun"])
 
     client.rerun_failed = rerun_elsewhere
-    _, result = process(client, 1, wait=False, clock=clock)
+    _, result = process(client, 1, clock=clock)
     assert "already re-run" in result.reason
 
 
@@ -227,9 +238,7 @@ def test_retry_workflow_follows_the_release_workflow_name():
 
 def test_dry_run_reports_without_rerunning():
     client = FakeGitHub("runner-not-acquired")
-    _, result = process(
-        client, 1, wait=False, dry_run=True, clock=lambda: later(client.current, 10)
-    )
+    _, result = process(client, 1, dry_run=True, clock=lambda: later(client.current, 10))
     assert (result.action, client.reruns) == ("rerun", [])
     assert "dry run" in result.reason
 
@@ -271,5 +280,5 @@ def test_incident_publish_job_is_excused_only_by_its_missing_files_log():
     run, jobs, annotations = load("runner-not-acquired")
     assert assess(run, jobs, annotations, REPOSITORY, later(run, 5), {}).action == "skip"
     client = FakeGitHub("runner-not-acquired")
-    _, result = process(client, 1, wait=False, dry_run=True, clock=lambda: later(run, 5))
+    _, result = process(client, 1, dry_run=True, clock=lambda: later(run, 5))
     assert (result.action, client.logs_read) == ("rerun", [153423991502])

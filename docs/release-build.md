@@ -56,14 +56,20 @@ version that had a runner failure. The retry reads that message from the
 publishing job's annotation, or from its log for older runs. Checkout,
 download, provenance, and other upload failures count as genuine. A run that a
 person cancelled is never retried. If every failed job is a runner failure, the
-workflow waits 5, 20, or 60 minutes after attempts 1, 2, and 3, then runs
-`gh run rerun <run id> --failed`. Successful builds and their artifacts are
-reused, and publishing runs again. A run has at most 4 attempts. Build, test,
-verification, and timeout failures are never retried.
+run becomes eligible 5, 20, or 60 minutes after attempts 1, 2, and 3 complete,
+and a check then runs `gh run rerun <run id> --failed`. Successful builds and
+their artifacts are reused, and publishing runs again. A run has at most 4
+attempts. Build, test, verification, and timeout failures are never retried.
 
-The workflow also scans release runs from the last 24 hours twice an hour.
-This catches attempts whose completion did not trigger it, such as reruns
-started with `GITHUB_TOKEN`. Each check writes a job summary with the
+The workflow also scans release runs from the last 24 hours every 15 minutes.
+No check sleeps: a check that finds a run still inside its delay leaves it, and
+the first scan after the delay re-runs it. Scans also catch attempts whose
+completion did not trigger the workflow, such as reruns started with
+`GITHUB_TOKEN`. All checks share one concurrency group, so two never act on a
+run at once. GitHub keeps only one pending check in a group and drops older
+pending ones, which the next scan covers. Each check records the attempt and
+update time it assessed, fetches the run again just before re-running it, and
+skips it if the attempt changed. Each check writes a job summary with the
 classification of every failed job. When a run's completion check finds that
 the retries are used up, it fails with an error annotation. Scans fail the
 same way for such runs whose last attempt completed within the past hour and
