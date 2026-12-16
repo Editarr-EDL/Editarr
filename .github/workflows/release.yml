@@ -28,6 +28,7 @@ jobs:
           printf 'matrix=%s\n' "$matrix" >> "$GITHUB_OUTPUT"
           printf 'has-releases=%s\n' "$(jq -r '.include | length > 0' <<< "$matrix")" >> "$GITHUB_OUTPUT"
 
+  # release-retry.yml matches the version in build job names and the publish job name.
   build:
     name: Build macOS v${{ matrix.version }}
     needs: plan
@@ -35,6 +36,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    # The build needs Xcode 26 for the macOS 26.2 target. macos-latest shares this
+    # runner pool and will move to newer images, macos-26-xlarge is a paid larger
+    # runner, and runs-on cannot fall back between labels. release-retry.yml re-runs
+    # this job when no runner picks it up.
     runs-on: macos-26
     timeout-minutes: 180
     env:
@@ -138,6 +143,9 @@ jobs:
     env:
       REVISION: ${{ matrix.revision }}
       VERSION: ${{ matrix.version }}
+      EDITARR_BUILD_RESULTS: >-
+        macos=${{ needs.build.result }} windows=${{ needs.windows.result }}
+        linux=${{ needs.linux.result }}
     steps:
       - uses: actions/checkout@v6
         with:

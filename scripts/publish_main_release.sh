@@ -13,12 +13,35 @@ tag="v$version"
 [[ "$mode" == "" || "$mode" == --verify-only ]]
 [[ -s "$notes" ]]
 
+# EDITARR_BUILD_RESULTS optionally holds the build job results, e.g. "macos=cancelled".
+build_result() {
+  local entry
+  for entry in ${EDITARR_BUILD_RESULTS:-}; do
+    if [[ "$entry" == "$1="* ]]; then echo "${entry#*=}"; return; fi
+  done
+}
+
 missing=()
+causes=()
 for platform in macos windows linux; do
-  [[ -d "$distribution/editarr-$tag-$platform" ]] || missing+=("editarr-$tag-$platform")
+  [[ -d "$distribution/editarr-$tag-$platform" ]] && continue
+  missing+=("editarr-$tag-$platform")
+  result=$(build_result "$platform")
+  label=${platform/macos/macOS}; label=${label/windows/Windows}; label=${label/linux/Linux}
+  if [[ "$result" == cancelled ]]; then
+    causes+=("The $label build was cancelled before producing files, which usually means"\
+" no GitHub-hosted runner was available. The Editarr release retry workflow re-runs it"\
+" automatically; once its retries are exhausted, run: gh run rerun ${GITHUB_RUN_ID:-<run id>} --failed")
+  elif [[ -n "$result" ]]; then
+    causes+=("The $label build job result was $result.")
+  fi
 done
 if (( ${#missing[@]} )); then
   echo "Missing build artifacts: ${missing[*]}. Check the failed platform build jobs." >&2
+  for cause in ${causes[@]+"${causes[@]}"}; do
+    echo "$cause" >&2
+    if [[ "${GITHUB_ACTIONS:-}" == true ]]; then echo "::error title=Build files missing::$cause"; fi
+  done
   exit 1
 fi
 

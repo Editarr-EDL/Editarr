@@ -1,0 +1,51 @@
+name: Editarr release retry
+
+# Re-runs failed jobs of an Editarr release run on main when GitHub's hosted runners,
+# not the build, caused the failure. See docs/release-build.md.
+on:
+  workflow_run:
+    workflows: [Editarr release]
+    types: [completed]
+  # Safety net for runs whose completion event did not start this workflow, such as
+  # attempts that this workflow re-ran with GITHUB_TOKEN.
+  schedule:
+    - cron: '23,53 * * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  retry:
+    name: Retry runner failures
+    if: >-
+      github.event_name != 'workflow_run' || (
+        github.event.workflow_run.event == 'push'
+        && github.event.workflow_run.head_branch == 'main'
+        && github.event.workflow_run.head_repository.full_name == github.repository
+        && contains(fromJSON('["failure", "cancelled"]'), github.event.workflow_run.conclusion)
+      )
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      actions: write
+      checks: read
+      contents: read
+    concurrency:
+      group: editarr-release-retry-${{ github.event.workflow_run.id || 'scan' }}
+      cancel-in-progress: false
+    steps:
+      # workflow_run and schedule always use the default branch's trusted script.
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts
+      - name: Re-run release jobs that no runner completed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: |
+          if [[ -n "$RUN_ID" ]]; then
+            python3 -m scripts.release_retry run "$RUN_ID" --wait
+          else
+            python3 -m scripts.release_retry scan
+          fi

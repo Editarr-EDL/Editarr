@@ -209,6 +209,21 @@ def test_missing_platform_artifacts_are_named(publisher):
     assert not state.with_suffix(".log").exists()
 
 
+def test_missing_artifact_from_a_cancelled_build_points_to_runner_capacity(
+    publisher, monkeypatch
+):
+    publish, _, _, _, distribution = publisher
+    shutil.rmtree(distribution / f"editarr-{TAG}-macos")
+    monkeypatch.setenv("EDITARR_BUILD_RESULTS", "macos=cancelled windows=success linux=success")
+    monkeypatch.setenv("GITHUB_RUN_ID", "49794669004")
+    result = publish()
+    assert result.returncode != 0
+    assert "macOS build was cancelled" in result.stderr
+    assert "no GitHub-hosted runner was available" in result.stderr
+    assert "gh run rerun 49794669004 --failed" in result.stderr
+    assert "Windows" not in result.stderr
+
+
 @pytest.mark.parametrize(("platform", "damage"), [("windows", "digest"), ("linux", "provenance")])
 def test_alpha_asset_must_match_the_verified_build(publisher, platform, damage):
     publish, repo, _, state, distribution = publisher

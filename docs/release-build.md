@@ -32,6 +32,56 @@ source and notice archives from Editarr v0.1.2 as checksum-pinned inputs.
 Update those inputs and the platform recipes when changing the corresponding
 pinned toolchain or source dependencies.
 
+### Automatic retries and manual recovery
+
+GitHub sometimes has no hosted runner for a job. The Apple Silicon `macos-26`
+pool is the usual case: the job is cancelled after about 15 minutes without
+running a step, with the annotation "The job was not acquired by Runner of type
+hosted even after multiple attempts". The publishing job then reports the
+missing macOS files and says that the build was cancelled.
+
+The **Editarr release retry** workflow (`.github/workflows/release-retry.yml`)
+handles these failures. When a release run for a push to `main` fails or is
+cancelled, `scripts/release_retry.py` reads the attempt's jobs and failure
+annotations. A job is a runner failure when GitHub reports that no runner
+acquired it, the runner lost communication with the server or shut down, or
+GitHub had an internal error running it. A job cancelled before any step ran
+and without a runner also counts. A publishing job counts only when a build of
+its version had a runner failure. If every failed job is a runner failure, the
+workflow waits 5, 20, or 60 minutes after attempts 1, 2, and 3, then runs
+`gh run rerun <run id> --failed`. Successful builds and their artifacts are
+reused, and publishing runs again. A run has at most 4 attempts. Build, test,
+verification, and timeout failures are never retried.
+
+The workflow also scans release runs from the last 24 hours twice an hour.
+This catches attempts whose completion did not trigger it, such as reruns
+started with `GITHUB_TOKEN`. Each check writes a job summary with the
+classification of every failed job. When a run's completion check finds that
+the retries are used up, it fails with an error annotation; scans only report
+such runs in their summary.
+
+The build stays on `macos-26` because the release needs Xcode 26 for its
+macOS 26.2 target. `macos-latest` uses the same runner pool and will later
+move to a newer image. `macos-26-xlarge` is a paid larger runner, and
+`runs-on` cannot fall back from one label to another.
+
+To recover by hand after the automatic retries end, or after fixing a genuine
+failure outside the workflow, re-run the failed jobs:
+
+```console
+gh run rerun <run id> --failed
+```
+
+To check a run's classification without re-running it:
+
+```console
+GITHUB_REPOSITORY=Editarr-EDL/Editarr python3 -m scripts.release_retry run <run id> --dry-run
+```
+
+Publishing is safe to repeat. The release commit is deterministic, an
+existing tag must point to it, a draft's files are replaced, and a published
+release is only checked again.
+
 ## Developer wheel
 
 Editarr's production wheel includes the Vite output under `scanner/frontend`. A
