@@ -32,6 +32,71 @@ source and notice archives from Editarr v0.1.2 as checksum-pinned inputs.
 Update those inputs and the platform recipes when changing the corresponding
 pinned toolchain or source dependencies.
 
+### Automatic retries and manual recovery
+
+GitHub sometimes has no hosted runner for a job. The Apple Silicon `macos-26`
+pool is the usual case: the job is cancelled after about 15 minutes without
+running a step, with the annotation "The job was not acquired by Runner of type
+hosted even after multiple attempts". The publishing job then reports the
+missing macOS files and says that the build was cancelled.
+
+The **Editarr release retry** workflow (`.github/workflows/release-retry.yml`)
+handles these failures. When a release run for a push to `main` fails or is
+cancelled, `scripts/release_retry.py` reads the attempt's jobs and failure
+annotations. A job is a runner failure when GitHub reports that no runner
+acquired it, the runner lost communication with the server or shut down, or
+GitHub had an internal error running it. The job must have failed or been
+cancelled, not timed out. It must have no other failure annotation, such as a
+nonzero exit code. At most the step that was running when the runner was lost
+may have failed, with no later step running. A job cancelled before any step ran
+and without a runner in a failed run also counts. A failed publishing job is
+excused only when its upload step alone failed with the "Missing build
+artifacts" message, and every artifact it names comes from a build of its
+version that had a runner failure. The retry reads that message from the
+publishing job's annotation, or from its log for older runs. Checkout,
+download, provenance, and other upload failures count as genuine. A run that a
+person cancelled is never retried. If every failed job is a runner failure, the
+run becomes eligible 5, 20, or 60 minutes after attempts 1, 2, and 3 complete,
+and a check then runs `gh run rerun <run id> --failed`. Successful builds and
+their artifacts are reused, and publishing runs again. A run has at most 4
+attempts. Build, test, verification, and timeout failures are never retried.
+
+The workflow also scans release runs from the last 24 hours every 15 minutes.
+No check sleeps: a check that finds a run still inside its delay leaves it, and
+the first scan after the delay re-runs it. Scans also catch attempts whose
+completion did not trigger the workflow, such as reruns started with
+`GITHUB_TOKEN`. All checks share one concurrency group, so two never act on a
+run at once. GitHub keeps only one pending check in a group and drops older
+pending ones, which the next scan covers. Each check records the attempt and
+update time it assessed, fetches the run again just before re-running it, and
+skips it if the attempt changed. Each check writes a job summary with the
+classification of every failed job. When a run's completion check finds that
+the retries are used up, it fails with an error annotation. Scans fail the
+same way for such runs whose last attempt completed within the past hour and
+otherwise only list them in their summary.
+
+The build stays on `macos-26` because the release needs Xcode 26 for its
+macOS 26.2 target. `macos-latest` uses the same runner pool and will later
+move to a newer image. `macos-26-xlarge` is a paid larger runner, and
+`runs-on` cannot fall back from one label to another.
+
+To recover by hand after the automatic retries end, or after fixing a genuine
+failure outside the workflow, re-run the failed jobs:
+
+```console
+gh run rerun <run id> --failed
+```
+
+To check a run's classification without re-running it:
+
+```console
+GITHUB_REPOSITORY=Editarr-EDL/Editarr python3 -m scripts.release_retry run <run id> --dry-run
+```
+
+Publishing is safe to repeat. The release commit is deterministic, an
+existing tag must point to it, a draft's files are replaced, and a published
+release is only checked again.
+
 ## Developer wheel
 
 Editarr's production wheel includes the Vite output under `scanner/frontend`. A

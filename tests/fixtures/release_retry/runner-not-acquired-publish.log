@@ -1,0 +1,12 @@
+2026-12-16T12:38:38.2897816Z ##[group]Run bash scripts/publish_main_release.sh "$VERSION" "$RELEASE_COMMIT" \
+2026-12-16T12:38:38.2898382Z bash scripts/publish_main_release.sh "$VERSION" "$RELEASE_COMMIT" \
+2026-12-16T12:38:38.2898821Z   "$RUNNER_TEMP/distribution" "$RUNNER_TEMP/release-notes.md"
+2026-12-16T12:38:38.2926757Z shell: /usr/bin/bash -e {0}
+2026-12-16T12:38:38.2927151Z env:
+2026-12-16T12:38:38.2927427Z   REVISION: aa91e131a980ecf8a14e3d82adf8251c364ec91d
+2026-12-16T12:38:38.2927760Z   VERSION: 0.1.27
+2026-12-16T12:38:38.2928060Z   RELEASE_COMMIT: c0cc60c6beb3d7e1bd17ac1067677be4567f068b
+2026-12-16T12:38:38.2930182Z   GH_TOKEN: ***
+2026-12-16T12:38:38.2930457Z ##[endgroup]
+2026-12-16T12:38:38.2985274Z Missing build artifacts: editarr-v0.1.27-macos. Check the failed platform build jobs.
+2026-12-16T12:38:38.2995073Z ##[error]Process completed with exit code 1.
