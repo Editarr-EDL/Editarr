@@ -12,6 +12,8 @@ from scanner.security.auth_origin import OriginParseError, PublicOrigin, parse_p
 
 _PATH_SEGMENT = re.compile(r"[A-Za-z0-9._~-]+\Z")
 DEFAULT_LISTENING_PORT = 3348
+LOOPBACK_HOST = "127.0.0.1"
+ALL_INTERFACES_HOST = "0.0.0.0"
 
 
 class DeploymentConfigurationError(ValueError):
@@ -48,6 +50,7 @@ class DeploymentOverrides:
 
     base_url: str | None = None
     port: int | None = None
+    network_access: bool | None = None
     cookie_scope: CookieScope = CookieScope()
 
 
@@ -65,6 +68,8 @@ class DeploymentSnapshot:
     cookie_secure: bool
     session_not_before: datetime | None
     legacy_cookie_paths: tuple[str, ...]
+    bind_host: str = LOOPBACK_HOST
+    bind_host_source: Literal["cli", "saved", "default"] = "default"
 
 
 def parse_base_url(value: str) -> ParsedBaseURL:

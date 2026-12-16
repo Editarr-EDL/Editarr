@@ -22,6 +22,7 @@ import { serverHeatCells } from "./heat-cells";
 import { RuleList, type RuleCardEntry } from "./rule-list";
 import { changeCount, SaveBar } from "./save-bar";
 import { SeverityHeatMap } from "./severity-heat-map";
+import { randomUuid } from "../../shared/random-uuid";
 
 function cloneSettings(settings: FilterDefaultsSettings): FilterDefaultsSettings {
   return structuredClone(settings);
@@ -131,7 +132,7 @@ export function DefaultFilters() {
   const entries: RuleCardEntry[] = draft.selection_rules.map((rule, index) => ({
     rule,
     onChange: patch => updateRule(rule.id, patch),
-    onDuplicate: () => setRules([...draft.selection_rules.slice(0, index + 1), { ...rule, id: globalThis.crypto.randomUUID() }, ...draft.selection_rules.slice(index + 1)]),
+    onDuplicate: () => setRules([...draft.selection_rules.slice(0, index + 1), { ...rule, id: randomUuid() }, ...draft.selection_rules.slice(index + 1)]),
     onDelete: () => setRules(draft.selection_rules.filter(item => item.id !== rule.id)),
   }));
 

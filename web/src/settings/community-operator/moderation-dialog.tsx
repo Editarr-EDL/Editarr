@@ -7,6 +7,7 @@ import { reasonText } from "../../api/api-community-operator-checks";
 import { OperatorAccessError } from "./runtime";
 import { actionImpacts, actionLabel, commandsFor, parseResource, type OperatorActionKind } from "./moderation-commands";
 import { ActionExtras, extrasFor, type ExtrasDraft } from "./action-extras";
+import { randomUuid } from "../../shared/random-uuid";
 
 export interface ModerationTarget { kind: OperatorResource; targetId: string; contributorId?: string }
 export interface ModerationStart { revision?: number; extras?: ExtrasDraft }
@@ -64,7 +65,7 @@ export function useModeration({ onAccessFailure, onApplied }: { onAccessFailure:
     if (!review || lock.current || (!review.intent && (!reasonText(reason) || !extrasFor(review.command, extras)))) return;
     lock.current = true; setBusy(true); setMessage("");
     const { kind, targetId, contributorId } = parseResource(review.snapshot.resource);
-    const actionId = crypto.randomUUID();
+    const actionId = randomUuid();
     const intent = review.intent ?? (review.command === "recompute"
       ? { version: 1 as const, actionId, versionIds: [targetId], reason }
       : { version: 1 as const, actionId, command: review.command, resource: kind, targetId,

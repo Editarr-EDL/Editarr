@@ -185,7 +185,15 @@ def _bind(directory, payload):
 def test_the_empty_installation_keeps_its_own_binding(tmp_path, target_bound):
     _archive, target = _fixture(tmp_path)
     source = tmp_path / "source"
-    _bind(source, {"version": 1, "base_url": "https://source.example/editarr", "port": 9443})
+    _bind(
+        source,
+        {
+            "version": 1,
+            "base_url": "https://source.example/editarr",
+            "port": 9443,
+            "network_access": True,
+        },
+    )
     archive = tmp_path / "bound.backup"
     export_backup(source / "scanner.db", source, archive)
     own = _bind(target, {"version": 1, "port": 9201}) if target_bound else None

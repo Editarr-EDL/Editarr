@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { cancelCommunityProfileUpdate, renameCommunityProfile } from "../../api/api-community";
 import type { CommunityConnection, CommunityRequest } from "../../api/api-community";
 import { useCan } from "../../auth/auth-gate";
+import { randomUuid } from "../../shared/random-uuid";
 
 type Run = (operation: (options?: CommunityRequest) => Promise<CommunityConnection>, current?: boolean) => Promise<void>;
 
@@ -21,7 +22,7 @@ export function CommunityProfileEditor({ connection, busy, verified, run, mayEdi
   if (!profile) return null;
 
   async function save() {
-    const operation = pending ?? intent.current ?? { display_name: name, operation_id: crypto.randomUUID() };
+    const operation = pending ?? intent.current ?? { display_name: name, operation_id: randomUuid() };
     intent.current = operation;
     await run((options) => renameCommunityProfile(operation.display_name, operation.operation_id, options), true);
   }

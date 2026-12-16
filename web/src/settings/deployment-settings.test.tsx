@@ -26,11 +26,14 @@ function deploymentConfiguration(overrides: Record<string, unknown> = {}) {
     base_url_source: "environment",
     port_source: "default",
     cli_port_override: null,
+    bind_host: "127.0.0.1",
+    bind_host_source: "default",
+    network_urls: [],
   };
   return {
     active,
     next_start: active,
-    saved: { base_url: null, port: null },
+    saved: { base_url: null, port: null, network_access: null },
     restart_required: false,
     restart: {
       supported: false,
@@ -178,6 +181,90 @@ describe("deployment settings", () => {
     expect(screen.getByText(/Base URL has no saved override/)).toBeVisible();
     const put = fetchMock.mock.calls.find(([input, init]) => new URL(String(input), "http://editarr.test").pathname === "/api/settings/deployment" && init?.method === "PUT");
     expect(new Headers(put?.[1]?.headers).get("X-CSRF-Token")).toBe("A".repeat(43));
+  });
+
+  it("saves network access for the next start and shows the pending listening address", async () => {
+    const local = {
+      ...deploymentConfiguration().active,
+      base_url: "http://localhost:3348",
+      public_origin: "http://localhost:3348",
+      prefix: "/",
+      listening_port: 3348,
+      base_url_source: "local_default",
+    };
+    const initial = deploymentConfiguration({ active: local, next_start: local });
+    const pending = deploymentConfiguration({
+      active: local,
+      next_start: { ...local, bind_host: "0.0.0.0", bind_host_source: "saved", network_urls: ["http://192.168.1.20:3348/"] },
+      saved: { base_url: null, port: null, network_access: true },
+      restart_required: true,
+    });
+    const fetchMock = installApi(initial, (request) => {
+      expect(request).toEqual({ network_access: true });
+      return json(pending);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    renderAuthenticatedApp();
+
+    const toggle = await screen.findByRole("checkbox", { name: /Allow access from other devices/ });
+    expect(toggle).not.toBeChecked();
+    fireEvent.click(toggle);
+    fireEvent.click(screen.getByRole("button", { name: "Save deployment settings" }));
+
+    expect(await screen.findByText(/Deployment settings saved. Restart Editarr/)).toBeVisible();
+    expect(toggle).toBeChecked();
+    expect(screen.getByText(/Traffic, including sign-in, is unencrypted HTTP/)).toBeVisible();
+    expect(screen.getByRole("link", { name: "http://192.168.1.20:3348/" })).toHaveAttribute("href", "http://192.168.1.20:3348/");
+    expect(screen.getByText(/After restart, other devices on this network can open/)).toBeVisible();
+    fireEvent.click(screen.getByText("Connection details", { exact: true }));
+    expect(within(screen.getByRole("region", { name: "Active connection" })).getByText("This computer only (127.0.0.1)")).toBeVisible();
+    expect(within(screen.getByRole("region", { name: "Next connection" })).getByText("All network interfaces (0.0.0.0)")).toBeVisible();
+  });
+
+  it("labels a LAN address for a pending port change as available after restart", async () => {
+    const local = {
+      ...deploymentConfiguration().active,
+      base_url: "http://localhost:3348",
+      public_origin: "http://localhost:3348",
+      prefix: "/",
+      listening_port: 3348,
+      base_url_source: "local_default",
+      bind_host: "0.0.0.0",
+      bind_host_source: "saved",
+      network_urls: ["http://192.168.1.20:3348/"],
+    };
+    const next = {
+      ...local,
+      base_url: "http://localhost:9001",
+      public_origin: "http://localhost:9001",
+      listening_port: 9001,
+      network_urls: ["http://192.168.1.20:9001/"],
+    };
+    vi.stubGlobal("fetch", installApi(deploymentConfiguration({
+      active: local,
+      next_start: next,
+      saved: { base_url: null, port: 9001, network_access: true },
+      restart_required: true,
+    })));
+    renderAuthenticatedApp();
+
+    expect(await screen.findByText(/After restart, other devices on this network can open/)).toBeVisible();
+    expect(screen.getByRole("link", { name: "http://192.168.1.20:9001/" })).toBeVisible();
+  });
+
+  it("keeps the public Base URL notice for a loopback reverse-proxy port change", async () => {
+    const active = { ...deploymentConfiguration().active, base_url_source: "saved" };
+    const next = { ...active, listening_port: 9001 };
+    vi.stubGlobal("fetch", installApi(deploymentConfiguration({
+      active,
+      next_start: next,
+      saved: { base_url: active.base_url, port: 9001, network_access: null },
+      restart_required: true,
+    })));
+    renderAuthenticatedApp();
+
+    expect(await screen.findByText("After restart, other devices open Editarr at its Base URL: https://editarr.example.com/editarr")).toBeVisible();
+    expect(screen.queryByText(/only this computer can open Editarr/)).not.toBeInTheDocument();
   });
 
   it("lets an operator explicitly persist the displayed seed without changing its text", async () => {

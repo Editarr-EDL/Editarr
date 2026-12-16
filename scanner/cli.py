@@ -97,7 +97,11 @@ def _add_password_input(parser: argparse.ArgumentParser) -> None:
 def _build_parser() -> argparse.ArgumentParser:
     """Define the supported command groups and their command-line arguments."""
     parser = argparse.ArgumentParser(description="Editarr — Jellyfin-backed media editing service")
-    parser.add_argument("--host", default="127.0.0.1", help="Address to bind")
+    parser.add_argument(
+        "--host",
+        default=None,
+        help="Address to bind (overrides the saved network-access setting; default 127.0.0.1)",
+    )
     parser.add_argument(
         "--data-dir",
         help="Absolute durable-data directory (overrides EDITARR_DATA_DIR for this launch)",
@@ -256,7 +260,7 @@ def resolve_server_launch_context(
         auth_cookie_secure_overridden=configuration.is_environment_override("auth_cookie_secure"),
     )
     return ServerLaunchContext(
-        host=args.host,
+        host=snapshot.bind_host,
         cli_port_override=args.port,
         api_only=args.api_only,
         snapshot=snapshot,

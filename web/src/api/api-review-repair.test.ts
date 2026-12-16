@@ -29,3 +29,8 @@ it("posts to the recover repair endpoint and returns its summary", async () => {
   expect(await recoverSavedReview("review/1")).toEqual(summary);
   expect(fetchMock).toHaveBeenCalledWith(`/api/reviews/review%2F1/repair/recover`, expect.objectContaining({ method: "POST", credentials: "same-origin" }));
 });
+it("names the first failing field of a request-validation list", async () => {
+  const detail = [{ type: "value_error", loc: ["body", "new_manual_filters", 0, "id"], msg: "Value error, badly formed hexadecimal UUID string" }];
+  const error = await responseError(new Response(JSON.stringify({ detail }), { status: 422 }), "Unable to save saved review");
+  expect(error).toMatchObject({ status: 422, message: "Unable to save saved review (new_manual_filters.0.id: Value error, badly formed hexadecimal UUID string)" });
+});

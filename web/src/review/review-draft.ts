@@ -14,6 +14,7 @@ import type {
 import type { CreditsAcceptanceResult } from "../api/api-credits-types";
 import type { ManualFilterDraft } from "./review-manual-draft";
 import { FALLBACK_REVIEW_AUDIO_PADDING_SECONDS } from "./review-audio-padding";
+import { randomUuid } from "../shared/random-uuid";
 
 interface ReviewContent {
   name: string;
@@ -75,7 +76,7 @@ function contentState(draft: ReviewContent): string {
 }
 
 function stableId(): string {
-  return globalThis.crypto?.randomUUID?.() ?? `draft-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  return randomUuid();
 }
 
 function filterBases(filters: ReviewFilter[], baseFilters?: ReviewFilter[]): ReviewContent["filterBases"] {

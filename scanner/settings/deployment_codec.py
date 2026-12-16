@@ -19,7 +19,13 @@ _VERSION = 1
 
 def _decode_overrides(raw: object) -> DeploymentOverrides:
     """Validate persisted deployment overrides before applying them."""
-    if not isinstance(raw, dict) or set(raw) - {"version", "base_url", "port", "cookie_scope"}:
+    if not isinstance(raw, dict) or set(raw) - {
+        "version",
+        "base_url",
+        "port",
+        "network_access",
+        "cookie_scope",
+    }:
         raise DeploymentConfigurationError("deployment configuration has an invalid schema")
     if raw.get("version") != _VERSION:
         raise DeploymentConfigurationError("deployment configuration has an unsupported version")
@@ -33,9 +39,20 @@ def _decode_overrides(raw: object) -> DeploymentOverrides:
         raise DeploymentConfigurationError("deployment configuration port must be an integer")
     if port is not None:
         port = validate_port(port)
+    # Absent in files written before this setting existed; that means "off".
+    network_access = raw.get("network_access")
+    if "network_access" in raw and not isinstance(network_access, bool):
+        raise DeploymentConfigurationError(
+            "deployment configuration network_access must be boolean"
+        )
     cookie_scope_raw = raw.get("cookie_scope")
     cookie_scope = _decode_cookie_scope(cookie_scope_raw)
-    return DeploymentOverrides(base_url=base_url, port=port, cookie_scope=cookie_scope)
+    return DeploymentOverrides(
+        base_url=base_url,
+        port=port,
+        network_access=network_access or None,
+        cookie_scope=cookie_scope,
+    )
 
 
 def _decode_cookie_scope(raw: object) -> CookieScope:
@@ -140,6 +157,9 @@ def _encode_overrides(overrides: DeploymentOverrides) -> dict[str, object]:
         payload["base_url"] = overrides.base_url
     if overrides.port is not None:
         payload["port"] = overrides.port
+    # Older versions reject unknown keys, so only an enabled setting is written.
+    if overrides.network_access:
+        payload["network_access"] = True
     scope = overrides.cookie_scope
     if scope != CookieScope():
         cookie_scope: dict[str, object] = {"legacy_paths": list(scope.legacy_paths)}

@@ -3,6 +3,7 @@ import { accessFailureStatus, OperatorMutationError } from "../../../api/api-com
 import { writeOperatorRecompute, type RecomputeIntent } from "../../../api/api-community-operator-actions";
 import { reasonText } from "../../../api/api-community-operator-checks";
 import { OperatorAccessError } from "../runtime";
+import { randomUuid } from "../../../shared/random-uuid";
 
 /**
  * Recompute every non-merged version under the current policy. Each action recomputes one bounded
@@ -18,7 +19,7 @@ export function RecomputeAll({ onAccessFailure }: { onAccessFailure: (status: nu
   useEffect(() => () => pending.current?.abort(), []);
   const run = async () => {
     if (busy || (!saved && !reasonText(reason))) return;
-    const intent = saved ?? { version: 1 as const, actionId: crypto.randomUUID(), versionIds: "all" as const, reason,
+    const intent = saved ?? { version: 1 as const, actionId: randomUuid(), versionIds: "all" as const, reason,
       ...(after ? { after } : {}) };
     setSaved(intent); setBusy(true); setMessage("");
     const controller = new AbortController(); pending.current = controller;
