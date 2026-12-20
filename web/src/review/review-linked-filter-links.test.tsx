@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { useState } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 
 import type { SavedReview } from "../api";
@@ -37,7 +38,7 @@ it("links each classification of a flagged clip to its siblings", async () => {
   await open(/^Fighting subcategory/);
   await open(/^Shoving finding group/);
 
-  const goreRow = within(section).getByRole("checkbox", { name: "Include Bloody struggle; Hands at throat at 0:10" }).closest("tr")!;
+  const goreRow = within(section).getByRole("checkbox", { name: "Include Bloody struggle at 0:10" }).closest("tr")!;
   const links = within(goreRow).getByRole("group", { name: "Also flagged as" });
   expect(links).toHaveTextContent("Choking");
   expect(links).toHaveTextContent("Medium");
@@ -56,4 +57,60 @@ it("links each classification of a flagged clip to its siblings", async () => {
 
   fireEvent.blur(chokingRow);
   expect(chokingRow).not.toHaveClass("is-link-target");
+});
+
+const registryWith = (categories: Array<{ token: string; label: string }>) => vi.stubGlobal("fetch", vi.fn(async () => new Response(
+  JSON.stringify({ families: [{ token: "violence", label: "Violence", categories }] }),
+  { status: 200, headers: { "Content-Type": "application/json" } })));
+
+/** The overview with selection applied, as the review workspace does. */
+function SelectableOverview({ initial }: { initial: Filter[] }) {
+  const [filters, setFilters] = useState(initial);
+  return <SavedReviewOverview filters={filters} memberships={[]} scans={[]} busy={false}
+    onToggleFilters={(ids, selected) => setFilters((current) => current.map((filter) => ids.includes(filter.id) ? { ...filter, selected } : filter))}
+    onChangeFilter={vi.fn()} onDeleteFilter={vi.fn()} onApplyDefaults={vi.fn()} onPreviewFilter={vi.fn()} preview={null} previewDisabled />;
+}
+
+async function expandAll(section: HTMLElement) {
+  for (const level of ["subcategory", "finding group"]) {
+    for (const toggle of await within(section).findAllByRole("button", { name: new RegExp(` ${level}, `) })) {
+      if (toggle.getAttribute("aria-expanded") === "false") fireEvent.click(toggle);
+    }
+  }
+}
+
+it("selects linked classifications of one clip independently in their category rows", async () => {
+  registryWith([{ token: "gore", label: "Gore" }, { token: "choking", label: "Choking" }]);
+  render(<SelectableOverview initial={[
+    visual("gore", "gore", "high", "Bloody struggle", 10, "clip-1"),
+    visual("choking", "choking", "medium", "Hands at throat", 10, "clip-1"),
+  ]} />);
+  const section = screen.getByRole("region", { name: "Video review filters" });
+  await expandAll(section);
+  const gore = () => within(section).getByRole("checkbox", { name: "Include Bloody struggle at 0:10" });
+  const choking = () => within(section).getByRole("checkbox", { name: "Include Hands at throat at 0:10" });
+  expect(within(section).queryByRole("img", { name: "Linked result repeated in another category" })).not.toBeInTheDocument();
+
+  fireEvent.click(gore());
+  expect(gore()).not.toBeChecked();
+  expect(choking()).toBeChecked();
+  fireEvent.click(gore());
+  fireEvent.click(choking());
+  expect(gore()).toBeChecked();
+  expect(choking()).not.toBeChecked();
+});
+
+it("keeps unlinked overlapping filters synchronized across their category rows", async () => {
+  registryWith([{ token: "gore", label: "Gore" }, { token: "choking", label: "Choking" }]);
+  render(<SelectableOverview initial={[
+    visual("gore", "gore", "high", "Bloody struggle", 10, null),
+    visual("choking", "choking", "medium", "Hands at throat", 12, null),
+  ]} />);
+  const section = screen.getByRole("region", { name: "Video review filters" });
+  await expandAll(section);
+  const rows = () => within(section).getAllByRole("checkbox", { name: "Include Bloody struggle; Hands at throat at 0:10" });
+  expect(rows()).toHaveLength(2);
+  expect(within(section).getAllByRole("img", { name: "Linked result repeated in another category" }).length).toBeGreaterThan(0);
+  fireEvent.click(rows()[0]);
+  rows().forEach((checkbox) => expect(checkbox).not.toBeChecked());
 });

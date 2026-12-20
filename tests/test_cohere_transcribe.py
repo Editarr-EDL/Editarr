@@ -125,3 +125,15 @@ def test_cohere_transcripts_have_their_own_cache_keys_and_variants(monkeypatch, 
     names = [path.name for path in subtitle_transcript._cache_paths(reviewed)]
 
     assert names == ["transcript_cohere_transcribe_v2.json", "transcript_cohere_transcribe_v1.json"]
+
+
+def test_korean_words_keep_their_spaces_while_chinese_joins_without_them():
+    def words(*items):
+        return [{"text": text, "timestamp": (start, start + 0.2)} for text, start in items]
+
+    korean, chinese = cohere_transcribe.group_words(words(
+        ("안녕하세요", 0.0), ("저는", 0.3), ("학생입니다.", 0.6), ("你", 3.0), ("好", 3.3),
+    ))
+
+    assert korean["text"] == "안녕하세요 저는 학생입니다."
+    assert chinese["text"] == "你好"

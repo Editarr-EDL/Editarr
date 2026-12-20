@@ -20,7 +20,8 @@ _SENTENCE_END = re.compile(r"[.!?。！？…]['\"”’)\]]*$")
 _ABBREVIATIONS = frozenset(
     "dr. mr. mrs. ms. mx. st. jr. sr. prof. capt. lt. col. gen. sgt. rev. vs. etc. no. mt.".split()
 )
-_CJK = re.compile(r"[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af]")
+# Chinese and Japanese are written without spaces between words; Korean uses them.
+_NO_SPACE_SCRIPT = re.compile(r"[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff]")
 _PAUSE_SECONDS = 1.0
 _MAX_SEGMENT_SECONDS = 15.0
 
@@ -75,7 +76,7 @@ def group_words(words: list[dict[str, Any]]) -> list[dict[str, Any]]:
     def flush() -> None:
         if not current:
             return
-        separator = "" if all(_CJK.search(word["word"]) for word in current) else " "
+        separator = "" if all(_NO_SPACE_SCRIPT.search(word["word"]) for word in current) else " "
         segments.append(
             {
                 "text": separator.join(word["word"] for word in current).strip(),

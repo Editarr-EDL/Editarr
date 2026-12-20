@@ -165,3 +165,20 @@ def test_general_group_stays_general_when_every_classification_is_covered():
         ("nudity", "FEMALE_BREAST_EXPOSED"),
     ]
     assert findings[0].link_id and findings[0].link_id == findings[1].link_id
+
+
+def test_specific_detector_finding_takes_its_matching_classification_level():
+    buttocks, genitalia = _summarize(
+        [
+            _finding(NUDITY, "bareButtocks", "BUTTOCKS_EXPOSED"),
+            _finding(NUDITY, "exposedGenitalia", "GENITALIA_EXPOSED"),
+        ],
+        _classification(NUDITY, "bareButtocks", 2),
+        _classification(NUDITY, "exposedGenitalia", 3),
+        severities={NUDITY: 3},
+    )
+
+    assert _shape([buttocks, genitalia]) == [
+        ("nudity", "bareButtocks", Severity.MEDIUM, "description_model"),
+        ("nudity", "exposedGenitalia", Severity.HIGH, "description_model"),
+    ]

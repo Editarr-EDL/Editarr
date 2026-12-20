@@ -14,12 +14,17 @@ categorization of every finding; ``SCAN_TIME_ESTIMATES`` holds those costs as me
 an M4 Pro (warm models; Apple Speech from the evaluation's 12 films, Whisper Base on five
 minutes of TV dialogue, Whisper Turbo scaled by its ratio to Whisper Base and Cohere
 Transcribe 2 on Metal, both on five minutes of synthesized dialogue, Qwen3-VL 8B on the 81
-Balanced findings of a 29-minute episode).
+Balanced findings of a 29-minute episode). Cohere also runs on the CPU, so
+``TRANSCRIBER_CPU_SECONDS_PER_AUDIO_HOUR`` holds its CPU rates on that dialogue, and
+:func:`scan_time_estimates` picks the rate for the device each backend will use.
 """
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from typing import Literal, TypedDict
+
+from scanner.models import ModelCapability
 
 
 class FilterEstimate(TypedDict):
@@ -104,3 +109,16 @@ SCAN_TIME_ESTIMATES = {
     "qwen_categorization_seconds_per_finding": 1.5,
     "qwen_load_seconds": 10,
 }
+
+# Cohere uses Metal where PyTorch verified it and the CPU otherwise.
+TRANSCRIBER_CPU_SECONDS_PER_AUDIO_HOUR = {"cohere_transcribe": 1320, "cohere_transcribe_nano": 330}
+
+
+def scan_time_estimates(capabilities: Iterable[ModelCapability]) -> dict:
+    """``SCAN_TIME_ESTIMATES`` with each transcriber's rate for its advertised device."""
+    devices = {capability.id: capability.device for capability in capabilities}
+    rates = dict(SCAN_TIME_ESTIMATES["transcriber_seconds_per_audio_hour"])
+    for backend_id, cpu_rate in TRANSCRIBER_CPU_SECONDS_PER_AUDIO_HOUR.items():
+        if devices.get(backend_id) == "cpu":
+            rates[backend_id] = cpu_rate
+    return {**SCAN_TIME_ESTIMATES, "transcriber_seconds_per_audio_hour": rates}

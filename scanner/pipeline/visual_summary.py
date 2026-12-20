@@ -205,7 +205,20 @@ def _summarized_findings(
                 and qwen_result.method == SubcategorizationMethod.QWEN_SUMMARY
             ):
                 subcategory = qwen_result.subcategory
-            choices = [(subcategory, family_level)]
+            level = family_level
+            if not is_general:
+                # A specific detector finding takes its matching classification's level,
+                # not the family maximum another subcategory may have set.
+                level = next(
+                    (
+                        item.severity
+                        for item in qwen_classifications.get(first.category, [])
+                        if item.subcategory.value == getattr(subcategory, "value", subcategory)
+                        and item.severity is not None
+                    ),
+                    family_level,
+                )
+            choices = [(subcategory, level)]
         for subcategory, level in choices:
             severity, severity_source = resolve_severity(classification_findings, level)
             logger.debug(
