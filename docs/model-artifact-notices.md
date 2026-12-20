@@ -13,6 +13,10 @@ upstream sources, and license metadata.
 | --- | --- | ---: | --- |
 | Faster-Whisper base | `Systran/faster-whisper-base@ebe41f70d5b6dfa9166e2c581c45c9c0cfc57b66` | 147,882,941 | MIT declared |
 | MLX Whisper base | `mlx-community/whisper-base-mlx@1e3e249fb8d01c655324bd6841b1deadffd6d04c` | 143,724,466 | Undeclared |
+| Faster-Whisper large-v3-turbo | `dropbox-dash/faster-whisper-large-v3-turbo@0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf` | 1,621,665,983 | MIT declared |
+| MLX Whisper large-v3-turbo | `mlx-community/whisper-large-v3-turbo@a4aaeec0636e6fef84abdcbe3544cb2bf7e9f6fb` | 1,613,977,880 | Undeclared |
+| Cohere Transcribe 2 | `CohereLabs/cohere-transcribe-2.0@e7a14c47621a0b2f905fe22e42f601ac0e218201` | 4,298,293,756 | Apache-2.0 declared |
+| Cohere Transcribe 2 Nano | `CohereLabs/cohere-transcribe-2.0-nano@d99838e261282b5198596c33d7a106ca66230ff0` | 915,617,602 | Apache-2.0 declared |
 | WD v3 taggers: ViT, ConvNeXt, SwinV2, ViT Large, EVA02 Large | pinned separately in the manifest | 378,844,778–1,260,954,141 each | Apache-2.0 declared |
 | Stable Diffusion safety checker | `CompVis/stable-diffusion-safety-checker@cb41f3a270d63d454d385fc2e4f571c487c253c5` | 1,216,072,194 | Undeclared |
 | Image Safety Classifier S | `OwenElliott/image-safety-classifier-s@015042b0eab17f1b17f2986527386346fb0d94be` | 22,648,677 | MIT declared |
@@ -30,8 +34,8 @@ upstream sources, and license metadata.
 | uget sexual content (mBERT) | `uget/sexual_content_dection@4250d8baf806342168a0661152e2a98a890aab64` | 715,360,555 | MIT declared |
 | CobuildX profanity 17M | `CobuildX-AI/cbx-indic-profanity-detector-17M@aee0ee69912ce595cb472e4ed61834a968341142` | 71,812,538 | Apache-2.0 declared |
 
-The pinned MLX Whisper and CompVis safety-checker repositories have undeclared
-licenses. Editarr downloads both artifacts on demand from their upstream
+The pinned MLX Whisper (base and large-v3-turbo) and CompVis safety-checker
+repositories have undeclared licenses. Editarr downloads these artifacts on demand from their upstream
 repositories when the corresponding backend is available.
 
 Shieldstral uses a community MLX INT8 conversion of Mistral's Apache-2.0

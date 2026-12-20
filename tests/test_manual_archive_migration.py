@@ -130,7 +130,7 @@ def test_every_supported_revision_archives_other_files_and_keeps_every_row(tmp_p
     assert (
         adoption._inspect_database(path)
         == adoption.HEAD_REVISION
-        == "0043_mcf_immodesty"
+        == "0044_finding_links"
     )
     upgraded, _ = _snapshot(path)
     drop_filter_migration_additions(upgraded, original)

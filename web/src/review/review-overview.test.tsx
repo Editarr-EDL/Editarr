@@ -17,7 +17,7 @@ it.each([false, true])("masks audio editor text unless metadata is editable (%s)
   const filter = {
     id: "audio-word", source_scan_id: "scan-1", source_finding_id: 1,
     source: "audio", category: "language", subcategory: "swearing", severity: "medium",
-    mcf_channel: "audio", mcf_comment: null, label: "fudge", details: "oh fudge it", group_key: "fudge",
+    mcf_channel: "audio", mcf_comment: null, label: "fudge", details: "oh fudge it", group_key: "fudge", link_id: null,
     start_seconds: 1, end_seconds: 2, confidence: null, edit_action: "mute", selected: true,
   } satisfies SavedReview["filters"][number];
   render(<SavedReviewOverview filters={[filter]} memberships={[]} scans={[]} busy={false}
@@ -47,7 +47,7 @@ it("keeps an expanded review tier open when category labels load", async () => {
     id: "finding-1", source_scan_id: "scan-1", source_finding_id: 1,
     source: "visual", category: "violence", subcategory: "violence",
     severity: "medium", mcf_channel: "video", mcf_comment: null,
-    label: "Fight", details: "Fight", group_key: "fight",
+    label: "Fight", details: "Fight", group_key: "fight", link_id: null,
     start_seconds: 10, end_seconds: 12, confidence: 0.9,
     edit_action: "skip", selected: true,
   }];
@@ -79,7 +79,7 @@ it("renders server-decided selection and severity locks without disabling permit
   const filter: SavedReview["filters"][number] = {
     id: "required", source_scan_id: "scan-1", source_finding_id: 1,
     source: "visual", category: "violence", subcategory: "violence", severity: "high",
-    mcf_channel: "video", mcf_comment: null, label: "Fight", details: "Fight", group_key: "fight",
+    mcf_channel: "video", mcf_comment: null, label: "Fight", details: "Fight", group_key: "fight", link_id: null,
     start_seconds: 1, end_seconds: 2, confidence: null, edit_action: "skip", selected: true,
   };
   render(<SavedReviewOverview filters={[filter]} memberships={[]} scans={[]} busy={false}
@@ -107,7 +107,7 @@ it("shows a registry load failure in the filter editor instead of loading foreve
   const filter: SavedReview["filters"][number] = {
     id: "editing", source_scan_id: "scan-1", source_finding_id: 1,
     source: "visual", category: "violence", subcategory: "violence", severity: "high",
-    mcf_channel: "video", mcf_comment: null, label: "Fight", details: "Fight", group_key: "fight",
+    mcf_channel: "video", mcf_comment: null, label: "Fight", details: "Fight", group_key: "fight", link_id: null,
     start_seconds: 1, end_seconds: 2, confidence: null, edit_action: "skip", selected: true,
   };
   render(<SavedReviewOverview filters={[filter]} memberships={[]} scans={[]} busy={false} focusFilterId="editing"
@@ -123,7 +123,7 @@ it("renders a visual finding without a description by its category only", async 
     id: "finding-1", source_scan_id: "scan-1", source_finding_id: 1,
     source: "visual", category: "violence", subcategory: "violence",
     severity: "medium", mcf_channel: "video", mcf_comment: null,
-    label: "d1_violence", details: null, group_key: "violence",
+    label: "d1_violence", details: null, group_key: "violence", link_id: null,
     start_seconds: 10, end_seconds: 12, confidence: 0.9,
     edit_action: "skip", selected: true,
   }];
@@ -142,7 +142,7 @@ it("names manual visual filters by their label beside undescribed model findings
   vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ families: [] }), { status: 200, headers: { "Content-Type": "application/json" } })));
   const base = {
     source_finding_id: 1, source: "visual", category: "violence", subcategory: "violence",
-    severity: "medium", mcf_channel: "video", mcf_comment: null, details: null, group_key: "violence",
+    severity: "medium", mcf_channel: "video", mcf_comment: null, details: null, group_key: "violence", link_id: null,
     confidence: 0.9, edit_action: "skip", selected: true,
   } as const;
   const filters: SavedReview["filters"] = [
@@ -174,7 +174,7 @@ it("shows a relabelled generated finding's label and follows a relabel in the ed
   vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ families: [] }), { status: 200, headers: { "Content-Type": "application/json" } })));
   const base = {
     source_scan_id: "scan-generated", source_finding_id: 1, source: "visual", category: "violence", subcategory: "violence",
-    severity: "medium", mcf_channel: "video", mcf_comment: null, details: null, group_key: "violence",
+    severity: "medium", mcf_channel: "video", mcf_comment: null, details: null, group_key: "violence", link_id: null,
     confidence: 0.9, edit_action: "skip", selected: true, label: "d1_violence", label_edited: false,
   } as const;
   const initial: SavedReview["filters"] = [
@@ -221,12 +221,12 @@ it("sorts mixed review filters by time and restores the collapsible categories",
   const video: SavedReview["filters"][number] = {
     id: "late-video", source_scan_id: "scan-1", source_finding_id: 1, source: "visual",
     category: "violence", subcategory: "violence", severity: "medium", mcf_channel: "video", mcf_comment: null,
-    label: "Fight", details: "Fight", group_key: "fight", start_seconds: 12, end_seconds: 14,
+    label: "Fight", details: "Fight", group_key: "fight", link_id: null, start_seconds: 12, end_seconds: 14,
     confidence: null, edit_action: "skip", selected: true,
   };
   const audio: SavedReview["filters"][number] = {
     ...video, id: "early-audio", source_finding_id: 2, source: "audio",
-    category: "language", subcategory: "swearing", mcf_channel: "audio", group_key: "fudge",
+    category: "language", subcategory: "swearing", mcf_channel: "audio", group_key: "fudge", link_id: null,
     label: "fudge", details: "oh fudge it", start_seconds: 1, end_seconds: 2, edit_action: "mute",
   };
   render(<SavedReviewOverview filters={[video, audio]} memberships={[]} scans={[]} busy={false}
@@ -259,7 +259,7 @@ it("lists community filters as normal results with their community source", asyn
     id: `row-${id}`, source_scan_id: null, source_finding_id: null, community_source_id: "src", community_filter_id: id,
     source: edit_action === "mute" ? "audio" as const : "visual" as const, category: "violence" as const,
     subcategory: "punching" as const, severity: "high" as const, mcf_channel: null, mcf_comment: null, label: null,
-    details: null, group_key: null, start_seconds: start, end_seconds: start + 10, confidence: 0.5, edit_action, selected,
+    details: null, group_key: null, link_id: null, start_seconds: start, end_seconds: start + 10, confidence: 0.5, edit_action, selected,
     community: { source_id: "src", filter_id: id, label: "Theatrical", master_revision: 1, confidence: 0.5,
       contributor_count: 2, low_confidence: false, removed: id === "c2", locally_verified: false },
   });

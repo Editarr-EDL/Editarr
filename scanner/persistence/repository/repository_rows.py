@@ -222,6 +222,7 @@ def _scan_finding_from_row(
         label=row.label,
         details=row.details,
         group_key=row.group_key,
+        link_id=row.link_id,
         source=row.source,
         selected=row.selected,
         edit_action=EditAction(row.edit_action),

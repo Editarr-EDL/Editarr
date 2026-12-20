@@ -26,6 +26,8 @@ from .model_runtime import version_at_least
 
 # d1-3B's remote model code needs this transformers release or newer.
 D1_MIN_TRANSFORMERS = (5, 14)
+# Cohere Transcribe 2 (`cohere_asr_v2`) is native to transformers from this release.
+COHERE_TRANSCRIBE_MIN_TRANSFORMERS = (5, 27)
 
 AvailabilityReason = Literal[
     "unsupported_platform",
@@ -44,7 +46,15 @@ DEFAULT_AUDIO_FILTER = "better_profanity"
 DEFAULT_QWEN_MODEL = "qwen3-vl-8b-instruct-4bit"
 QWEN38_27B_MODEL = "qwen38-27b-instruct-4bit"
 QWEN38_27B_VIDEO_MODEL = "qwen38-27b"
-SUPPORTED_AUDIO_MODELS = (DEFAULT_AUDIO_MODEL, "mlx_whisper", APPLE_SPEECH_MODEL)
+COHERE_TRANSCRIBE_MODELS = ("cohere_transcribe", "cohere_transcribe_nano")
+SUPPORTED_AUDIO_MODELS = (
+    DEFAULT_AUDIO_MODEL,
+    "mlx_whisper",
+    "whisper_turbo",
+    "mlx_whisper_turbo",
+    APPLE_SPEECH_MODEL,
+    *COHERE_TRANSCRIBE_MODELS,
+)
 SUPPORTED_AUDIO_FILTERS = (
     DEFAULT_AUDIO_FILTER,
     "glin_profanity",
@@ -75,9 +85,13 @@ RECOMMENDED_QWEN_MODEL = DEFAULT_QWEN_MODEL
 _MLX_VLM_PACKAGES = ("mlx_vlm", "mlx", "huggingface_hub", "PIL", "numpy")
 
 DISPLAY_NAMES = {
-    "whisper": "Whisper (faster-whisper)",
-    "mlx_whisper": "Whisper (mlx-whisper)",
+    "whisper": "Whisper Base (faster-whisper)",
+    "mlx_whisper": "Whisper Base (mlx-whisper)",
+    "whisper_turbo": "Whisper Turbo (faster-whisper)",
+    "mlx_whisper_turbo": "Whisper Turbo (mlx-whisper)",
     APPLE_SPEECH_MODEL: "Apple Speech",
+    "cohere_transcribe": "Cohere Transcribe 2",
+    "cohere_transcribe_nano": "Cohere Transcribe 2 Nano",
     "better_profanity": "better-profanity",
     "glin_profanity": "glin-profanity",
     "alt_profanity_check": "alt-profanity-check",
@@ -223,32 +237,40 @@ def model_capabilities(
             weight_requirement=weight_requirement,
         )
 
+    whisper_device: Literal["cuda", "cpu"] = (
+        "cuda"
+        if environment.target_id in {"windows-x64", "linux-x86_64"}
+        and "cuda" in environment.ctranslate2_devices
+        else "cpu"
+    )
     capabilities: list[ModelCapability] = [
-        standard(
-            "whisper",
-            "audio",
-            ("faster_whisper",),
-            device=(
-                "cuda"
-                if environment.target_id in {"windows-x64", "linux-x86_64"}
-                and "cuda" in environment.ctranslate2_devices
-                else "cpu"
-            ),
+        *(
+            standard(backend_id, "audio", ("faster_whisper",), device=whisper_device)
+            for backend_id in ("whisper", "whisper_turbo")
         ),
-        standard(
-            "mlx_whisper",
-            "audio",
-            ("mlx_whisper", "mlx"),
-            device="mlx",
-        )
-        if environment.target_id == "macos-arm64"
-        else _capability(
-            "mlx_whisper",
-            "audio",
-            available=False,
-            reason=target_failure or "unsupported_platform",
+        *(
+            standard(backend_id, "audio", ("mlx_whisper", "mlx"), device="mlx")
+            if environment.target_id == "macos-arm64"
+            else _capability(
+                backend_id,
+                "audio",
+                available=False,
+                reason=target_failure or "unsupported_platform",
+            )
+            for backend_id in ("mlx_whisper", "mlx_whisper_turbo")
         ),
         _apple_speech_capability(environment),
+        *(
+            _transformers_gated(
+                environment,
+                standard,
+                backend_id,
+                "audio",
+                ("torch", "torchaudio", "transformers", "safetensors"),
+                COHERE_TRANSCRIBE_MIN_TRANSFORMERS,
+            )
+            for backend_id in COHERE_TRANSCRIBE_MODELS
+        ),
         standard("better_profanity", "audio", ("better_profanity",), weight_requirement="none"),
         standard(
             "glin_profanity",
@@ -366,17 +388,33 @@ def d1_transformers_supported(environment: CapabilityEnvironment | None = None) 
     return version_at_least(environment.package_version("transformers"), D1_MIN_TRANSFORMERS)
 
 
+def _transformers_gated(
+    environment: CapabilityEnvironment,
+    standard,
+    backend_id: str,
+    stage: Literal["audio", "detector"],
+    packages: tuple[str, ...],
+    minimum: tuple[int, ...],
+) -> ModelCapability:
+    """A PyTorch backend that also needs ``minimum`` or a newer transformers release."""
+    capability = standard(backend_id, stage, packages, device=environment.torch_device)
+    if capability.availability == "available" and not version_at_least(
+        environment.package_version("transformers"), minimum
+    ):
+        return _capability(backend_id, stage, available=False,
+                           reason="unsupported_dependency_version")
+    return capability
+
+
 def _d1_capability(environment: CapabilityEnvironment, standard) -> ModelCapability:
-    capability = standard(
+    return _transformers_gated(
+        environment,
+        standard,
         "d1-3b",
         "detector",
         ("torch", "transformers", "PIL", "safetensors"),
-        device=environment.torch_device,
+        D1_MIN_TRANSFORMERS,
     )
-    if capability.availability == "available" and not d1_transformers_supported(environment):
-        return _capability("d1-3b", "detector", available=False,
-                           reason="unsupported_dependency_version")
-    return capability
 
 
 def capability_for(

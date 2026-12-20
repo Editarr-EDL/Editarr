@@ -76,6 +76,52 @@ def test_native_windows_and_linux_whisper_use_the_truthful_device(
     assert received_kwargs["device"] == advertised_device
 
 
+def test_whisper_turbo_loads_its_pinned_checkpoint_on_the_turbo_device(monkeypatch):
+    audio._models.clear()
+    loaded = {}
+
+    class FakeWhisperModel:
+        def __init__(self, model_dir, **kwargs):
+            loaded.update(model_dir=model_dir, **kwargs)
+
+    monkeypatch.setitem(
+        sys.modules, "faster_whisper", SimpleNamespace(WhisperModel=FakeWhisperModel)
+    )
+    monkeypatch.setattr(
+        audio, "current_environment", lambda: SimpleNamespace(target_id="linux-x86_64")
+    )
+    monkeypatch.setattr(
+        audio, "capability_for",
+        lambda backend, *, environment: SimpleNamespace(device={"whisper_turbo": "cuda"}[backend]),
+    )
+    monkeypatch.setattr(audio, "acquire_backend", lambda backend: {
+        "faster-whisper-large-v3-turbo": Path(f"/managed/{backend}"),
+    })
+
+    audio._get_whisper_model("whisper_turbo")
+
+    assert loaded["model_dir"].replace("\\", "/").endswith("/managed/whisper_turbo")
+    assert loaded["device"] == "cuda"
+    assert audio.transcription_cache_model_key("whisper-turbo") == "whisper_turbo_large-v3-turbo"
+    assert audio.transcription_cache_model_key("whisper") == "whisper_base"
+
+
+def test_mlx_whisper_turbo_transcribes_with_its_pinned_checkpoint(monkeypatch):
+    received = {}
+    monkeypatch.setitem(sys.modules, "mlx_whisper", SimpleNamespace(
+        transcribe=lambda _path, **kwargs: received.update(kwargs) or {"segments": []},
+    ))
+    monkeypatch.setattr(audio, "acquire_backend", lambda backend: {
+        "mlx-whisper-large-v3-turbo": Path(f"/managed/{backend}"),
+    })
+
+    assert audio._transcribe_serialized("example.wav", "mlx-whisper-turbo") == []
+    assert received["path_or_hf_repo"].replace("\\", "/").endswith("/managed/mlx_whisper_turbo")
+    assert audio.transcription_cache_model_key("mlx_whisper_turbo") == (
+        "mlx_whisper_turbo_large-v3-turbo"
+    )
+
+
 def test_audio_model_normalization_supports_mlx_aliases():
     assert audio.resolve_audio_model_name("whisper") == "whisper"
     assert audio.resolve_audio_model_name("mlx_whisper") == "mlx_whisper"

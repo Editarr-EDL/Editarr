@@ -303,7 +303,7 @@ versions or among its scans (U7); it works for snapshots whose link is gone.
 - **Values.** A master mute becomes an `audio` filter with `mcf_channel: "audio"`;
   a skip becomes a `visual` filter with `mcf_channel: "both"`. `label` is the
   master `expression` (a language filter's word or phrase), or empty without one;
-  `details` and `group_key` start empty; `confidence` is the master confidence. A filter whose
+  `details`, `group_key` and `link_id` start empty; `confidence` is the master confidence. A filter whose
   subcategory doesn't belong to its category arrives unclassified (needs
   classification, like any review filter). Bounds are clipped to the runtime known
   when the filter is added (the shortest completed scan of the review, else of its

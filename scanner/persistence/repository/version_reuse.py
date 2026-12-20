@@ -299,6 +299,8 @@ def stage_verified_reuse(
                 mcf_channel=cue.channel,
                 start_seconds=cue.target_start,
                 end_seconds=cue.target_end,
+                # Copies keep their clip link, which is not part of the source signature.
+                link_id=item.link_id,
                 **content,
             )
         )

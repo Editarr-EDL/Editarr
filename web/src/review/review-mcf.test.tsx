@@ -53,7 +53,7 @@ const filter: ReviewFilter = {
   mcf_comment: "Weapon shown",
   label: "Weapon",
   details: null,
-  group_key: null,
+  group_key: null, link_id: null,
   start_seconds: 1,
   end_seconds: 2,
   confidence: 1,

@@ -4,7 +4,7 @@ import type { ReviewFilter, SavedReview } from "../api/api-review-types";
 import * as reviews from "../api/api-reviews";
 import { readAccount } from "../api/api-users";
 import { ApiError } from "../api/api-transport";
-import { createReviewDraft, applyReviewRetimeResult, applyCreditsAcceptance, updateReviewFilter, reviewDraftFilters, applyReviewFilterResult } from "./review-draft";
+import { createReviewDraft, applyReviewRetimeResult, applyCreditsAcceptance, updateReviewFilter, stageManualReviewFilter, reviewDraftFilters, applyReviewFilterResult } from "./review-draft";
 import { useSavedReviewWorkspace } from "./review-workspace-state";
 import { ReviewWorkspaceEditor } from "./review-workspace-editor";
 import { ReviewConflict } from "./review-conflict";
@@ -265,7 +265,7 @@ it("sends accepted credits base severity so removal of enforcement restores it",
     id: "credits-filter", source_scan_id: "credits", source_finding_id: 9,
     source: "visual", category: "dispensable_scenes", subcategory: "dispensable",
     severity: "medium", mcf_channel: "video", mcf_comment: null, label: "End Credits",
-    details: null, group_key: null, start_seconds: 90, end_seconds: 100,
+    details: null, group_key: null, link_id: null, start_seconds: 90, end_seconds: 100,
     confidence: 0.9, edit_action: "skip", selected: true,
   } satisfies ReviewFilter;
   act(() => result.current.stageCreditsAcceptance({
@@ -308,7 +308,7 @@ it("retains staged base values through repeated credits, retime and Apply result
 it("preserves explicit grouped selection even when it returns to the enforced display value", async () => {
   const base = { id: "grouped", source_scan_id: "scan", source_finding_id: 5,
     source: "visual", category: null, subcategory: null, label: "Evidence",
-    severity: "low", mcf_channel: "video", mcf_comment: null, details: null, group_key: null,
+    severity: "low", mcf_channel: "video", mcf_comment: null, details: null, group_key: null, link_id: null,
     start_seconds: 1, end_seconds: 2, confidence: null, edit_action: "skip", selected: false,
   } satisfies ReviewFilter;
   vi.mocked(reviews.fetchSavedReview).mockResolvedValue({ ...detail,
@@ -326,4 +326,17 @@ it("preserves explicit grouped selection even when it returns to the enforced di
   fireEvent.click(save);
   await waitFor(() => expect(reviews.saveSavedReview).toHaveBeenCalledOnce());
   expect(vi.mocked(reviews.saveSavedReview).mock.calls[0][1].filters[0].selected).toBe(true);
+});
+it("never sends the server-owned link_id with new manual filters", async () => {
+  const { result } = renderHook(() => useSavedReviewWorkspace(props));
+  await waitFor(() => expect(result.current.selected?.id).toBe(detail.id));
+  act(() => result.current.setDraft((current) => current && updateReviewFilter(stageManualReviewFilter(current, {
+    id: "manual-1", source: "visual", category: "violence", subcategory: "violence", severity: "low",
+    mcf_channel: "video", mcf_comment: null, label: "Shove", details: null, group_key: null,
+    start_seconds: 5, end_seconds: 6, confidence: null, edit_action: "skip", selected: true,
+  }), "manual-1", { label: "Push", link_id: null })));
+  await act(async () => result.current.save());
+  const sent = vi.mocked(reviews.saveSavedReview).mock.calls[0][1].new_manual_filters!;
+  expect(sent).toEqual([expect.objectContaining({ id: "manual-1", label: "Push" })]);
+  expect(sent[0]).not.toHaveProperty("link_id");
 });

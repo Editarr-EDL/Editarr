@@ -7,7 +7,7 @@ import { removeFilter, restoreFilter } from "./use-interactive-review";
 
 const filter = (id: string, start: number, end: number | null, edit_action: "mute" | "skip", extra: Partial<ReviewFilter> = {}): ReviewFilter => ({
   id, source_scan_id: "scan", source_finding_id: 1, source: edit_action === "mute" ? "audio" : "visual", category: "language",
-  subcategory: "swearing", severity: "low", mcf_channel: null, mcf_comment: null, label: null, details: null, group_key: null,
+  subcategory: "swearing", severity: "low", mcf_channel: null, mcf_comment: null, label: null, details: null, group_key: null, link_id: null,
   start_seconds: start, end_seconds: end, confidence: null, edit_action, selected: true, ...extra,
 });
 
@@ -65,7 +65,8 @@ describe("new manual filters", () => {
 describe("deleting with undo", () => {
   it("restores scan and new manual filters where they were", () => {
     const base = createReviewDraft(null, "Review");
-    const manual = { ...filter("m", 5, 6, "mute"), category: null, subcategory: null };
+    const { link_id: _linkId, ...row } = filter("m", 5, 6, "mute");
+    const manual = { ...row, category: null, subcategory: null };
     const draft = { ...base, filters: [filter("a", 1, 2, "mute"), filter("b", 3, 4, "skip")], newManualFilters: [manual] };
     const scan = removeFilter(draft, "a");
     expect(scan.draft.filters.map((row) => row.id)).toEqual(["b"]);

@@ -129,7 +129,7 @@ def recover_review(db, review_id):
                 elif membership.role != role:
                     membership.role = "both"
                 for cue in cues:
-                    cue = dict(cue, source_scan_id=scan.id, source_finding_id=None)
+                    cue = dict(cue, source_scan_id=scan.id, source_finding_id=None, link_id=None)
                     review.filters.append(ReviewFilterRow(**cue))
                 review.filters.sort(key=lambda value: (value.position, value.id))
                 for position, cue in enumerate(review.filters):

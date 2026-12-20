@@ -6,12 +6,12 @@ import { buildReviewHierarchy, isNoObjectionableContentFilter, mergeSavedReviewF
 type Filter = SavedReview["filters"][number];
 const visual = (id: string, details: string | null, start = 10): Filter => ({
   id, source_scan_id: "scan-1", source_finding_id: 1, source: "visual", category: "violence", subcategory: "violence",
-  severity: "medium", mcf_channel: "video", mcf_comment: null, label: "d1_violence", details, group_key: "violence",
+  severity: "medium", mcf_channel: "video", mcf_comment: null, label: "d1_violence", details, group_key: "violence", link_id: null,
   start_seconds: start, end_seconds: start + 2, confidence: 0.9, edit_action: "skip", selected: true,
 });
 const audio = (overrides: Partial<Filter>): Filter => ({
   ...visual("audio-1", null), source: "audio", category: "language", subcategory: "swearing", mcf_channel: "audio",
-  label: null, group_key: null, edit_action: "mute", ...overrides,
+  label: null, group_key: null, link_id: null, edit_action: "mute", ...overrides,
 });
 
 it("leaves a visual description empty without a Severity and Description reply", () => {

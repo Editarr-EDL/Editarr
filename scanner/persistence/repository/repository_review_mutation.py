@@ -376,6 +376,7 @@ def duplicate_saved_review(
             label=review_filter.label,
             details=review_filter.details,
             group_key=review_filter.group_key,
+            link_id=review_filter.link_id,
             start_seconds=review_filter.start_seconds,
             end_seconds=review_filter.end_seconds,
             confidence=review_filter.confidence,

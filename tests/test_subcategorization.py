@@ -131,24 +131,27 @@ def test_language_fallback_is_swearing():
     assert result.fallback_reason == SubcategorizationFallbackReason.UNSUPPORTED_LABEL
 
 
-def _qwen_response(*classifications, objectionable=True):
+def _qwen_response(*classifications, objectionable=True, summary="Visible content summary."):
     return json.dumps(
         {
             "version": 1,
             "objectionable": objectionable,
-            "summary": "Visible content summary.",
+            "summary": summary,
             "classifications": list(classifications),
         }
     )
 
 
-def _qwen_classification(family, subcategory, confidence=0.95):
-    return {
+def _qwen_classification(family, subcategory, confidence=0.95, severity=None):
+    classification = {
         "family": family,
         "subcategory": subcategory,
         "confidence": confidence,
         "evidence": "Visible evidence supports this exact category.",
     }
+    if severity is not None:
+        classification["severity"] = severity
+    return classification
 
 
 def test_qwen_specific_result_requires_an_explicit_evaluated_threshold():
@@ -193,9 +196,52 @@ def test_qwen_specific_result_requires_an_explicit_evaluated_threshold():
             ),
             SubcategorizationFallbackReason.INVALID_OUTPUT,
         ),
+        # Unrequested families are ignored, leaving the requested one uncovered.
         (
             _qwen_response(_qwen_classification("violence", "weapons")),
-            SubcategorizationFallbackReason.OUT_OF_FAMILY,
+            SubcategorizationFallbackReason.INVALID_OUTPUT,
+        ),
+        (
+            _qwen_response(
+                _qwen_classification("weapons", "gun"), _qwen_classification("gore", "gore")
+            ),
+            SubcategorizationFallbackReason.INVALID_OUTPUT,
+        ),
+        (
+            _qwen_response(
+                {**_qwen_classification("nudity", "bareButtocks"), "confidence": 2},
+                _qwen_classification("violence", "weapons"),
+            ),
+            SubcategorizationFallbackReason.INVALID_OUTPUT,
+        ),
+        (
+            _qwen_response(_qwen_classification("nudity", "bareButtocks"), "nudity"),
+            SubcategorizationFallbackReason.INVALID_OUTPUT,
+        ),
+        (
+            _qwen_response(
+                _qwen_classification("nudity", "bareButtocks"),
+                {
+                    key: value
+                    for key, value in _qwen_classification("nudity", "nudity").items()
+                    if key != "family"
+                },
+            ),
+            SubcategorizationFallbackReason.INVALID_OUTPUT,
+        ),
+        (
+            _qwen_response(
+                _qwen_classification("nudity", "bareButtocks"),
+                {**_qwen_classification("nudity", "nudity"), "family": 7},
+            ),
+            SubcategorizationFallbackReason.INVALID_OUTPUT,
+        ),
+        (
+            _qwen_response(
+                _qwen_classification("nudity", "bareButtocks"),
+                *[_qwen_classification("weapons", "gun")] * 8,
+            ),
+            SubcategorizationFallbackReason.INVALID_OUTPUT,
         ),
         (
             _qwen_response(_qwen_classification("nudity", "weapons")),
@@ -204,8 +250,19 @@ def test_qwen_specific_result_requires_an_explicit_evaluated_threshold():
         (
             _qwen_response(
                 _qwen_classification("nudity", "bareButtocks"),
-                _qwen_classification("nudity", "exposedGenitalia"),
+                {**_qwen_classification("nudity", "exposedGenitalia"), "evidence": " "},
             ),
+            SubcategorizationFallbackReason.INVALID_OUTPUT,
+        ),
+        (
+            _qwen_response(
+                _qwen_classification("nudity", "bareButtocks"),
+                _qwen_classification("nudity", "weapons"),
+            ),
+            SubcategorizationFallbackReason.OUT_OF_FAMILY,
+        ),
+        (
+            _qwen_response(*[_qwen_classification("nudity", "bareButtocks")] * 5),
             SubcategorizationFallbackReason.INVALID_OUTPUT,
         ),
     ],
@@ -244,3 +301,137 @@ def test_qwen_response_requires_every_requested_family_once():
 
     assert result.valid_output is False
     assert [item.subcategory.value for item in result.results] == ["nudity", "violence"]
+
+
+@pytest.mark.parametrize("summary", ["", "  "])
+def test_qwen_clean_result_accepts_a_blank_summary(summary):
+    result = subcategorize_qwen_response(
+        _qwen_response(objectionable=False, summary=summary),
+        (McfCategoryFamily.VIOLENCE,),
+    )
+
+    assert result.valid_output is True
+    assert result.objectionable is False
+    assert result.explanation == ""
+
+
+def test_qwen_objectionable_result_still_requires_a_summary():
+    result = subcategorize_qwen_response(
+        _qwen_response(_qwen_classification("violence", "gore"), summary=" "),
+        (McfCategoryFamily.VIOLENCE,),
+    )
+
+    assert result.valid_output is False
+
+
+@pytest.mark.parametrize(
+    ("classifications", "expected"),
+    [
+        (
+            [
+                _qwen_classification("violence", "choking", severity=2),
+                _qwen_classification("violence", "gore", severity=3),
+            ],
+            "gore",
+        ),
+        (
+            [
+                _qwen_classification("violence", "violence", severity=2, confidence=0.99),
+                _qwen_classification("violence", "punching", severity=2, confidence=0.5),
+            ],
+            "punching",
+        ),
+        (
+            [
+                _qwen_classification("violence", "kicking", confidence=0.9),
+                _qwen_classification("violence", "punching", severity=1, confidence=0.6),
+                _qwen_classification("violence", "slapping", severity=1, confidence=0.8),
+                _qwen_classification("violence", "stabbing", severity=1, confidence=0.8),
+            ],
+            "slapping",
+        ),
+    ],
+)
+def test_qwen_duplicate_family_classifications_choose_one_deterministically(
+    classifications, expected
+):
+    result = subcategorize_qwen_response(
+        _qwen_response(*classifications, _qwen_classification("nudity", "nudity")),
+        (McfCategoryFamily.VIOLENCE, McfCategoryFamily.NUDITY),
+        minimum_confidence=0.0,
+    )
+
+    assert result.valid_output is True
+    assert result.reported_subcategories == (McfCategory(expected), McfCategory("nudity"))
+    assert result.results[0].subcategory == McfCategory(expected)
+    assert result.results[0].confidence == next(
+        item["confidence"] for item in classifications if item["subcategory"] == expected
+    )
+
+
+def test_qwen_lists_every_classification_in_rank_order_once_per_subcategory():
+    result = subcategorize_qwen_response(
+        _qwen_response(
+            _qwen_classification("violence", "choking", confidence=0.7, severity=2),
+            _qwen_classification("violence", "gore", confidence=0.8, severity=3),
+            _qwen_classification("violence", "choking", confidence=0.9, severity=2),
+            _qwen_classification("violence", "violence", confidence=0.99, severity=2),
+            _qwen_classification("nudity", "nudity", severity=1),
+        ),
+        (McfCategoryFamily.VIOLENCE, McfCategoryFamily.NUDITY),
+    )
+
+    assert result.reported_subcategories == (McfCategory("gore"), McfCategory("nudity"))
+    assert [
+        (item.family.value, item.subcategory.value, item.confidence, item.severity)
+        for item in result.classifications
+    ] == [
+        ("violence", "gore", 0.8, 3),
+        ("violence", "choking", 0.9, 2),
+        ("violence", "violence", 0.99, 2),
+        ("nudity", "nudity", 0.95, 1),
+    ]
+    assert result.classifications[0].evidence == "Visible evidence supports this exact category."
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        _qwen_response(objectionable=False),
+        _qwen_response(_qwen_classification("violence", "bareButtocks")),
+        "not json",
+    ],
+)
+def test_qwen_clean_or_invalid_replies_list_no_classifications(response):
+    result = subcategorize_qwen_response(response, (McfCategoryFamily.VIOLENCE,))
+
+    assert result.classifications == ()
+
+
+def test_qwen_ignores_classifications_for_unrequested_families():
+    result = subcategorize_qwen_response(
+        _qwen_response(
+            _qwen_classification("violence", "choking", severity=2),
+            _qwen_classification("weapons", "gun", severity=3),
+            _qwen_classification("violence", "gore", severity=3),
+            _qwen_classification("nudity", "toplessness", severity=3),
+            _qwen_classification("gore", "gore", severity=3),
+        ),
+        (McfCategoryFamily.VIOLENCE,),
+    )
+
+    assert result.valid_output is True
+    assert result.reported_subcategories == (McfCategory("gore"),)
+    assert [item.subcategory.value for item in result.classifications] == ["gore", "choking"]
+
+
+def test_qwen_ignored_objects_fit_within_the_total_allowance():
+    result = subcategorize_qwen_response(
+        _qwen_response(
+            _qwen_classification("nudity", "bareButtocks"),
+            *[_qwen_classification("weapons", "gun")] * 7,
+        ),
+        (McfCategoryFamily.NUDITY,),
+    )
+
+    assert result.valid_output is True

@@ -265,6 +265,7 @@ def _snapshot_findings(
                     label=finding.label,
                     details=finding.details,
                     group_key=finding.group_key,
+                    link_id=finding.link_id,
                     start_seconds=finding.start_seconds,
                     end_seconds=finding.end_seconds,
                     confidence=finding.confidence,
@@ -453,6 +454,8 @@ def _filter_rows_from_inputs(
                 mcf_channel=value.mcf_channel,
                 mcf_comment=value.mcf_comment,
                 group_key=value.group_key,
+                # Links follow the source finding, so a retyped or manual filter has none.
+                link_id=None if recovered_manual else finding.link_id,
                 start_seconds=value.start_seconds,
                 end_seconds=value.end_seconds,
                 confidence=value.confidence,

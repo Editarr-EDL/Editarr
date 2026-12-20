@@ -80,6 +80,8 @@ from .audio_words import (
 from .audio_words import (
     effective_audio_filter_words as effective_audio_filter_words,
 )
+from .cohere_transcribe import BACKEND_ARTIFACTS as COHERE_BACKEND_ARTIFACTS
+from .cohere_transcribe import TRANSCRIPT_REVISION as COHERE_TRANSCRIPT_REVISION
 from .processes import run_command
 from .qwen_language import categorize_language_findings
 from .qwen_language_trace import LanguageDecisionAttempt
@@ -101,6 +103,11 @@ _AUDIO_MODEL_ALIASES = {
     "faster_whisper": "whisper",
     "faster-whisper": "whisper",
     "mlx-whisper": "mlx_whisper",
+    "whisper-turbo": "whisper_turbo",
+    "faster-whisper-turbo": "whisper_turbo",
+    "mlx-whisper-turbo": "mlx_whisper_turbo",
+    "cohere-transcribe": "cohere_transcribe",
+    "cohere-transcribe-nano": "cohere_transcribe_nano",
 }
 
 SUPPORTED_AUDIO_FILTERS = {"better_profanity", "glin_profanity", "alt_profanity_check", "qwen"}
@@ -114,6 +121,8 @@ _AUDIO_FILTER_ALIASES = {
 }
 
 _TRANSCRIPT_CHUNK_SECONDS = 300
+WHISPER_TURBO_VARIANT = "large-v3-turbo"
+WHISPER_TURBO_MODELS = ("whisper_turbo", "mlx_whisper_turbo")
 _TRANSCRIPT_CHUNK_OVERLAP_SECONDS = 1
 
 
@@ -141,11 +150,16 @@ def transcription_cache_model_key(
 ) -> str:
     """Scope the transcript cache to the backend and its transcription settings."""
     selected_model = resolve_audio_model_name(model_name)
-    model_variant = (
-        transcript_revision(apple_speech_locale or speech_locale(audio_language))
-        if selected_model == APPLE_SPEECH_MODEL
-        else resolve_whisper_model_name()
-    )
+    if selected_model == APPLE_SPEECH_MODEL:
+        model_variant = transcript_revision(
+            apple_speech_locale or speech_locale(audio_language)
+        )
+    elif selected_model in COHERE_BACKEND_ARTIFACTS:
+        model_variant = COHERE_TRANSCRIPT_REVISION
+    elif selected_model in WHISPER_TURBO_MODELS:
+        model_variant = WHISPER_TURBO_VARIANT
+    else:
+        model_variant = resolve_whisper_model_name()
     return f"{selected_model}_{model_variant}"
 
 
@@ -159,25 +173,35 @@ def resolve_mlx_whisper_model_name(model_name: str | None = None) -> str:
 
 
 def _get_whisper_model(model_name: str | None = None) -> Any:
-    """Acquire and cache the configured Whisper model for local transcription."""
+    """Acquire and cache the selected faster-whisper checkpoint for local transcription.
+
+    ``whisper_turbo`` loads the pinned large-v3-turbo conversion; any other name must
+    resolve to the pinned base checkpoint.
+    """
     from faster_whisper import WhisperModel
 
-    resolved_model = resolve_whisper_model_name(model_name)
-    if resolved_model != "base":
-        raise ValueError(
-            "Only the pinned base faster-whisper checkpoint is supported by this release."
-        )
+    if model_name == "whisper_turbo":
+        backend_id, artifact_id = "whisper_turbo", "faster-whisper-large-v3-turbo"
+        resolved_model = WHISPER_TURBO_VARIANT
+    else:
+        backend_id, artifact_id = "whisper", "faster-whisper-base"
+        resolved_model = resolve_whisper_model_name(model_name)
+        if resolved_model != "base":
+            raise ValueError(
+                "Only the pinned base and turbo faster-whisper checkpoints are supported "
+                "by this release."
+            )
     if resolved_model not in _models:
         environment = current_environment()
         # CUDA is additive on Windows/Linux and is selected only after the capability
         # probe verifies the packaged CTranslate2 runtime against a host NVIDIA driver.
         # Every failed/absent probe stays on the guaranteed CPU path.
         device = (
-            capability_for("whisper", environment=environment).device
+            capability_for(backend_id, environment=environment).device
             if environment.target_id in {"windows-x64", "linux-x86_64"}
             else "auto"
         )
-        model_dir = acquire_backend("whisper")["faster-whisper-base"]
+        model_dir = acquire_backend(backend_id)[artifact_id]
         _models[resolved_model] = WhisperModel(
             str(model_dir), device=device, compute_type="default"
         )

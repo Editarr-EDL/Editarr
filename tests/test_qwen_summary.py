@@ -140,7 +140,7 @@ def test_qwen_summary_uses_the_mlx_4bit_model_with_all_segment_frames(monkeypatc
                 str(Path("/tmp/flagged-frame-1.jpg").resolve()),
                 str(Path("/tmp/flagged-frame-2.jpg").resolve()),
             ],
-            "max_tokens": 192,
+            "max_tokens": 320,
             "temperature": 0.0,
             "verbose": False,
         },
@@ -386,3 +386,50 @@ def test_qwen_summary_without_families_keeps_the_free_text_reply(monkeypatch):
     summary = _summarize_response(monkeypatch, {"credits_visible": True}, ())
 
     assert summary.explanation == '{"credits_visible": true}'
+
+
+def test_qwen_summary_carries_every_classification_of_a_valid_reply(monkeypatch):
+    summary = _summarize_response(
+        monkeypatch,
+        {
+            "version": 1,
+            "objectionable": True,
+            "summary": "A choke hold, then a severed limb.",
+            "classifications": [
+                _classification("violence", "choking", 2),
+                _classification("violence", "gore", 3),
+            ],
+        },
+        (McfCategoryFamily.VIOLENCE,),
+    )
+
+    assert [(item.subcategory.value, item.severity) for item in summary.classifications] == [
+        ("gore", 3),
+        ("choking", 2),
+    ]
+
+
+def test_qwen_summary_invalid_reply_carries_no_classifications(monkeypatch):
+    summary = _summarize_response(
+        monkeypatch,
+        {
+            "version": 1,
+            "objectionable": True,
+            "summary": "A person smokes.",
+            "classifications": [_classification("drugs", "tobacco", 2)],
+        },
+        (McfCategoryFamily.DRUGS,),
+    )
+
+    assert summary.classifications == ()
+
+
+def test_summary_token_budget_fits_every_allowed_classification():
+    one = qwen_summary.summary_token_budget((McfCategoryFamily.VIOLENCE,))
+    two = qwen_summary.summary_token_budget(
+        (McfCategoryFamily.VIOLENCE, McfCategoryFamily.NUDITY, McfCategoryFamily.VIOLENCE)
+    )
+
+    assert qwen_summary.summary_token_budget(()) == 192
+    assert one == 320
+    assert two - one == 4 * 48

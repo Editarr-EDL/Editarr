@@ -12,16 +12,25 @@ const unavailable = (id: string, display_name: string, stage: string) => ({
 async function horizontalOverflow(scope: Locator) {
   return scope.evaluate((root) => {
     const bounds = root.getBoundingClientRect();
+    const clipsText = (style: CSSStyleDeclaration) =>
+      /(hidden|clip)/.test(style.overflowX) && style.textOverflow === "ellipsis";
+    // Content inside a single-line ellipsis container is clipped by design.
+    const insideEllipsis = (element: HTMLElement) => {
+      for (let parent = element.parentElement; parent && parent !== root; parent = parent.parentElement) {
+        if (clipsText(getComputedStyle(parent))) return true;
+      }
+      return false;
+    };
     return [root, ...root.querySelectorAll<HTMLElement>("*")].flatMap((element) => {
       const style = getComputedStyle(element);
       if (style.display === "none" || style.visibility === "hidden" || style.position === "fixed") return [];
       const box = element.getBoundingClientRect();
       // Skip SVG internals, visually hidden text, and form controls, whose own text may scroll.
       if (box.width <= 1 || element.closest("svg") || /^(INPUT|SELECT|TEXTAREA)$/.test(element.tagName)) return [];
+      if (insideEllipsis(element)) return [];
       const name = `${element.tagName.toLowerCase()}.${element.className}`;
       const issues: string[] = [];
-      const clipsText = /(hidden|clip)/.test(style.overflowX) && style.textOverflow === "ellipsis";
-      if (element.scrollWidth > element.clientWidth + 1 && !clipsText) issues.push(`${name} scrollWidth ${element.scrollWidth} > ${element.clientWidth}`);
+      if (element.scrollWidth > element.clientWidth + 1 && !clipsText(style)) issues.push(`${name} scrollWidth ${element.scrollWidth} > ${element.clientWidth}`);
       if (box.left < bounds.left - 1 || box.right > bounds.right + 1) issues.push(`${name} spans ${box.left}-${box.right} outside ${bounds.left}-${bounds.right}`);
       return issues;
     });
@@ -32,7 +41,7 @@ test("320px New Scan dialog fits the viewport with audio, video, and advanced se
   await page.setViewportSize({ width: 320, height: 900 });
   await mockApi(page);
   await page.route(/\/api\/capabilities$/, (route) => json(route, {
-    audio_models: [{ id: "whisper", display_name: "Whisper", recommended: false }],
+    audio_models: [{ id: "whisper", display_name: "Whisper Base (faster-whisper)", recommended: false }],
     audio_filters: [{ id: "better_profanity", display_name: "better-profanity", recommended: false }],
     video_models: [{ id: "nudenet", display_name: "NudeNet", recommended: false }, { id: "d1-3b", display_name: "d1-3B", recommended: false }],
     qwen_models: [
@@ -40,7 +49,7 @@ test("320px New Scan dialog fits the viewport with audio, video, and advanced se
       { id: "qwen3-vl-4b-instruct-4bit", display_name: "Qwen3-VL 4B", recommended: false },
     ],
     // Unavailable models sharing a name (mlx-whisper, Qwen3-VL 8B) make the footer summary add variants.
-    model_capabilities: [unavailable("mlx_whisper", "Whisper (mlx-whisper)", "audio"), unavailable("qwen3-vl-8b", "Qwen3-VL 8B", "detector"), unavailable("qwen3_vl", "Qwen3-VL", "enrichment")],
+    model_capabilities: [unavailable("mlx_whisper", "Whisper Base (mlx-whisper)", "audio"), unavailable("qwen3-vl-8b", "Qwen3-VL 8B", "detector"), unavailable("qwen3_vl", "Qwen3-VL", "enrichment")],
   }));
   await page.goto("/#/library/movies/item/movie-1");
   await chooseWorkflowStep(page, "Scans");

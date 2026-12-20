@@ -75,6 +75,25 @@ Editarr uses US English for untagged tracks. Set the server environment variable
 Source and wheel installations need Xcode or Command Line Tools with the macOS 26 SDK
 or later to compile the helper on first use. The macOS app includes the helper.
 
+### Whisper Base and Whisper Turbo
+
+**Whisper Base** (the default) is small and fast. **Whisper Turbo** uses OpenAI's
+Whisper large-v3-turbo for much more accurate transcripts, including names and
+multilingual dialogue, and downloads a 1.6 GB checkpoint on first use. Each runs with
+faster-whisper on any supported server (CUDA on Windows and Linux when available) or with
+mlx-whisper on Apple Silicon.
+
+### Cohere Transcribe 2
+
+Choose **Cohere Transcribe 2** or **Cohere Transcribe 2 Nano** under
+**New Scan > Transcriber** for Cohere's open-weight (Apache-2.0) speech recognition
+with word timestamps. Editarr downloads the pinned checkpoint on first use (4.3 GB, or
+0.9 GB for Nano) and runs it with PyTorch on Metal on Apple Silicon, otherwise on the
+CPU. The model detects the spoken language among Arabic, Chinese, Dutch, English,
+French, German, Greek, Italian, Japanese, Korean, Polish, Portuguese, Spanish and
+Vietnamese, and keeps fillers and repetitions in the transcript. It needs
+transformers 5.27 or newer and torchaudio.
+
 ### Network access
 
 The commands below apply to source and wheel installations. The macOS app

@@ -297,3 +297,19 @@ def test_a_span_is_kept_only_when_removing_it_clears_every_vote():
     assert [(item.start_seconds, item.end_seconds) for item in findings] == [
         (0.0, 5.0), (11.0, 11.5)
     ]
+
+
+def test_cohere_scan_time_follows_the_device_it_will_run_on():
+    from types import SimpleNamespace
+
+    from scanner.settings.audio_sensitivity_estimates import scan_time_estimates
+
+    def rates(device):
+        capabilities = [SimpleNamespace(id=backend, device=device)
+                        for backend in ("cohere_transcribe", "cohere_transcribe_nano")]
+        return scan_time_estimates(capabilities)["transcriber_seconds_per_audio_hour"]
+
+    assert rates("metal")["cohere_transcribe"] == 140
+    assert rates("cpu")["cohere_transcribe"] == 1320
+    assert rates("cpu")["cohere_transcribe_nano"] == 330
+    assert rates("cpu")["whisper"] == 340

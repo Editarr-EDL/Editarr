@@ -384,6 +384,10 @@ def artifact_ids_for_backend(
     mapping = {
         "whisper": ("faster-whisper-base",),
         "mlx_whisper": ("mlx-whisper-base",),
+        "whisper_turbo": ("faster-whisper-large-v3-turbo",),
+        "mlx_whisper_turbo": ("mlx-whisper-large-v3-turbo",),
+        "cohere_transcribe": ("cohere-transcribe-2-0",),
+        "cohere_transcribe_nano": ("cohere-transcribe-2-0-nano",),
         "apple_speech": (),
         "image_safety_gate": (
             f"wd-{wd_variant}-tagger-v3",

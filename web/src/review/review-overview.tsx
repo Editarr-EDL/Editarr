@@ -5,6 +5,8 @@ import type { SavedReview } from "../api/api-review-types";
 import { formatTime } from "../shared/display";
 import { communityResultCount } from "./review-community-badges";
 import { ReviewFilterRow, type ReviewFilterRowContext } from "./review-filter-row";
+import { groupFiltersByLink } from "./review-linked-filters";
+import { separateLinkedHierarchy, separateLinkedItem } from "./review-linked-results";
 import { isAudioPaddingEligible, reviewAudioPaddedRange, reviewAudioResultTiming } from "./review-audio-padding";
 import { mergeReviewRanges, savedReviewTimelineRanges, censorAudioWord, filterSourceOrigin, isNoObjectionableContentFilter, reviewFilterGroupPath, mergeSavedReviewFilters, sortSavedReviewResults, buildReviewHierarchy, sortTieredReviewResults, sortTieredReviewGroups, uniqueTieredFilters, type ReviewTableSortKey, type ReviewTableSortDirection, type SavedReviewResult, type TieredReviewResult } from "./review-results";
 
@@ -99,6 +101,25 @@ export function SavedReviewOverview({
     openPath(filter.source, path);
     setEditor({ id: filter.id, path });
   };
+  const [linkTarget, setLinkTarget] = useState<string | null>(null);
+  const [highlightedFilterId, setHighlightedFilterId] = useState<string | null>(null);
+  /** Show and expand a linked filter's row, then focus and highlight it once it renders. */
+  const goToFilter = (filter: Filter) => {
+    if (show !== "all" && show !== filter.source) setShow("all");
+    if (isNoObjectionableContentFilter(filter, filterSourceOrigin(filter, scanById))) setShowNoObjectionableContent(true);
+    openPath(filter.source, pathFor(filter));
+    setHighlightedFilterId(filter.id);
+    setLinkTarget(filter.id);
+  };
+  useEffect(() => {
+    if (!linkTarget) return;
+    setLinkTarget(null);
+    const row = Array.from(resultsRef.current?.querySelectorAll<HTMLElement>("tr[data-filter-ids]") ?? [])
+      .find((candidate) => candidate.dataset.filterIds?.split(" ").includes(linkTarget));
+    if (!row) { setHighlightedFilterId(null); return; }
+    row.scrollIntoView?.({ block: "nearest" });
+    row.focus();
+  }, [linkTarget]);
   const finishEditing = (filter: Filter) => {
     openPath(filter.source, pathFor(filter));
     setEditor(null);
@@ -143,6 +164,7 @@ export function SavedReviewOverview({
   const timelineEnd = Math.max(1, ...scans.map((scan) => scan.duration_seconds || 0), ...timelineFilters.map((filter) => filter.end_seconds ?? filter.start_seconds + 1));
   const timelineRanges = savedReviewTimelineRanges(timelineFilters);
 
+  const linkGroups = groupFiltersByLink(filters);
   const rowContext: ReviewFilterRowContext = {
     scanById, requiredIds, lockedSeverities, busy, filtersEditable, cuesEditable, metadataEditable, previewDisabled, preview,
     categoryFallback: sort === "time", editingFilterId: editor?.id ?? null, editFilter, finishEditing,
@@ -153,7 +175,8 @@ export function SavedReviewOverview({
       // The deleted row's menu button goes with it, so focus stays in the filter list.
       requestAnimationFrame(() => { if (!resultsRef.current?.contains(document.activeElement)) resultsRef.current?.focus(); });
     },
-    onPreviewFilter, renderFilterVote,
+    onPreviewFilter, renderFilterVote, registry, linkGroups, goToFilter,
+    highlightedFilterId, onHighlightEnd: () => setHighlightedFilterId(null),
   };
   const renderResult = (item: TieredReviewResult, source: "audio" | "visual", key: string, categoryName: string) =>
     <ReviewFilterRow key={`${key}:${item.result.key}`} item={item} source={source} categoryName={categoryName} context={rowContext} />;
@@ -161,8 +184,9 @@ export function SavedReviewOverview({
 
   const renderTieredSection = (title: "Video" | "Audio", results: SavedReviewResult[], source: "visual" | "audio") => {
     // Keep the editor mounted in its original group while the user changes its label or classification.
-    const hierarchy = buildReviewHierarchy(results, registry, (filter) =>
-      editor?.id === filter.id ? editor.path : pathFor(filter));
+    const timing = (result: SavedReviewResult) => source === "audio" ? reviewAudioResultTiming(result, paddedAudioRanges) : result;
+    const hierarchy = separateLinkedHierarchy(buildReviewHierarchy(results, registry, (filter) =>
+      editor?.id === filter.id ? editor.path : pathFor(filter)), (item) => separateLinkedItem(item, linkGroups, scanById, timing));
     const tableSort = tableSorts[source];
     const toggleSort = (key: ReviewTableSortKey) => setTableSorts((current) => ({
       ...current,

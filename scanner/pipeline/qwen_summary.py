@@ -8,6 +8,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from threading import Lock
 
+from scanner.evaluation.qwen_classifications import (
+    MAX_CLASSIFICATIONS_PER_FAMILY,
+    QwenClassification,
+)
 from scanner.evaluation.severity_rubric import RUBRIC, extract_severities, rubric_prompt
 from scanner.evaluation.subcategorization import (
     QwenSubcategorization,
@@ -76,6 +80,11 @@ PROMPT = (
     "involved. "
     "If drugs or drug paraphernalia are detected, explain what type of drug is present and "
     "what paraphernalia is involved. "
+    "Gore is defined as graphic injury or mutilation, often involving significant blood such "
+    "as pools of blood or blood spray or spatter, dismemberment, severe wounds, visible organs "
+    "or bones, or other extreme bodily harm or violent death. Specific examples include but are "
+    "not limited to decapitation, evisceration, severe lacerations, graphic gunshot wounds, "
+    "brain matter exposure, repeated stabbing, and other graphic depictions of severe bodily harm. "
     "Do not mention what is not visible, make assumptions, describe anything that is visible "
     "but not objectionable including lighting and scenery or the background, "
     "repeat details, mention the frames, or be overly descriptive. Keep it very concise; "
@@ -104,10 +113,31 @@ class QwenSummary:
     valid_subcategorization_output: bool = False
     # Rubric severity level (0-3) per family, when the model returned a usable one.
     severities: dict[McfCategoryFamily, int] = field(default_factory=dict)
+    # Every validated classification of a valid objectionable reply, ranked per family.
+    classifications: tuple[QwenClassification, ...] = ()
 
     @property
     def group_key(self) -> str:
         return "|".join(self.categories)
+
+
+_FREE_TEXT_TOKENS = 192
+_ENVELOPE_TOKENS = 128
+_CLASSIFICATION_TOKENS = 48
+
+
+def summary_token_budget(families: tuple[McfCategoryFamily, ...]) -> int:
+    """Generation budget that fits the JSON envelope plus every allowed classification.
+
+    A reply cut off mid-JSON is discarded, so the budget covers the maximum number of
+    classification objects the prompt allows for the requested ``families``.
+    """
+    requested = len(dict.fromkeys(families))
+    if not requested:
+        return _FREE_TEXT_TOKENS
+    return _ENVELOPE_TOKENS + (
+        _CLASSIFICATION_TOKENS * MAX_CLASSIFICATIONS_PER_FAMILY * requested
+    )
 
 
 def subcategorization_prompt(
@@ -139,7 +169,9 @@ def subcategorization_prompt(
         "have exactly these keys: version, objectionable, summary, classifications. Set "
         "version to 1, objectionable to a Boolean, and summary to a concise non-empty string. "
         "If objectionable is false, classifications must be an empty array. If objectionable "
-        "is true, classifications must contain exactly one object for every family below. "
+        "is true, classifications must contain at least one object for every family below, "
+        "and up to four for a family when several of its subcategories are visible; use a "
+        "separate object for each, with its own evidence. "
         f"Each classification object must have exactly these keys: {keys}. Confidence must "
         "be a number from 0 through 1. Evidence must be a concise non-empty description of "
         f"visible evidence.{severity} Use only the exact family and subcategory tokens listed "
@@ -225,8 +257,7 @@ def _summarize(
         **_qwen_chat_template_options(qwen_model),
     )
     generate_kwargs = {
-        # Room for the per-family severity keys on top of the original 160-token budget.
-        "max_tokens": 192,
+        "max_tokens": summary_token_budget(families),
         "temperature": 0.0,
         "verbose": False,
     }
@@ -273,6 +304,7 @@ def _summarize(
         subcategorization=parsed.results,
         valid_subcategorization_output=True,
         severities=severities,
+        classifications=parsed.classifications,
     )
 
 

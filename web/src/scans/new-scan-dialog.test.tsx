@@ -52,7 +52,7 @@ describe("NewScanDialog", () => {
     }
     const names = visited.map((element) => element.getAttribute("aria-label") || element.textContent?.trim());
     expect(names.slice(0, 3)).toEqual(["Version", "Close", "Audio and video"]);
-    expect(names).toContain("Change Transcriber: Whisper");
+    expect(names).toContain("Change Transcriber: Whisper Base");
     expect(names).not.toContain("Audio");
     expect(visited.some((element) => element.tagName === "SUMMARY")).toBe(true);
     expect(names).not.toContain("Representative frames per flagged segment");
@@ -81,7 +81,7 @@ describe("NewScanDialog", () => {
   it("summarizes the selected run and submits the typed scan name", async () => {
     const form = fakeForm();
     const dialog = renderDialog(form);
-    expect(dialog).toHaveTextContent("Will runWhisper → then better-profanity · NudeNet");
+    expect(dialog).toHaveTextContent("Will runWhisper Base → then better-profanity · NudeNet");
     fireEvent.change(within(dialog).getByRole("textbox", { name: "Scan name (optional)" }), { target: { value: "Director's cut" } });
     await act(async () => { fireEvent.click(within(dialog).getByRole("button", { name: "Add to Queue" })); });
     expect(form.submit).toHaveBeenCalledWith("Director's cut");

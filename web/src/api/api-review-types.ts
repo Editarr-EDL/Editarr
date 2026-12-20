@@ -111,6 +111,8 @@ export interface ReviewFilter {
   label: string | null;
   details: string | null;
   group_key: string | null;
+  /** Shared by filters classified from the same flagged clip; null when unlinked. Informational only. */
+  link_id: string | null;
   start_seconds: number;
   end_seconds: number | null;
   confidence: number | null;

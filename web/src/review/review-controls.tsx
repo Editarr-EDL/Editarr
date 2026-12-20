@@ -3,7 +3,7 @@ import { useMcfRegistry } from "../shared/mcf-registry";
 import { retimeSavedReview, reviewPolicyToken } from "../api/api-reviews";
 import { useReviewLifetime } from "./review-access";
 import { communitySaveFilters } from "./review-community";
-import { validManualDraft } from "./review-manual-draft";
+import { manualFilterPayload, validManualDraft } from "./review-manual-draft";
 import { ReviewFilterTimeFields } from "./review-filter-time-fields";
 import type { PreviewFilter } from "./review-preview";
 import type {
@@ -160,7 +160,7 @@ export function AdjustCueTimesDialog({
         filters: communitySaveFilters(draft).filters,
         filter_basis: "base",
         accepted_credits: draft.acceptedCredits,
-        new_manual_filters: draft.newManualFilters.filter(validManualDraft),
+        new_manual_filters: manualFilterPayload(draft.newManualFilters.filter(validManualDraft)),
       });
       if (!isCurrent()) return;
       onApply(mode === "file_end" ? { ...result, mcf_document: { ...result.mcf_document, material_end_seconds: materialEndSeconds } } : result);

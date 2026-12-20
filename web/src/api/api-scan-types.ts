@@ -106,6 +106,8 @@ export interface ScanFinding {
   label: string | null;
   details: string | null;
   group_key: string | null;
+  /** Shared by every finding classified from the same flagged clip; null when unlinked. */
+  link_id: string | null;
   source: ReviewFilterSource;
   audio_padding_eligible?: boolean;
   selected: boolean;

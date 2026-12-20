@@ -1,4 +1,5 @@
 import { Fragment, type ReactNode } from "react";
+import type { McfRegistry } from "../api/api-mcf-types";
 import type { Scan } from "../api/api-scan-types";
 import type { SavedReview } from "../api/api-review-types";
 import { formatTime } from "../shared/display";
@@ -7,6 +8,8 @@ import { CommunityFilterFlags, CommunityFilterSource } from "./review-community-
 import { isCommunityFilter } from "./review-community";
 import { previewsAudio } from "./review-preview";
 import { ReviewFilterEditor } from "./review-filter-editor";
+import { ReviewLinkedFilters } from "./review-linked-filter-links";
+import { linkedSiblings } from "./review-linked-filters";
 import { CensoredAudioWord, censorAudioWord, filterSourceOrigin, savedReviewFilterDescription, severityText, type TieredReviewResult } from "./review-results";
 import { ReviewScanInfo, reviewScanSourceLabel } from "./review-scan-source";
 import { formatReviewTimestamp } from "./review-timestamps";
@@ -36,6 +39,13 @@ export interface ReviewFilterRowContext {
   onDeleteFilter: (filterId: string) => void;
   onPreviewFilter: (filter: Filter) => void;
   renderFilterVote?: (filter: Filter, name: string) => ReactNode;
+  registry: McfRegistry | null;
+  /** The review's filters grouped by shared `link_id` (other classifications of the same clip). */
+  linkGroups: ReadonlyMap<string, readonly Filter[]>;
+  /** Reveal, focus and highlight the row holding a linked filter. */
+  goToFilter: (filter: Filter) => void;
+  highlightedFilterId: string | null;
+  onHighlightEnd: () => void;
 }
 
 const severityLevels = ["high", "medium", "low"] as const;
@@ -53,9 +63,11 @@ export function ReviewFilterRow({ item, source, categoryName, context }: {
     scanById, requiredIds, lockedSeverities, busy, filtersEditable, cuesEditable, metadataEditable, previewDisabled,
     preview, categoryFallback, editingFilterId, editFilter, finishEditing, onInvalidTiming, resetTiming,
     onToggleFilters, onChangeFilter, onDeleteFilter,
-    onPreviewFilter, renderFilterVote,
+    onPreviewFilter, renderFilterVote, registry, linkGroups, goToFilter, highlightedFilterId, onHighlightEnd,
   } = context;
   const result = item.result;
+  // Category rows arrive narrowed to their own filters (see `separateLinkedItem`), so linked siblings are only linked to.
+  const siblings = linkedSiblings(linkGroups, item.pathFilters);
   const time = formatTime(result.startSeconds);
   const sourceScans = result.scanIds.map((id) => scanById.get(id)).filter((scan): scan is Scan => !!scan);
   const rowSelected = result.filters.every((filter) => filter.selected);
@@ -80,9 +92,12 @@ export function ReviewFilterRow({ item, source, categoryName, context }: {
   const linkedIndicator = item.linked && <span className="linked-result-indicator" role="img" aria-label="Linked result repeated in another category"> 🔗</span>;
   const word = (description: string) => <>“<CensoredAudioWord word={description} context={descriptionFilters.get(description)?.details} />”</>;
   const previewed = preview && result.filters.find((filter) => filter.id === preview.filterId);
+  const highlighted = item.pathFilters.some((filter) => filter.id === highlightedFilterId);
 
   return <Fragment>
-    <tr className={`review-filter-row${rowSelected || rowMixed ? "" : " is-off"}`}>
+    <tr className={`review-filter-row${rowSelected || rowMixed ? "" : " is-off"}${highlighted ? " is-link-target" : ""}`}
+      data-filter-ids={item.pathFilters.map((filter) => filter.id).join(" ")} tabIndex={highlighted ? -1 : undefined}
+      onBlur={highlighted ? (event) => { if (!event.currentTarget.contains(event.relatedTarget)) onHighlightEnd(); } : undefined}>
       <td className="review-filter-use"><input type="checkbox" aria-label={`Include ${rowName} at ${time}`}
         aria-checked={rowMixed ? "mixed" : rowSelected} ref={(node) => { if (node) node.indeterminate = rowMixed; }}
         checked={rowSelected} disabled={busy || !filtersEditable || result.filters.every((filter) => requiredIds.has(filter.id))}
@@ -111,6 +126,7 @@ export function ReviewFilterRow({ item, source, categoryName, context }: {
           <CommunityFilterFlags filters={result.filters} />
           {result.filters.some((filter) => requiredIds.has(filter.id)) && <small>Required by instance policy</small>}
         </div>
+        <ReviewLinkedFilters siblings={siblings} registry={registry} onGoTo={goToFilter} />
         {preview && previewed && (previewsAudio(previewed)
           ? <audio aria-label={`Mute preview for ${rowName} at ${time}`} controls src={preview.url}>Your browser does not support audio previews.</audio>
           : <video aria-label={`Video preview for ${rowName} at ${time}`} controls src={preview.url}>Your browser does not support video previews.</video>)}

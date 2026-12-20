@@ -58,7 +58,8 @@ def _parser() -> argparse.ArgumentParser:
 
     transcribe = commands.add_parser("transcribe", help="Transcribe each film once")
     transcribe.add_argument("--transcriber", default=DEFAULT_TRANSCRIBER,
-                            help="apple_speech, mlx_whisper or whisper")
+                            help="apple_speech, mlx_whisper, whisper, cohere_transcribe "
+                                 "or cohere_transcribe_nano")
     transcribe.add_argument("--only", action="append", default=[], metavar="IMDB_ID")
     transcribe.add_argument("--force", action="store_true")
     transcribe.add_argument("--no-preview", action="store_true",

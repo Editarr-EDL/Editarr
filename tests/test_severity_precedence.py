@@ -56,6 +56,15 @@ def test_extract_severities_ignores_unrequested_families_and_clean_responses():
     assert extract_severities("not json", (VIOLENCE,)) == {}
 
 
+def test_extract_severities_keeps_the_highest_level_for_a_repeated_family():
+    response = (
+        '{"objectionable": true, "classifications": [{"family": "violence", "severity": 2}, '
+        '{"family": "violence", "severity": 3}, {"family": "violence", "severity": 1}]}'
+    )
+
+    assert extract_severities(response, (VIOLENCE,)) == {VIOLENCE: 3}
+
+
 def _finding(timestamp, severity, source, confidence=0.9):
     return FindingCreate(
         video_id="scan-1",

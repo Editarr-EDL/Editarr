@@ -64,7 +64,7 @@ describe("New Scan audio sensitivity", () => {
       "Blasphemy: catches ~55% · ~2 false flags per 2-hour film · NO BLASPHEMY rules. Sincere religious speech isn’t flagged.");
     expect(dialog).toHaveTextContent("any one flags");
     expect(dialog).toHaveTextContent("Downloads 1.1 GB first");
-    expect(dialog).toHaveTextContent("Will runWhisper → then Balanced sensitivity");
+    expect(dialog).toHaveTextContent("Will runWhisper Base → then Balanced sensitivity");
 
     await addToQueue(dialog);
     expect(request).toMatchObject({ scan_audio: true, audio_model: "whisper", audio_filter: "sensitivity_balanced" });
@@ -86,12 +86,12 @@ describe("New Scan audio sensitivity", () => {
     expect(stat(dialog, "Memory")).toHaveTextContent("~10.3 GBpeak while scanning");
     expect(dialog).toHaveTextContent("Blasphemy: catches ~69% · ~3 false flags per 2-hour film · NO BLASPHEMY rules and a Qwen check.");
     expect(within(dialog).getByRole("list", { name: "Models in Balanced" })).toHaveTextContent("Qwen blasphemy check");
-    expect(dialog).toHaveTextContent("About 19 min for a 2-hour film: transcription ~11 min (Whisper) · detection ~5 s · "
+    expect(dialog).toHaveTextContent("About 19 min for a 2-hour film: transcription ~11 min (Whisper Base) · detection ~5 s · "
       + "Qwen blasphemy check ~3 min · Qwen rating each finding ~5 min.");
     cleanup();
 
     dialog = await openNewScan(capabilities);
-    expect(dialog).toHaveTextContent("About 11 min for a 2-hour film: transcription ~11 min (Whisper) · detection ~5 s.");
+    expect(dialog).toHaveTextContent("About 11 min for a 2-hour film: transcription ~11 min (Whisper Base) · detection ~5 s.");
     cleanup();
 
     // Without a Qwen memory figure the memory is labelled as the sentence filters' alone.
@@ -111,7 +111,7 @@ describe("New Scan audio sensitivity", () => {
     expect(slider).toHaveValue("3");
     expect(within(dialog).getByRole("button", { name: "Thorough 90%" })).toHaveAttribute("aria-pressed", "true");
     expect(stat(dialog, "Catches")).toHaveTextContent("~90%");
-    expect(dialog).toHaveTextContent("Will runWhisper → then Thorough sensitivity");
+    expect(dialog).toHaveTextContent("Will runWhisper Base → then Thorough sensitivity");
     await chooseModel(dialog, "Transcriber", "Apple Speech");
 
     await addToQueue(dialog);
@@ -152,7 +152,7 @@ describe("New Scan audio sensitivity", () => {
       .toHaveAccessibleDescription(expect.stringContaining("Estimated recall 74%, precision 82%, 7.6 false flags per hour, memory ~1.9 GB."));
     expect(within(listbox).getByRole("option", { name: /^Qwen/ })).toHaveTextContent("Partial sample");
     fireEvent.click(within(listbox).getByRole("option", { name: /^CobuildX profanity 17M/ }));
-    expect(dialog).toHaveTextContent("Will runWhisper → then CobuildX profanity 17M");
+    expect(dialog).toHaveTextContent("Will runWhisper Base → then CobuildX profanity 17M");
     await addToQueue(dialog);
     expect(request).toMatchObject({ audio_filter: "cbx_profanity_17m" });
 

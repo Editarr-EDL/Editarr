@@ -41,7 +41,7 @@ import { useReviewSelection } from "./review-selection";
 import { useReviewAccess, useReviewLifetime } from "./review-access";
 import { communitySaveFilters } from "./review-community";
 import { rebaseReviewDraft } from "./review-draft-rebase";
-import { validManualDraft } from "./review-manual-draft";
+import { manualFilterPayload, validManualDraft } from "./review-manual-draft";
 
 export type SavedReviewPanelProps = {
   item: Pick<JellyfinMediaItem, "id"> & Partial<Pick<JellyfinMediaItem, "item_type" | "name" | "year" | "season_number" | "index_number" | "duration_seconds" | "versions">>;
@@ -215,7 +215,7 @@ export function useSavedReviewWorkspace({
       setError(draftNameValidation?.error || "Enter a review name before saving it.");
       return;
     }
-    const manualFilters = draft.newManualFilters.filter(validManualDraft);
+    const manualFilters = manualFilterPayload(draft.newManualFilters.filter(validManualDraft));
     if (manualFilters.length !== draft.newManualFilters.length) return;
     const audioPadding = access.field("timing") ? { audio_padding_seconds: draft.audioPaddingSeconds } : {};
     setBusy(true); setError(null);

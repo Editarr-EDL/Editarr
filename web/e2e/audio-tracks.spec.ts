@@ -14,7 +14,7 @@ for (const width of [320, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     await mockApi(page);
     await page.route(/\/api\/capabilities$/, (route) => json(route, {
-      audio_models: [{ id: "whisper", display_name: "Whisper" }],
+      audio_models: [{ id: "whisper", display_name: "Whisper Base (faster-whisper)" }],
       audio_filters: [
         { id: "better_profanity", display_name: "better-profanity" },
         { id: "qwen", display_name: "Qwen (multilingual)" },
