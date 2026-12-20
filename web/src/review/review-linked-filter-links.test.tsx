@@ -143,3 +143,37 @@ it("shows unlinked overlapping filters with their merged range in each category 
   expect(rows).toHaveLength(2);
   rows.forEach((checkbox) => expect(within(checkbox.closest("tr")!).getByText("0:10–0:25")).toBeVisible());
 });
+
+it("keeps overlapping linked clips independent of each other", async () => {
+  registryWith([{ token: "gore", label: "Gore" }, { token: "choking", label: "Choking" }]);
+  const toggled = vi.fn();
+  function Recording({ initial }: { initial: Filter[] }) {
+    const [filters, setFilters] = useState(initial);
+    return <SavedReviewOverview filters={filters} memberships={[]} scans={[]} busy={false}
+      onToggleFilters={(ids, selected) => {
+        toggled(ids, selected);
+        setFilters((current) => current.map((filter) => ids.includes(filter.id) ? { ...filter, selected } : filter));
+      }}
+      onChangeFilter={vi.fn()} onDeleteFilter={vi.fn()} onApplyDefaults={vi.fn()} onPreviewFilter={vi.fn()} preview={null} previewDisabled />;
+  }
+  render(<Recording initial={[
+    { ...visual("a-gore", "gore", "high", "A blood", 10, "clip-a"), end_seconds: 20 },
+    { ...visual("a-choking", "choking", "medium", "A grip", 10, "clip-a"), end_seconds: 20 },
+    { ...visual("b-gore", "gore", "medium", "B blood", 12, "clip-b"), end_seconds: 22 },
+    { ...visual("b-choking", "choking", "low", "B grip", 12, "clip-b"), end_seconds: 22 },
+  ]} />);
+  const section = screen.getByRole("region", { name: "Video review filters" });
+  await expandAll(section);
+  const checkbox = (name: string) => within(section).getByRole("checkbox", { name });
+  const aGore = checkbox("Include A blood at 0:10");
+  expect(within(aGore.closest("tr")!).getByText("0:10–0:20")).toBeVisible();
+  expect(within(checkbox("Include B blood at 0:12").closest("tr")!).getByText("0:12–0:22")).toBeVisible();
+  expect(within(section).queryByRole("img", { name: "Linked result repeated in another category" })).not.toBeInTheDocument();
+
+  fireEvent.click(aGore);
+  expect(toggled).toHaveBeenLastCalledWith(["a-gore"], false);
+  expect(checkbox("Include A blood at 0:10")).not.toBeChecked();
+  for (const name of ["Include A grip at 0:10", "Include B blood at 0:12", "Include B grip at 0:12"]) expect(checkbox(name)).toBeChecked();
+  fireEvent.click(checkbox("Include B grip at 0:12"));
+  expect(toggled).toHaveBeenLastCalledWith(["b-choking"], false);
+});

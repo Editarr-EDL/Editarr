@@ -1,6 +1,5 @@
 import type { Scan } from "../api/api-scan-types";
 import type { SavedReview } from "../api/api-review-types";
-import { linkedSiblings } from "./review-linked-filters";
 import { mergeSavedReviewFilters, type SavedReviewResult, type TieredReviewFamily, type TieredReviewResult } from "./review-results";
 
 type Filter = SavedReview["filters"][number];
@@ -21,9 +20,10 @@ function combineResults(results: SavedReviewResult[], scanById: Map<string, Scan
 }
 
 /**
- * Narrow a category row to its own filters. Linked classifications of one clip are merged into one time
- * result, but each is reviewed in its own category row, so a row drops the siblings shown in other rows and
- * takes its range, descriptions and selection from what remains. Unlinked overlapping filters stay merged.
+ * Narrow a category row to its own filters. Overlapping filters are merged into one time result, but each
+ * linked classification (from any clip) is reviewed in its own category row, so a row keeps only its path's
+ * filters and unlinked overlapping filters, and takes its range, descriptions and selection from those.
+ * Unlinked overlapping filters stay synchronized across the rows they appear in.
  * @param timing Applies the section's display timing (audio padding) to a narrowed result.
  */
 export function separateLinkedItem(
@@ -32,8 +32,8 @@ export function separateLinkedItem(
   scanById: Map<string, Scan>,
   timing: (result: SavedReviewResult) => SavedReviewResult,
 ): TieredReviewResult {
-  const siblingIds = new Set(linkedSiblings(linkGroups, item.pathFilters).map((filter) => filter.id));
-  const own = item.result.filters.filter((filter) => !siblingIds.has(filter.id));
+  const own = item.result.filters.filter((filter) => item.pathFilters.includes(filter)
+    || !filter.link_id || !linkGroups.has(filter.link_id));
   if (own.length === item.result.filters.length) return item;
   return {
     result: timing(combineResults(mergeSavedReviewFilters(own, scanById), scanById)),
