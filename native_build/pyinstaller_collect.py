@@ -35,6 +35,7 @@ BASE_PACKAGES: Final = (
     "glin_profanity",
     "huggingface_hub",
     "imageio_ffmpeg",
+    "kernels",
     "model2vec",
     "model2vec_rs",
     "nudenet",
