@@ -360,6 +360,7 @@ def create_scan_findings_batch(
             selected=finding.selected,
             edit_action=(finding.edit_action or _default_action_for_source(finding.source)).value,
             group_key=finding.group_key or _default_group_key(finding),
+            link_id=finding.link_id,
         )
         for finding in findings
     ]

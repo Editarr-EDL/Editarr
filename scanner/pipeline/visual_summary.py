@@ -3,10 +3,12 @@
 import json
 import logging
 import shutil
+import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+from scanner.evaluation.qwen_classifications import MAX_CLASSIFICATIONS_PER_FAMILY
 from scanner.evaluation.subcategorization import (
     SUBCATEGORIZATION_FALLBACKS,
     SubcategorizationMethod,
@@ -136,7 +138,13 @@ def _summarized_findings(
 ) -> list[FindingCreate]:
     """Combine one flagged segment and its Qwen summary into review findings.
 
-    Severity follows :func:`scanner.pipeline.severity.resolve_severity`.
+    A detector group carrying its family's general subcategory becomes one finding per
+    validated Qwen classification of that family (at most
+    ``MAX_CLASSIFICATIONS_PER_FAMILY``), skipping subcategories a specific detector group
+    of the segment already produced; it stays general when none remain. Other groups
+    stay one finding each. When the
+    clip yields several findings they share one informational ``link_id``. Severity
+    follows :func:`scanner.pipeline.severity.resolve_severity`.
     """
     findings_by_classification: dict[tuple[object, object], list[FindingCreate]] = {}
     for finding in segment.findings:
@@ -155,6 +163,15 @@ def _summarized_findings(
     qwen_results = {
         result.category: result for result in combined_summary.subcategorization
     }
+    qwen_classifications: dict[McfCategoryFamily, list] = {}
+    for item in getattr(combined_summary, "classifications", ()):
+        qwen_classifications.setdefault(item.family, []).append(item)
+    family_levels = getattr(combined_summary, "severities", {})
+    specific_tokens: dict[McfCategoryFamily, set[str]] = {}
+    for family, subcategory in findings_by_classification:
+        token = getattr(subcategory, "value", subcategory)
+        if token != SUBCATEGORIZATION_FALLBACKS[family].value:
+            specific_tokens.setdefault(family, set()).add(token)
     summarized: list[FindingCreate] = []
     for classification_findings in findings_by_classification.values():
         first = classification_findings[0]
@@ -163,48 +180,69 @@ def _summarized_findings(
                 finding.label for finding in classification_findings if finding.label
             )
         )
-        qwen_result = qwen_results.get(first.category)
-        subcategory = first.subcategory
-        if (
-            first.subcategory == SUBCATEGORIZATION_FALLBACKS[first.category]
-            and qwen_result is not None
-            and qwen_result.method == SubcategorizationMethod.QWEN_SUMMARY
-        ):
-            subcategory = qwen_result.subcategory
-        severity, severity_source = resolve_severity(
-            classification_findings,
-            getattr(combined_summary, "severities", {}).get(first.category),
-        )
-        logger.debug(
-            "Segment at %.2fs %s severity %s from %s",
-            segment.frames[0][1],
-            first.category.value,
-            severity.value if severity else None,
-            severity_source,
-        )
-        summarized.append(
-            FindingCreate(
-                video_id=first.video_id,
-                category=first.category,
-                subcategory=subcategory,
-                start_seconds=segment.frames[0][1],
-                end_seconds=segment.end_seconds,
-                severity=severity,
-                severity_source=severity_source,
-                confidence=max(
-                    finding.confidence for finding in classification_findings
-                ),
-                label=", ".join(labels) or first.category.value,
-                # Empty when the description step returned nothing usable; the
-                # detector's placeholder text is not carried over.
-                details=combined_summary.explanation or None,
-                group_key="|".join(summary_categories) or first.category.value,
-                mcf_channel=first.mcf_channel,
-                mcf_comment=first.mcf_comment,
-                source="visual",
-                selected=selected,
+        family_level = family_levels.get(first.category)
+        is_general = first.subcategory == SUBCATEGORIZATION_FALLBACKS[first.category]
+        offered = qwen_classifications.get(first.category, []) if is_general else []
+        # A specific detector group already covers its subcategory in this segment.
+        expansions = [
+            item
+            for item in offered
+            if item.subcategory.value not in specific_tokens.get(first.category, set())
+        ]
+        if expansions:
+            choices = [
+                (item.subcategory, family_level if item.severity is None else item.severity)
+                for item in expansions[:MAX_CLASSIFICATIONS_PER_FAMILY]
+            ]
+        elif offered:
+            choices = [(first.subcategory, family_level)]
+        else:
+            subcategory = first.subcategory
+            qwen_result = qwen_results.get(first.category)
+            if (
+                is_general
+                and qwen_result is not None
+                and qwen_result.method == SubcategorizationMethod.QWEN_SUMMARY
+            ):
+                subcategory = qwen_result.subcategory
+            choices = [(subcategory, family_level)]
+        for subcategory, level in choices:
+            severity, severity_source = resolve_severity(classification_findings, level)
+            logger.debug(
+                "Segment at %.2fs %s/%s severity %s from %s",
+                segment.frames[0][1],
+                first.category.value,
+                getattr(subcategory, "value", subcategory),
+                severity.value if severity else None,
+                severity_source,
             )
-        )
+            summarized.append(
+                FindingCreate(
+                    video_id=first.video_id,
+                    category=first.category,
+                    subcategory=subcategory,
+                    start_seconds=segment.frames[0][1],
+                    end_seconds=segment.end_seconds,
+                    severity=severity,
+                    severity_source=severity_source,
+                    confidence=max(
+                        finding.confidence for finding in classification_findings
+                    ),
+                    label=", ".join(labels) or first.category.value,
+                    # Empty when the description step returned nothing usable; the
+                    # detector's placeholder text is not carried over.
+                    details=combined_summary.explanation or None,
+                    group_key="|".join(summary_categories) or first.category.value,
+                    mcf_channel=first.mcf_channel,
+                    mcf_comment=first.mcf_comment,
+                    source="visual",
+                    selected=selected,
+                )
+            )
+    if len(summarized) > 1:
+        link_id = str(uuid.uuid4())
+        for finding in summarized:
+            finding.link_id = link_id
     return summarized
 
 

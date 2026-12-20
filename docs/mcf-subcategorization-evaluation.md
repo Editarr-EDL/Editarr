@@ -11,6 +11,22 @@ confidence or decision evidence, model identity and revision where applicable, a
 reason. Invalid pairs, malformed model output, out-of-family output, missing family decisions,
 and unevaluated confidence all produce deterministic family fallbacks.
 
+A clean (`objectionable: false`) reply has no classifications and may have a blank summary,
+which leaves no description. An objectionable reply needs a non-blank summary and must cover
+every requested family. The prompt asks for one classification per visible subcategory,
+up to four per family. An object whose `family` names a family that was not requested (an
+invented one such as `weapons`, or another real family) is ignored; a non-object or a missing
+or non-string `family` fails the reply. Every object for a requested family must be valid,
+and a subcategory from another family fails it as out-of-family output. A family may have up
+to four classifications; a fifth, or more than four ignored objects beyond the requested
+families' allowance, fails the reply closed as runaway output. One object per family is kept:
+the highest usable `severity` (a missing or unusable level ranks lowest), then a specific
+token over the family's general fallback token, then higher confidence, then reply order. The
+parser also lists every validated classification in that order, keeping the best-ranked
+object of a repeated subcategory; scans persist each one as a linked finding. Generation is
+budgeted for that maximum (`summary_token_budget`: 128 tokens plus 48 per allowed object, so
+320 for one family), because a reply cut off mid-JSON is discarded.
+
 The accepted exact detector mappings are:
 
 | Producer label | Result | Rationale |
@@ -39,24 +55,26 @@ complete deterministic mapping policy, not the underlying detectors' ability to 
 ## Parser conformance corpus
 
 The CC0 test-owned corpus at
-`tests/fixtures/mcf/subcategorization-parser-corpus-v1.json` contains six synthetic response
-cases and seven expected family decisions. It covers accepted specific tokens, low confidence,
-malformed JSON, out-of-family output, and a clean mixed-family response. Run it with:
+`tests/fixtures/mcf/subcategorization-parser-corpus-v1.json` contains nine synthetic response
+cases and ten expected family decisions. It covers accepted specific tokens, low confidence,
+malformed JSON, out-of-family output, a clean mixed-family response, a clean response with a
+blank summary, a repeated family resolved to its most severe classification, and an ignored
+object for an unrequested family. Run it with:
 
 ```bash
 uv run editarr-evaluate-subcategorization \
   tests/fixtures/mcf/subcategorization-parser-corpus-v1.json
 ```
 
-Recorded result on 2026-09-18 with threshold `0.9`:
+Recorded result on 2026-12-19 with threshold `0.9`:
 
 | Metric | Result |
 | --- | --- |
 | Exact-token micro precision / recall / F1 | `1.0 / 1.0 / 1.0` |
-| General-fallback rate | `5/7` (`0.7142857143`) |
-| Invalid-output rate | `2/6` (`0.3333333333`) |
+| General-fallback rate | `6/10` (`0.6`) |
+| Invalid-output rate | `2/9` (`0.2222222222`) |
 | Base-detection family regressions | `0` |
-| Supplied latency mean / p50 / p95 / max | `11.5 / 11.0 / 14.0 / 14.0 ms` |
+| Supplied latency mean / p50 / p95 / max | `11.78 / 12.0 / 15.0 / 15.0 ms` |
 
 These values are parser-conformance expectations, not measured Qwen accuracy or latency.
 
@@ -74,13 +92,15 @@ schema and stayed in the requested family:
 
 The samples have no reviewed expected subcategories or documented media license, so they measure
 only schema compliance and latency. They do not support precision, recall, or an acceptance
-threshold. Production therefore supplies no threshold and Qwen cannot specialize a finding.
+threshold. Production supplies no threshold to the parser's per-family `results`; instead
+the scan persists every classification of a valid objectionable reply with its specific
+subcategory (see [model-development.md](model-development.md#mcf-subcategory-evaluation)).
 
 ## Rejected claims and next evidence
 
-- No Qwen-derived specific subcategory is supported yet. The next viable approach is a licensed
-  or test-owned corpus of reviewed visual segments with positive and negative examples for each
-  candidate token.
+- Qwen-derived specific subcategories are persisted without a measured accuracy claim. The next
+  evidence step is a licensed or test-owned corpus of reviewed visual segments with positive
+  and negative examples for each candidate token.
 - Transcript context is retained, but current profanity producers return only a Boolean match.
   There is no versioned contextual classifier or representative reviewed Language corpus, so
   `language/blasphemy`, `language/nameCalling`, `language/sexualDialogue`, and

@@ -233,7 +233,8 @@ def test_snapshot_filters_become_review_filters_after_existing_ones(upgraded):
     path, before = upgraded
     scan_filters = _read(path, _SCAN_FILTERS)
     # Scan filters keep every value, including their positions; later revisions only
-    # append columns: 0040's community columns are null, 0042's padding flag is off.
+    # append columns: 0040's community columns are null, 0042's padding flag is off,
+    # and 0044's clip link is null.
     kept = len(before["scan_filters"][0])
     assert [row[:kept] for row in scan_filters] == before["scan_filters"]
     with sqlite3.connect(path) as database:
@@ -244,6 +245,7 @@ def test_snapshot_filters_become_review_filters_after_existing_ones(upgraded):
             "community_filter_id": None,
             "community_edited": None,
             "audio_padding_eligible": 0,
+            "link_id": None,
         }
     ]
     rows = _read(path, _FILTERS, "review-a")

@@ -186,7 +186,7 @@ export function reviewFilter(id: string, source: "audio" | "visual"): ReviewFilt
     severity: "medium", mcf_channel: source === "audio" ? "audio" : "video", mcf_comment: null,
     label: source === "audio" ? "Spoken word" : "Fight",
     details: source === "audio" ? "Spoken word in dialogue" : "Fight in hallway",
-    group_key: source === "audio" ? null : "violence", start_seconds: source === "audio" ? 5 : 20,
+    group_key: source === "audio" ? null : "violence", link_id: null, start_seconds: source === "audio" ? 5 : 20,
     end_seconds: source === "audio" ? 6 : 25, confidence: 0.9,
     edit_action: source === "audio" ? "mute" : "skip", selected: true,
   };

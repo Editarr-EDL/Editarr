@@ -5,9 +5,20 @@ export type ManualFilterDraft = Omit<NewManualReviewFilter, EditableFields> & Pi
 
 export function manualDraftRows(filters: ManualFilterDraft[]): ReviewFilter[] {
   return filters.map((filter) => ({
-    ...filter, source_scan_id: null, source_finding_id: null,
+    ...filter, source_scan_id: null, source_finding_id: null, link_id: null,
     confidence: filter.confidence ?? null, selected: filter.selected ?? true,
   }));
+}
+
+/**
+ * The request body for new manual filters. `link_id` is server-owned and the server rejects unknown
+ * fields, so it is dropped even if an edit patch copied it onto a draft.
+ */
+export function manualFilterPayload(filters: readonly NewManualReviewFilter[]): NewManualReviewFilter[] {
+  return filters.map((filter) => {
+    const { link_id: _linkId, ...payload } = filter as NewManualReviewFilter & { link_id?: unknown };
+    return payload;
+  });
 }
 
 export function validManualDraft(filter: ManualFilterDraft): filter is NewManualReviewFilter {

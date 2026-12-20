@@ -275,6 +275,8 @@ class ScanFinding(BaseModel):
     label: str | None = None
     details: str | None = None
     group_key: str | None = None
+    # Shared by the findings summarized from one flagged clip; informational only.
+    link_id: str | None = None
     source: str
     selected: bool
     edit_action: EditAction

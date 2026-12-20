@@ -248,6 +248,8 @@ class ReviewFilterRow(Base):
     # A community filter the user edited directly (not through bulk defaults).
     community_edited = Column(Boolean, nullable=True)
     audio_padding_eligible = Column(Boolean, nullable=False, default=False, server_default="0")
+    # Copied from the source finding's clip link; None for manual and community filters.
+    link_id = Column(String, nullable=True)
 
     review = relationship("SavedReviewRow", back_populates="filters")
     source_scan = relationship("ScanRow", foreign_keys=[source_scan_id])

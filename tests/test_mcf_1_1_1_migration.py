@@ -119,7 +119,7 @@ def _rows(db):
     for table in _PRESERVED_TABLES:
         columns = ", ".join(
             row[1] for row in db.execute(f"PRAGMA table_info({table})")
-            if row[1] != "audio_padding_eligible"
+            if row[1] not in {"audio_padding_eligible", "link_id"}
         )
         values[table] = db.execute(f"SELECT {columns} FROM {table}").fetchall()
     return values

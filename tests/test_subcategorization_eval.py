@@ -28,24 +28,25 @@ def test_subcategorization_evaluator_reports_required_metrics():
         "id": "editarr-mcf12-parser-conformance-v1",
         "license": "CC0-1.0",
         "purpose": "parser-conformance-only-not-model-quality",
-        "case_count": 6,
+        "case_count": 9,
     }
     assert result["accuracy"]["overall"] == {
-        "true_positive": 7,
+        "true_positive": 10,
         "false_positive": 0,
         "false_negative": 0,
         "precision": 1.0,
         "recall": 1.0,
         "f1": 1.0,
     }
-    assert result["general_fallback_rate"] == 5 / 7
-    assert result["invalid_output_rate"] == 2 / 6
+    assert result["general_fallback_rate"] == 6 / 10
+    assert result["invalid_output_rate"] == 2 / 9
     assert result["base_detection_family_regressions"] == 0
+    assert result["accuracy"]["by_subcategory"]["gore"]["recall"] == 1.0
     assert result["model_latency_ms"] == {
-        "mean": 11.5,
-        "p50": 11.0,
-        "p95": 14.0,
-        "max": 14.0,
+        "mean": 106 / 9,
+        "p50": 12.0,
+        "p95": 15.0,
+        "max": 15.0,
     }
 
 

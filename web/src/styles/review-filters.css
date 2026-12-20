@@ -74,6 +74,17 @@
 .review-filter-meta .master-badge { padding: 0 7px; border-radius: 999px; font-size: 11px; }
 .review-filter-meta .master-confidence-compact { border-color: transparent; color: #b9cdf3; background: #23304a; font-weight: 700; }
 .review-filter-meta .master-confidence-compact.master-low-confidence { color: #ffb35c; background: #3f2a12; }
+/* "Also flagged as": other classifications of the same clip; each link jumps to its row. */
+.review-linked-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; color: #9aa6b8; font-size: 12px; }
+.review-linked-filter { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; padding: 1px 3px 1px 8px; border: 1px solid #36435a;
+  border-radius: 999px; color: #c9d8f5; background: #1b2230; font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
+.review-linked-filter-name { min-width: 0; overflow-wrap: anywhere; }
+.review-linked-filter:hover { border-color: #5d78a6; background: #232d3f; }
+.review-linked-filter:focus-visible { outline: 2px solid #8dafef; outline-offset: 2px; }
+/* Table rows paint no box-shadow, so on wide screens the accent bar sits on the first cell. */
+.review-filter-row.is-link-target { background: #1d2738; }
+.review-filter-row.is-link-target > td:first-child { box-shadow: inset 3px 0 0 #8dafef; }
+.review-filter-row.is-link-target:focus { outline: 2px solid #8dafef; outline-offset: -2px; }
 .review-filter-main :is(audio, video) { margin-top: 6px; }
 .review-filter-main audio { width: min(100%, 360px); height: 30px; }
 .review-filter-main video { width: min(100%, 360px); aspect-ratio: 16 / 9; border-radius: 6px; background: #05070b; }
@@ -120,6 +131,9 @@
   .review-filter-table tbody:first-of-type > tr:first-child { border-top: 0; }
   .review-filter-row { gap: 6px 12px; align-items: center; padding: 10px 12px; }
   .review-filter-row > td { padding: 0; }
+  /* Stacked rows are grids, which do paint the accent bar. */
+  .review-filter-row.is-link-target { box-shadow: inset 3px 0 0 #8dafef; }
+  .review-filter-row.is-link-target > td:first-child { box-shadow: none; }
   .review-filter-table .review-filter-actions-cell { grid-column: 2; width: auto; }
   .review-filter-row-actions { justify-content: flex-start; }
   .review-filter-table .combined-result-hierarchy-header { grid-template-columns: 36px minmax(0, 1fr); }

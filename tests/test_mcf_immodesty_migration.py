@@ -19,6 +19,7 @@ pytestmark = pytest.mark.real_migrations
 
 _SOURCE = "0042_review_audio_padding"
 _MIGRATION = "scanner.persistence.migrations.versions.0043_mcf_immodesty"
+_LINKS_MIGRATION = "scanner.persistence.migrations.versions.0044_finding_links"
 
 
 def _fixture(path):
@@ -59,7 +60,7 @@ def test_upgrade_preserves_0042_rows_backup_and_accepts_immodesty(tmp_path):
         assert _rows(db) == original
         assert _ordered(db, "mcf_severity_defaults") == old_defaults
 
-    assert adoption._inspect_database(path) == adoption.HEAD_REVISION == "0043_mcf_immodesty"
+    assert adoption._inspect_database(path) == adoption.HEAD_REVISION
     with sqlite3.connect(path) as db:
         assert _rows(db) == original
         assert _indexes(db) == indexes
@@ -81,6 +82,7 @@ def _downgrade(path):
     engine = create_engine(f"sqlite:///{path}")
     try:
         with engine.begin() as db, Operations.context(MigrationContext.configure(db)):
+            import_module(_LINKS_MIGRATION).downgrade()
             import_module(_MIGRATION).downgrade()
             verify_versioned_schema(db, _SOURCE)
     finally:

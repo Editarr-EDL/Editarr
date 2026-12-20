@@ -7,7 +7,7 @@ import { removeFilter, restoreFilter } from "./interactive/use-interactive-revie
 
 const filter = (id: string, start: number): SavedReview["filters"][number] => ({
   id, source_scan_id: "scan-1", source_finding_id: start, source: "audio", category: "language", subcategory: "swearing",
-  severity: "medium", mcf_channel: "audio", mcf_comment: null, label: "word", details: null, group_key: null,
+  severity: "medium", mcf_channel: "audio", mcf_comment: null, label: "word", details: null, group_key: null, link_id: null,
   start_seconds: start, end_seconds: start + 1, confidence: 1, edit_action: "mute", selected: true,
 });
 
@@ -25,7 +25,7 @@ const review = {
 const manualScan = { scan: { id: "manual", manual: true }, role: "both" };
 
 const manual = { id: "m", source: "visual", category: "violence", subcategory: "gore", severity: null, mcf_channel: null,
-  mcf_comment: null, label: null, details: null, group_key: null, start_seconds: 40, end_seconds: 42, edit_action: "skip" } as const;
+  mcf_comment: null, label: null, details: null, group_key: null, link_id: null, start_seconds: 40, end_seconds: 42, edit_action: "skip" } as const;
 
 describe("rebasing a draft after an in-flight save", () => {
   it("returns the saved draft when nothing changed during the save", () => {

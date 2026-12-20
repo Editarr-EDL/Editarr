@@ -121,10 +121,11 @@ _ARCHIVE_COLUMNS = {
     "user_profiles": {"display_name", "updated_at"},
     "scans": {"worker_elapsed_seconds", "worker_attempt_started_at", "audio_findings_unpadded"},
     "saved_reviews": {"audio_padding_seconds"},
-    "scan_findings": {"manually_added", "manually_edited"},
-    # 0040 adds community provenance, null for every earlier filter.
+    "scan_findings": {"manually_added", "manually_edited", "link_id"},
+    # 0040 adds community provenance, null for every earlier filter; 0044 adds clip links.
     "review_filters": {
         "audio_padding_eligible",
+        "link_id",
         "manually_added",
         "manually_edited",
         "community_source_id",

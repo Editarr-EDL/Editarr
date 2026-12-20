@@ -23275,6 +23275,18 @@
             ],
             "title": "Group Key"
           },
+          "link_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Link Id"
+          },
           "start_seconds": {
             "type": "number",
             "title": "Start Seconds"
@@ -23608,6 +23620,18 @@
               }
             ],
             "title": "Group Key"
+          },
+          "link_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Link Id"
           },
           "start_seconds": {
             "type": "number",
@@ -24987,6 +25011,18 @@
             ],
             "title": "Group Key"
           },
+          "link_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Link Id"
+          },
           "start_seconds": {
             "type": "number",
             "title": "Start Seconds"
@@ -25862,6 +25898,17 @@
               }
             ],
             "title": "Group Key"
+          },
+          "link_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Link Id"
           },
           "source": {
             "type": "string",

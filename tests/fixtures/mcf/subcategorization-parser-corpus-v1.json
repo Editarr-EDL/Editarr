@@ -46,6 +46,27 @@
       "response": "{\"version\":1,\"objectionable\":false,\"summary\":\"No objectionable content.\",\"classifications\":[]}",
       "expected": {"nudity": "nudity", "violence": "violence"},
       "model_latency_ms": 13.0
+    },
+    {
+      "id": "clean-blank-summary-fallback",
+      "families": ["violence"],
+      "response": "{\"version\":1,\"objectionable\":false,\"summary\":\"\",\"classifications\":[]}",
+      "expected": {"violence": "violence"},
+      "model_latency_ms": 8.0
+    },
+    {
+      "id": "repeated-family-most-severe",
+      "families": ["violence"],
+      "response": "{\"version\":1,\"objectionable\":true,\"summary\":\"A choking attack leaves severe wounds.\",\"classifications\":[{\"family\":\"violence\",\"subcategory\":\"choking\",\"severity\":2,\"confidence\":0.95,\"evidence\":\"A person is choked.\"},{\"family\":\"violence\",\"subcategory\":\"gore\",\"severity\":3,\"confidence\":0.93,\"evidence\":\"Severe bloody wounds are visible.\"}]}",
+      "expected": {"violence": "gore"},
+      "model_latency_ms": 15.0
+    },
+    {
+      "id": "unrequested-family-ignored",
+      "families": ["violence"],
+      "response": "{\"version\":1,\"objectionable\":true,\"summary\":\"A stabbing leaves severe wounds.\",\"classifications\":[{\"family\":\"violence\",\"subcategory\":\"gore\",\"severity\":3,\"confidence\":0.95,\"evidence\":\"Severe bloody wounds are visible.\"},{\"family\":\"weapons\",\"subcategory\":\"gun\",\"severity\":3,\"confidence\":0.9,\"evidence\":\"A knife is visible.\"}]}",
+      "expected": {"violence": "gore"},
+      "model_latency_ms": 14.0
     }
   ]
 }

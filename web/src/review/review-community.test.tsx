@@ -19,7 +19,7 @@ const source = (overrides: Partial<ReviewCommunitySource> = {}): ReviewCommunity
 const communityFilter = (id: string, overrides: Partial<ReviewFilter> = {}): ReviewFilter => ({
   id: `row-${id}`, source_scan_id: null, source_finding_id: null, community_source_id: "src-1", community_filter_id: id,
   source: "visual", category: "violence", subcategory: "punching", severity: "high", mcf_channel: "both", mcf_comment: null,
-  label: null, details: null, group_key: null, start_seconds: 10, end_seconds: 15, confidence: 0.5, edit_action: "skip",
+  label: null, details: null, group_key: null, link_id: null, start_seconds: 10, end_seconds: 15, confidence: 0.5, edit_action: "skip",
   selected: true,
   community: { source_id: "src-1", filter_id: id, label: "Theatrical", master_revision: 12, confidence: 0.5,
     contributor_count: 3, low_confidence: false, removed: false, locally_verified: false },

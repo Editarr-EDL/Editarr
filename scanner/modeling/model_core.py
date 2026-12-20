@@ -398,6 +398,8 @@ class FindingCreate(BaseModel):
     selected: bool = True
     edit_action: EditAction | None = None
     group_key: str | None = None
+    # Shared by findings derived from one flagged clip; informational only.
+    link_id: str | None = None
 
     @field_validator("mcf_comment")
     @classmethod

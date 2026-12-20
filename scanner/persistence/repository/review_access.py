@@ -311,11 +311,11 @@ class ReviewAccess:
         # Read-only provenance is not editable content and must not count as a change.
         before = {
             value.id: value.model_dump(
-                exclude={"label_edited", "community", "audio_padding_eligible"}
+                exclude={"label_edited", "community", "audio_padding_eligible", "link_id"}
             )
             for value in stored.base_filters
         }
-        after = {value.id: value.model_dump() for value in base_draft}
+        after = {value.id: value.model_dump(exclude={"link_id"}) for value in base_draft}
         common = before.keys() & after.keys()
         cue_fields = {
             "edit_action",

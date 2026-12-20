@@ -399,6 +399,8 @@ class ScanFindingRow(Base):
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc), nullable=False)
     manually_added = Column(Boolean, nullable=True)
     manually_edited = Column(Boolean, nullable=True)
+    # Shared by the findings summarized from one flagged clip; informational only.
+    link_id = Column(String, nullable=True)
 
     scan = relationship("ScanRow")
 

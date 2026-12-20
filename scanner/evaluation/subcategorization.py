@@ -14,6 +14,12 @@ from scanner.models import (
     McfCategoryFamily,
 )
 
+from .qwen_classifications import (
+    InvalidClassificationError,
+    QwenClassification,
+    rank_classifications,
+)
+
 SUBCATEGORIZATION_RESULT_VERSION = 1
 MAX_QWEN_RESPONSE_CODEPOINTS = 8_192
 
@@ -92,13 +98,19 @@ class SubcategorizationResult:
 
 @dataclass(frozen=True)
 class QwenSubcategorization:
-    """Validated Qwen response plus one safe result for every requested family."""
+    """Validated Qwen response plus one safe result for every requested family.
+
+    ``classifications`` lists every validated classification of a valid objectionable
+    reply, grouped by requested family in ranked order (the chosen one first, one per
+    subcategory); it is empty for clean or invalid replies.
+    """
 
     explanation: str
     objectionable: bool
     reported_subcategories: tuple[McfCategory, ...]
     results: tuple[SubcategorizationResult, ...]
     valid_output: bool
+    classifications: tuple[QwenClassification, ...] = ()
 
 
 def _qwen_fallbacks(
@@ -199,7 +211,8 @@ def subcategorize_qwen_response(
         or payload["version"] != SUBCATEGORIZATION_RESULT_VERSION
         or not isinstance(objectionable, bool)
         or not isinstance(summary, str)
-        or not summary.strip()
+        # Only an objectionable verdict needs a description; a clean one may be blank.
+        or (objectionable and not summary.strip())
         or len(summary) > 2_000
         or not isinstance(classifications, list)
     ):
@@ -229,84 +242,29 @@ def subcategorize_qwen_response(
             ),
             valid_output=True,
         )
-    if len(classifications) != len(expected_families):
-        return _invalid_qwen_output(
-            response,
-            expected_families,
-            model_id=model_id,
-            model_revision=model_revision,
+    try:
+        ranked = rank_classifications(
+            classifications, expected_families, SUBCATEGORIZATION_FALLBACKS
         )
-
-    candidates: dict[McfCategoryFamily, tuple[McfCategory, float, str]] = {}
-    for candidate in classifications:
-        # Severity is optional here; severity_rubric.extract_severities reads it.
-        if not isinstance(candidate, dict) or set(candidate) - {"severity"} != {
-            "family",
-            "subcategory",
-            "confidence",
-            "evidence",
-        }:
-            return _invalid_qwen_output(
-                response,
-                expected_families,
-                model_id=model_id,
-                model_revision=model_revision,
-            )
-        confidence = candidate["confidence"]
-        evidence = candidate["evidence"]
-        if (
-            isinstance(confidence, bool)
-            or not isinstance(confidence, (int, float))
-            or not math.isfinite(confidence)
-            or not 0.0 <= confidence <= 1.0
-            or not isinstance(evidence, str)
-            or not evidence.strip()
-            or len(evidence) > 1_000
-        ):
-            return _invalid_qwen_output(
-                response,
-                expected_families,
-                model_id=model_id,
-                model_revision=model_revision,
-            )
-        try:
-            family = McfCategoryFamily(candidate["family"])
-            subcategory = McfCategory(candidate["subcategory"])
-        except (TypeError, ValueError):
-            return _invalid_qwen_output(
-                response,
-                expected_families,
-                model_id=model_id,
-                model_revision=model_revision,
-            )
-        if family not in expected_families or family in candidates:
-            return _invalid_qwen_output(
-                response,
-                expected_families,
-                SubcategorizationFallbackReason.OUT_OF_FAMILY,
-                model_id=model_id,
-                model_revision=model_revision,
-            )
-        if MCF_CATEGORY_TO_FAMILY[subcategory.value] != family:
-            return _invalid_qwen_output(
-                response,
-                expected_families,
-                SubcategorizationFallbackReason.OUT_OF_FAMILY,
-                model_id=model_id,
-                model_revision=model_revision,
-            )
-        candidates[family] = (subcategory, float(confidence), evidence.strip())
-    if set(candidates) != set(expected_families):
+    except InvalidClassificationError as error:
         return _invalid_qwen_output(
             response,
             expected_families,
+            SubcategorizationFallbackReason.OUT_OF_FAMILY
+            if error.out_of_family
+            else SubcategorizationFallbackReason.INVALID_OUTPUT,
             model_id=model_id,
             model_revision=model_revision,
         )
 
     results = []
     for family in expected_families:
-        subcategory, confidence, evidence = candidates[family]
+        chosen = ranked[family][0]
+        subcategory, confidence, evidence = (
+            chosen.subcategory,
+            chosen.confidence,
+            chosen.evidence,
+        )
         fallback = SUBCATEGORIZATION_FALLBACKS[family]
         if subcategory == fallback:
             reason = SubcategorizationFallbackReason.MODEL_SELECTED_FALLBACK
@@ -342,11 +300,10 @@ def subcategorize_qwen_response(
     return QwenSubcategorization(
         explanation=summary.strip(),
         objectionable=True,
-        reported_subcategories=tuple(
-            candidates[family][0] for family in expected_families
-        ),
+        reported_subcategories=tuple(ranked[family][0].subcategory for family in expected_families),
         results=tuple(results),
         valid_output=True,
+        classifications=tuple(item for family in expected_families for item in ranked[family]),
     )
 
 

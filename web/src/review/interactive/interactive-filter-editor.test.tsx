@@ -9,7 +9,7 @@ import { ModalDialog } from "../../ui/ModalDialog";
 
 const filter: ReviewFilter = {
   id: "f", source_scan_id: "scan", source_finding_id: 1, source: "audio", category: null, subcategory: null, severity: null,
-  mcf_channel: "audio", mcf_comment: null, label: null, details: null, group_key: null, start_seconds: 10, end_seconds: 12,
+  mcf_channel: "audio", mcf_comment: null, label: null, details: null, group_key: null, link_id: null, start_seconds: 10, end_seconds: 12,
   confidence: null, edit_action: "mute", selected: true,
 };
 

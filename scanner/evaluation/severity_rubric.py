@@ -93,8 +93,9 @@ def extract_severities(
 
     This is deliberately lenient and independent of subcategory validation: any
     classification object naming a requested family with a usable level counts, so a
-    response with an unknown subcategory token still contributes its severity. Code
-    fences are ignored. Unparseable responses yield no levels.
+    response with an unknown subcategory token still contributes its severity. When
+    several objects name one family, its highest level wins. Code fences are ignored.
+    Unparseable responses yield no levels.
     """
     text = response.strip()
     if text.startswith("```"):
@@ -115,6 +116,6 @@ def extract_severities(
         except (TypeError, ValueError):
             continue
         level = parse_level(item.get("severity"), family)
-        if family in families and level is not None and family not in levels:
-            levels[family] = level
+        if family in families and level is not None:
+            levels[family] = max(level, levels.get(family, level))
     return levels

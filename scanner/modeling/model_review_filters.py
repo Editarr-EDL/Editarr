@@ -54,6 +54,10 @@ class ReviewFilter(BaseModel):
     label: str | None
     details: str | None
     group_key: str | None
+    # Server-owned: shared by filters from findings of one flagged clip, None when
+    # unlinked. Links are informational; a submitted value is ignored on save, and the
+    # length cap only bounds what a client may send.
+    link_id: str | None = Field(default=None, max_length=64)
     start_seconds: float
     end_seconds: float | None
     confidence: float | None

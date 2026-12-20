@@ -22,7 +22,8 @@ without nudity / 3 sex with nudity or assault; nudity 0 none / 1 immodesty / 2 n
 3 explicit; drugs 0 none / 1 legal use / 2 illegal use. Levels 1–3 map to MCF `low`,
 `medium`, and `high`. Severity is read leniently: a response whose subcategory token is
 invalid still contributes its severity, out-of-scale levels clamp to the family's top
-level, and unusable values are ignored. The description itself is unchanged.
+level, and unusable values are ignored. When several classifications name one family,
+its highest level wins. The description itself is unchanged.
 
 Each visual finding's severity follows this precedence, recorded in its in-memory
 `severity_source` (scan caches and debug logs only; not stored in the database):
@@ -129,18 +130,32 @@ transcripts and completed runs.
 
 ### MCF subcategory evaluation
 
-Qwen prose is currently enrichment evidence only. It does not replace a detector's MCF
-classification. The classifier uses a constrained, versioned response containing only category
-tokens from the detector's known family before any Qwen result can select a more specific
-subcategory. Invalid, out-of-family, low-confidence, or unevaluated output retains the
-producer's deterministic fallback.
+The classifier uses a constrained, versioned response containing only category tokens from the
+detector's known family before any Qwen result can select a more specific subcategory. A clean
+verdict may have a blank summary; an objectionable one needs a summary and at least one
+classification per requested family. Objects for unrequested families, such as an invented
+`weapons` family, are ignored within a bounded total. The prompt asks for a separate
+classification, with its own evidence, for each visible subcategory. Up to four per family
+are accepted and the most severe is kept (ties: specific token over the general one, then
+higher confidence, then reply order); more fails closed as runaway output. Invalid,
+out-of-family, or clean output retains the producer's deterministic fallback.
+
+Every classification of a valid objectionable reply is persisted with its own subcategory;
+no confidence threshold applies. A detector finding that carries its family's general token
+becomes one finding per Qwen classification of that family (at most four, most severe first),
+each with its own severity level when Qwen gave one. Detector findings that are already
+specific are kept as they are, and a subcategory they produced in the same segment is not
+added again; a general finding with nothing left to add stays general. When one flagged clip yields two or more findings, across all
+of its families, they share a `link_id` on the scan findings and the review filters copied
+from them. Links are informational: each finding is reviewed, retimed, and exported on its
+own, and manual, retyped, imported, and Community filters have no link. MCF, EDL, VideoSkip,
+and Community formats carry no link; an export emits each linked finding as its own filter.
 
 Existing replay bundles do not contain human-reviewed expected subcategories and are not an
 evaluation corpus by themselves. A qualifying corpus must be licensed or test-owned, include
 positive and negative examples for each claimed subcategory, and record expected exact MCF
 tokens. Report per-subcategory precision and recall where sample size permits, fallback and
-invalid-output rates, latency, and base-detection regressions. Until those measurements exist,
-Qwen summaries must not make persisted classifications more specific.
+invalid-output rates, latency, and base-detection regressions.
 
 Evaluate a reviewed response corpus with:
 
@@ -364,7 +379,7 @@ year) or explicit files; `<data root>/audio_films.local.json` can hold the same 
 ```bash
 uv run editarr-evaluate-audio films --ground-truth-dir "research/Movie's Explicit Content" \
   --movies-dir /path/to/movies             # or --film tt1142988=/path/film.mkv (repeatable)
-uv run editarr-evaluate-audio transcribe    # --transcriber mlx_whisper|whisper
+uv run editarr-evaluate-audio transcribe    # --transcriber mlx_whisper|whisper|cohere_transcribe[_nano]
 uv run editarr-evaluate-audio run-all --allow-downloads   # the fast classifiers
 uv run editarr-evaluate-audio run --model qwen3-vl-8b --max-minutes 20 --only tt1142988
 uv run editarr-evaluate-audio align --model enguard-small-32m   # check for offset cuts

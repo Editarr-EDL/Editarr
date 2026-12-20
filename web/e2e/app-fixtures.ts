@@ -48,6 +48,8 @@ export interface MockReviewFilter {
   subcategory: string | null; severity: "low" | "medium" | "high" | null;
   mcf_channel: "both" | "video" | "audio" | null; mcf_comment: string | null;
   label: string | null; details: string | null; group_key: string | null;
+  /** Server-owned link shared by classifications of the same clip; omitted mocks are unlinked. */
+  link_id?: string | null;
   start_seconds: number; end_seconds: number | null; confidence: number;
   edit_action: "mute" | "skip"; selected: boolean;
 }
@@ -258,16 +260,16 @@ export async function mockApi(page: Page) {
     if (url.pathname === "/api/settings/filters" && method === "GET") {
       await json(route, { revision: 0, selection_rules: [], severity_defaults: [] }); return;
     }
-    if (url.pathname === "/api/capabilities") { await json(route, { audio_models: [{ id: "whisper", display_name: "Whisper" }], audio_filters: [{ id: "better_profanity", display_name: "better-profanity" }], video_models: [{ id: "nudenet", display_name: "NudeNet", recommended: false }], qwen_models: [] }); return; }
+    if (url.pathname === "/api/capabilities") { await json(route, { audio_models: [{ id: "whisper", display_name: "Whisper Base (faster-whisper)" }], audio_filters: [{ id: "better_profanity", display_name: "better-profanity" }], video_models: [{ id: "nudenet", display_name: "NudeNet", recommended: false }], qwen_models: [] }); return; }
     if (url.pathname === "/api/settings/models/scans" || url.pathname === "/api/review-defaults/audio-padding") {
       await json(route, { audio_padding_seconds: 0.1 }); return;
     }
     if (url.pathname === "/api/models") {
-      await json(route, { artifacts: [{ artifact_id: "faster-whisper-base", backend_ids: ["whisper"], state: { state: modelState, bytes_downloaded: modelState === "downloading" ? 50 : modelState === "ready" ? 100 : null, bytes_total: 100, error_code: null, error_detail: null }, expected_size: 100, source_url: "https://example.test/model", license_spdx: "MIT", license_status: "declared", removable: true }], model_capabilities: [{ id: "whisper", display_name: "Whisper", stage: "audio", availability: "available", reason: null, device: "cpu", weight_requirement: "on_demand", download: { state: modelState, bytes_downloaded: null, bytes_total: 100, error_code: null, error_detail: null }, enrichment_behavior: "none" }] }); return;
+      await json(route, { artifacts: [{ artifact_id: "faster-whisper-base", backend_ids: ["whisper"], state: { state: modelState, bytes_downloaded: modelState === "downloading" ? 50 : modelState === "ready" ? 100 : null, bytes_total: 100, error_code: null, error_detail: null }, expected_size: 100, source_url: "https://example.test/model", license_spdx: "MIT", license_status: "declared", removable: true }], model_capabilities: [{ id: "whisper", display_name: "Whisper Base (faster-whisper)", stage: "audio", availability: "available", reason: null, device: "cpu", weight_requirement: "on_demand", download: { state: modelState, bytes_downloaded: null, bytes_total: 100, error_code: null, error_detail: null }, enrichment_behavior: "none" }] }); return;
     }
     if (url.pathname === "/api/models/prefetch" && method === "POST") {
       modelState = "downloading";
-      await json(route, { status: { artifacts: [{ artifact_id: "faster-whisper-base", backend_ids: ["whisper"], state: { state: "downloading", bytes_downloaded: 50, bytes_total: 100, error_code: null, error_detail: null }, expected_size: 100, source_url: "https://example.test/model", license_spdx: "MIT", license_status: "declared", removable: true }], model_capabilities: [{ id: "whisper", display_name: "Whisper", stage: "audio", availability: "available", reason: null, device: "cpu", weight_requirement: "on_demand", download: { state: "downloading", bytes_downloaded: 50, bytes_total: 100, error_code: null, error_detail: null }, enrichment_behavior: "none" }] }, accepted: true, removed: false }, 202); return;
+      await json(route, { status: { artifacts: [{ artifact_id: "faster-whisper-base", backend_ids: ["whisper"], state: { state: "downloading", bytes_downloaded: 50, bytes_total: 100, error_code: null, error_detail: null }, expected_size: 100, source_url: "https://example.test/model", license_spdx: "MIT", license_status: "declared", removable: true }], model_capabilities: [{ id: "whisper", display_name: "Whisper Base (faster-whisper)", stage: "audio", availability: "available", reason: null, device: "cpu", weight_requirement: "on_demand", download: { state: "downloading", bytes_downloaded: 50, bytes_total: 100, error_code: null, error_detail: null }, enrichment_behavior: "none" }] }, accepted: true, removed: false }, 202); return;
     }
     if (url.pathname === "/api/models/faster-whisper-base/cancel" && method === "POST") {
       modelState = "cancelled";
@@ -318,11 +320,11 @@ export async function mockApi(page: Page) {
     if (url.pathname === "/api/library-items/movie-1/reviews" && method === "POST") {
       const payload = route.request().postDataJSON() as {
         name: string; media_source_id: string | null; memberships: MockReview["memberships"];
-        filters: MockReviewFilter[]; new_manual_filters: Array<Omit<MockReviewFilter, "source_scan_id" | "source_finding_id">>;
+        filters: MockReviewFilter[]; new_manual_filters: Array<Omit<MockReviewFilter, "source_scan_id" | "source_finding_id" | "link_id">>;
       };
       const reviewId = `review-${nextReviewId++}`;
       const manualFilters = payload.new_manual_filters.map((filter, index) => ({
-        ...filter, id: `${reviewId}-manual-${index}`, source_scan_id: `${reviewId}-manual-scan`, source_finding_id: index + 100,
+        ...filter, id: `${reviewId}-manual-${index}`, source_scan_id: `${reviewId}-manual-scan`, source_finding_id: index + 100, link_id: null,
       }));
       const manualMemberships = manualFilters.map((filter) => ({
         scan_id: filter.source_scan_id,
@@ -341,12 +343,12 @@ export async function mockApi(page: Page) {
     if (reviewRoute && method === "PUT") {
       const payload = route.request().postDataJSON() as {
         name: string; memberships: MockReview["memberships"]; filters: MockReviewFilter[];
-        new_manual_filters: Array<Omit<MockReviewFilter, "source_scan_id" | "source_finding_id">>;
+        new_manual_filters: Array<Omit<MockReviewFilter, "source_scan_id" | "source_finding_id" | "link_id">>;
       };
       const review = reviews.find((candidate) => candidate.id === reviewRoute)!;
       const sourceFilters = payload.filters;
       const manualFilters = payload.new_manual_filters.map((filter, index) => ({
-        ...filter, id: `${review.id}-manual-${index}`, source_scan_id: `${review.id}-manual-scan`, source_finding_id: null,
+        ...filter, id: `${review.id}-manual-${index}`, source_scan_id: `${review.id}-manual-scan`, source_finding_id: null, link_id: null,
       }));
       const manualMemberships = manualFilters.map((filter) => ({
         scan_id: filter.source_scan_id,

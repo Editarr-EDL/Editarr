@@ -49,7 +49,7 @@ const review: SavedReview = {
   filters: [{
     id: "filter-1", source_scan_id: "scan-1", source_finding_id: 10, source: "audio",
     category: "language", subcategory: "swearing", severity: "medium", mcf_channel: "audio", mcf_comment: null,
-    label: "word", details: null, group_key: null,
+    label: "word", details: null, group_key: null, link_id: null,
     start_seconds: 1, end_seconds: 2, confidence: 1, edit_action: "mute", selected: true,
   }],
 };
@@ -241,7 +241,7 @@ describe("review draft state", () => {
         id: "credits-filter", source_scan_id: "credits-1", source_finding_id: 42,
         source: "visual", category: "dispensable_scenes", subcategory: "dispensable",
         severity: "medium", mcf_channel: "video", mcf_comment: "End Credits",
-        label: "End Credits", details: "End Credits", group_key: null,
+        label: "End Credits", details: "End Credits", group_key: null, link_id: null,
         start_seconds: 190, end_seconds: 210, confidence: 0.72, edit_action: "skip", selected: true,
       },
     });
@@ -271,7 +271,7 @@ describe("review draft state", () => {
         id: "credits-filter-1", source_scan_id: "credits-1", source_finding_id: 41,
         source: "visual", category: "dispensable_scenes", subcategory: "dispensable",
         severity: "medium", mcf_channel: "video", mcf_comment: "End Credits",
-        label: "End Credits", details: "End Credits", group_key: null,
+        label: "End Credits", details: "End Credits", group_key: null, link_id: null,
         start_seconds: 90, end_seconds: 100, confidence: 0.72,
         edit_action: "skip", selected: true,
       },
@@ -288,7 +288,7 @@ describe("review draft state", () => {
         id: "credits-filter-2", source_scan_id: "credits-2", source_finding_id: 42,
         source: "visual", category: "dispensable_scenes", subcategory: "dispensable",
         severity: "high", mcf_channel: "video", mcf_comment: "End Credits",
-        label: "End Credits", details: "End Credits", group_key: null,
+        label: "End Credits", details: "End Credits", group_key: null, link_id: null,
         start_seconds: 92, end_seconds: 100, confidence: 0.9,
         edit_action: "skip", selected: true,
       },
