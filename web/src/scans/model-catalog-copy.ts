@@ -34,22 +34,48 @@ const enguard = (name: string): ModelCopy => ({
 
 export const MODEL_COPY: Record<string, ModelCopy> = {
   whisper: {
-    name: "Whisper", variant: "faster-whisper",
+    name: "Whisper Base", variant: "faster-whisper",
     description: "Local speech-to-text with the Whisper base model.",
     detects: ["Spoken dialogue"], reports: transcriptReports,
     bestFor: "Any supported server; uses CUDA on Windows and Linux when available", badges: [],
   },
   mlx_whisper: {
-    name: "Whisper", variant: "mlx-whisper",
+    name: "Whisper Base", variant: "mlx-whisper",
     description: "The Whisper base model running on MLX.",
     detects: ["Spoken dialogue"], reports: transcriptReports,
     bestFor: "Apple silicon Macs", badges: ["Apple silicon"],
+  },
+  whisper_turbo: {
+    name: "Whisper Turbo", variant: "faster-whisper",
+    description: "Local speech-to-text with Whisper large-v3-turbo, far more accurate than Whisper Base.",
+    detects: ["Spoken dialogue"], reports: transcriptReports,
+    bestFor: "Accurate transcripts on any supported server; uses CUDA on Windows and Linux when available",
+    badges: ["Multilingual"],
+  },
+  mlx_whisper_turbo: {
+    name: "Whisper Turbo", variant: "mlx-whisper",
+    description: "Whisper large-v3-turbo running on MLX.",
+    detects: ["Spoken dialogue"], reports: transcriptReports,
+    bestFor: "Accurate transcripts on Apple silicon Macs", badges: ["Apple silicon", "Multilingual"],
   },
   apple_speech: {
     name: "Apple Speech",
     description: "macOS speech recognition on the Editarr server. macOS may download speech assets for the track’s language.",
     detects: ["Spoken dialogue"], reports: transcriptReports,
     bestFor: "Mac servers running macOS 26 or later", badges: ["macOS only"],
+  },
+  cohere_transcribe: {
+    name: "Cohere Transcribe 2",
+    description: "Cohere’s open 2B speech recognition model with word timestamps. Detects each passage’s language among 14 supported languages.",
+    detects: ["Spoken dialogue"], reports: transcriptReports,
+    bestFor: "The most accurate local transcripts on Apple silicon; slow on CPU-only servers",
+    badges: ["Multilingual"],
+  },
+  cohere_transcribe_nano: {
+    name: "Cohere Transcribe 2", variant: "Nano",
+    description: "The 450M-parameter Cohere Transcribe 2 with the same languages and word timestamps.",
+    detects: ["Spoken dialogue"], reports: transcriptReports,
+    bestFor: "Accurate transcripts on servers without Apple silicon", badges: ["Multilingual"],
   },
   better_profanity: {
     name: "better-profanity", variant: "word list",

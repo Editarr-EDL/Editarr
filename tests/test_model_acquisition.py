@@ -131,6 +131,10 @@ def test_bundled_manifest_is_exhaustive_pinned_and_records_licenses():
     assert {
         "faster-whisper-base",
         "mlx-whisper-base",
+        "faster-whisper-large-v3-turbo",
+        "mlx-whisper-large-v3-turbo",
+        "cohere-transcribe-2-0",
+        "cohere-transcribe-2-0-nano",
         "wd-vit-tagger-v3",
         "wd-convnext-tagger-v3",
         "wd-swinv2-tagger-v3",
@@ -160,6 +164,7 @@ def test_bundled_manifest_is_exhaustive_pinned_and_records_licenses():
         item.id for item in declared.artifacts if item.license.status == "undeclared"
     } == {
         "mlx-whisper-base",
+        "mlx-whisper-large-v3-turbo",
         "stable-diffusion-safety-checker",
     }
     assert declared.artifact("imageio-ffmpeg-python").license.spdx == "BSD-2-Clause"

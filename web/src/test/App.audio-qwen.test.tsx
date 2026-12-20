@@ -71,7 +71,7 @@ describe("Qwen language scan controls", () => {
     expect(scanTypeRadio(dialog, "Audio")).toBeChecked();
     chooseScanType(dialog, ({ audio: "Audio", video: "Video", combined: "Audio and video" } as Record<string, ScanTypeName>)[mode]);
     if (mode !== "video") {
-      await expectSelectedModel(dialog, "Transcriber", "Whisper");
+      await expectSelectedModel(dialog, "Transcriber", "Whisper Base");
       await chooseModel(dialog, "Transcriber", "Apple Speech");
       expect(within(dialog).getByText(/Apple Speech runs on the Editarr server/)).toBeVisible();
       await chooseModel(dialog, "Filter", "Qwen");

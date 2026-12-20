@@ -15,7 +15,7 @@ from scanner.pipeline.audio import resolve_audio_model_name, transcription_cache
 from scanner.pipeline.audio_timing import audio_playback_start
 from scanner.pipeline.audio_tracks import AudioTrackSelection, probe_audio_tracks
 from scanner.pipeline.cache import transcription_cache_path
-from scanner.settings.capabilities import APPLE_SPEECH_MODEL
+from scanner.settings.capabilities import APPLE_SPEECH_MODEL, SUPPORTED_AUDIO_MODELS
 
 from .scan_version import file_generation
 from .subtitle_sidecars import read_local_bytes
@@ -107,8 +107,19 @@ def _cache_paths(audio: ReviewedAudio):
             continue
         path = transcription_cache_path(audio.source.id, key, create=False)
         yield path
-        # Try other cached variants of this backend for the same physical track.
-        yield from sorted(path.parent.glob(f"transcript_{backend}_*.json"), reverse=True)
+        # Try other cached variants of this backend for the same physical track, never
+        # those of a backend whose id extends this one (cohere_transcribe_nano).
+        longer = tuple(
+            f"transcript_{other}_" for other in SUPPORTED_AUDIO_MODELS
+            if other != backend and other.startswith(f"{backend}_")
+        )
+        yield from sorted(
+            (
+                variant for variant in path.parent.glob(f"transcript_{backend}_*.json")
+                if not variant.name.startswith(longer)
+            ),
+            reverse=True,
+        )
 
 
 def _timed_segments(data: list) -> list[dict]:

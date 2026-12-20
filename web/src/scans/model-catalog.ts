@@ -39,7 +39,11 @@ export function isSensitivityRule(id: string, capabilities?: ScanCapabilities | 
 
 /** Each role's selectable list and the backend ids it may hold, in the backend's selection order. */
 const ROLES: Record<ModelRole, { list: keyof Pick<ScanCapabilities, "audio_models" | "audio_filters" | "video_models" | "qwen_models">; ids: string[] }> = {
-  transcriber: { list: "audio_models", ids: ["whisper", "mlx_whisper", "apple_speech"] },
+  transcriber: {
+    list: "audio_models",
+    ids: ["whisper", "mlx_whisper", "whisper_turbo", "mlx_whisper_turbo", "apple_speech", "cohere_transcribe",
+      "cohere_transcribe_nano"],
+  },
   filter: {
     list: "audio_filters",
     ids: ["better_profanity", "glin_profanity", "alt_profanity_check", "enguard_tiny_2m", "enguard_tiny_8m",
@@ -82,11 +86,13 @@ const MODEL_REASONS: Record<string, Record<string, string>> = {
     missing_package: "Needs the Editarr macOS app or Command Line Tools with a macOS 26 SDK",
   },
   "d1-3b": { unsupported_dependency_version: "Needs transformers 5.14 or newer on this server" },
+  cohere_transcribe: { unsupported_dependency_version: "Needs transformers 5.27 or newer on this server" },
+  cohere_transcribe_nano: { unsupported_dependency_version: "Needs transformers 5.27 or newer on this server" },
 };
 
 /**
  * Readable text for a capability `reason` code. Pass `modelId` for model-specific wording
- * (Apple Speech's macOS requirements, d1-3B's transformers version); unknown codes stay readable.
+ * (Apple Speech's macOS requirements, the transformers release d1-3B and Cohere need); unknown codes stay readable.
  */
 export function unavailableReasonText(reason: string | null, modelId?: string): string {
   if (!reason) return "Unavailable on this server";

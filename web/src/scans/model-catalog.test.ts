@@ -18,7 +18,7 @@ function capability(id: string, overrides: Partial<ModelCapability> = {}): Model
 
 /** A Windows-like host: MLX models and Qwen enrichment can't run. */
 const windows: ScanCapabilities = {
-  audio_models: [{ id: "whisper", display_name: "Whisper (faster-whisper)" }],
+  audio_models: [{ id: "whisper", display_name: "Whisper Base (faster-whisper)" }],
   audio_filters: [{ id: "better_profanity", display_name: "better-profanity" }, { id: "glin_profanity", display_name: "glin-profanity" }],
   video_models: [{ id: "nudenet", display_name: "NudeNet" }, { id: "d1-3b", display_name: "d1-3B" }],
   qwen_models: [
@@ -47,7 +47,7 @@ describe("buildModelOptions", () => {
       ["mlx_whisper", false, { kind: "unavailable", reason: "Not supported on this server’s operating system" }],
       ["apple_speech", false, { kind: "unavailable", reason: "Not supported on this server’s operating system" }],
     ]);
-    expect(options[0]).toMatchObject({ name: "Whisper", variant: "faster-whisper", isDefault: true, recommended: false });
+    expect(options[0]).toMatchObject({ name: "Whisper Base", variant: "faster-whisper", isDefault: true, recommended: false });
   });
 
   it("maps built-in, downloading and failed states", () => {

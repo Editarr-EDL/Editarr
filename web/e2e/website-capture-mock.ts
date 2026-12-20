@@ -79,7 +79,7 @@ const capability = (id: string, display_name: string, stage: string, device: str
   weight_requirement: bytes === null ? "none" : "on_demand", download: ready(bytes), enrichment_behavior: "none", ...extra,
 });
 const modelCapabilities = [
-  capability("whisper", "Whisper (faster-whisper)", "audio", "cpu", 147_882_941),
+  capability("whisper", "Whisper Base (faster-whisper)", "audio", "cpu", 147_882_941),
   capability("apple_speech", "Apple Speech", "audio", "none", null),
   capability("better_profanity", "better-profanity", "audio", "cpu", null),
   capability("qwen", "Qwen (multilingual)", "audio", "mlx", 5_776_630_909),
@@ -90,7 +90,7 @@ const modelCapabilities = [
   capability("qwen3_vl", "Qwen3-VL", "enrichment", "mlx", 5_776_630_909, { enrichment_behavior: "qwen_summary" }),
 ];
 const capabilities = {
-  audio_models: [choice("whisper", "Whisper (faster-whisper)"), choice("apple_speech", "Apple Speech")],
+  audio_models: [choice("whisper", "Whisper Base (faster-whisper)"), choice("apple_speech", "Apple Speech")],
   audio_filters: [choice("better_profanity", "better-profanity"), choice("glin_profanity", "glin-profanity"), choice("qwen", "Qwen (multilingual)")],
   video_models: [choice("qwen3-vl-8b", "Qwen3-VL 8B", true), choice("qwen3-vl-4b", "Qwen3-VL 4B"), choice("d1-3b", "d1-3B"), choice("nudenet", "NudeNet")],
   qwen_models: [choice("qwen3-vl-8b-instruct-4bit", "Qwen3-VL 8B", true), choice("qwen3-vl-4b-instruct-4bit", "Qwen3-VL 4B")],

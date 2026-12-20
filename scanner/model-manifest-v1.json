@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "manifest_version": "2026.12.05",
+  "manifest_version": "2026.12.18",
   "artifacts": [
     {
       "id": "faster-whisper-base",
@@ -32,6 +32,85 @@
       "files": [
         {"path": "config.json", "size": 262, "git_blob_sha1": "3860125a7f82a556e43e28eda7147a51c802ba5a"},
         {"path": "weights.npz", "size": 143724204, "sha256": "2f57d5f3ef473054c638961f90716f4ee415e8108de81313eccb2c5fd62eff0b"}
+      ]
+    },
+    {
+      "id": "faster-whisper-large-v3-turbo",
+      "backend_ids": ["whisper_turbo"],
+      "backend_version": "large-v3-turbo",
+      "distribution": "huggingface",
+      "repository": "dropbox-dash/faster-whisper-large-v3-turbo",
+      "revision": "0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf",
+      "required_patterns": ["config.json", "model.bin", "preprocessor_config.json", "tokenizer.json", "vocabulary.json"],
+      "source_url": "https://huggingface.co/dropbox-dash/faster-whisper-large-v3-turbo",
+      "license": {"spdx": "MIT", "status": "declared", "url": "https://huggingface.co/dropbox-dash/faster-whisper-large-v3-turbo/blob/0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf/README.md"},
+      "files": [
+        {"path": "config.json", "size": 2263, "git_blob_sha1": "0351d1d6870005e865747b781b5d7c23ea0459cd"},
+        {"path": "model.bin", "size": 1617884929, "sha256": "e76620f83d5f5b69efd3d87e3dc180c1bd21df9fbebacfd4335e5e1efcc018da"},
+        {"path": "preprocessor_config.json", "size": 340, "git_blob_sha1": "931c77a740890c46365c7ae0c9d350ba3cca908f"},
+        {"path": "tokenizer.json", "size": 2710337, "git_blob_sha1": "17456db595adc78a973f97d69d8cb50bc87c0b1c"},
+        {"path": "vocabulary.json", "size": 1068114, "git_blob_sha1": "0adcd01e7c237205d593b707e66dd5d7bc785d2d"}
+      ]
+    },
+    {
+      "id": "mlx-whisper-large-v3-turbo",
+      "backend_ids": ["mlx_whisper_turbo"],
+      "backend_version": "large-v3-turbo-mlx",
+      "distribution": "huggingface",
+      "repository": "mlx-community/whisper-large-v3-turbo",
+      "revision": "a4aaeec0636e6fef84abdcbe3544cb2bf7e9f6fb",
+      "required_patterns": ["config.json", "weights.safetensors"],
+      "source_url": "https://huggingface.co/mlx-community/whisper-large-v3-turbo",
+      "license": {"spdx": null, "status": "undeclared", "url": "https://huggingface.co/mlx-community/whisper-large-v3-turbo"},
+      "files": [
+        {"path": "config.json", "size": 268, "git_blob_sha1": "6ac9a52a28f70a2e5681c250a470eca6e9c8cc3e"},
+        {"path": "weights.safetensors", "size": 1613977612, "sha256": "951ed3fc1203e6a62467abb2144a96ce7eafca8fa77e3704fdb8635ff3e7f8a6"}
+      ]
+    },
+    {
+      "id": "cohere-transcribe-2-0",
+      "backend_ids": ["cohere_transcribe"],
+      "backend_version": "2.0",
+      "distribution": "huggingface",
+      "repository": "CohereLabs/cohere-transcribe-2.0",
+      "revision": "e7a14c47621a0b2f905fe22e42f601ac0e218201",
+      "required_patterns": ["alignment_tokenizer/tokenizer.json", "alignment_tokenizer/tokenizer_config.json", "chat_template.jinja", "config.json", "generation_config.json", "model.safetensors", "processor_config.json", "special_tokens_map.json", "tokenizer.json", "tokenizer_config.json"],
+      "source_url": "https://huggingface.co/CohereLabs/cohere-transcribe-2.0",
+      "license": {"spdx": "Apache-2.0", "status": "declared", "url": "https://huggingface.co/CohereLabs/cohere-transcribe-2.0/blob/e7a14c47621a0b2f905fe22e42f601ac0e218201/README.md"},
+      "files": [
+        {"path": "alignment_tokenizer/tokenizer.json", "size": 1639617, "git_blob_sha1": "6945f556ff731cf5188098aaefa083aac70f6ad3"},
+        {"path": "alignment_tokenizer/tokenizer_config.json", "size": 269, "git_blob_sha1": "01ee1ee7e4ef6e812a7b5cc8e14b72a440db3a8e"},
+        {"path": "chat_template.jinja", "size": 1921, "git_blob_sha1": "b0fb6e41154d035db76b0950b88a1be13495c64a"},
+        {"path": "config.json", "size": 1938, "git_blob_sha1": "5ba0a28b6ae9c5dd92ecd3b0c10f7c02d5a41679"},
+        {"path": "generation_config.json", "size": 250, "git_blob_sha1": "42c2b9b1b90418714b53765425d19b6ebef69ede"},
+        {"path": "model.safetensors", "size": 4294823566, "sha256": "fa297096a0ca09110b7d21c89a8987ed5e8bfbd377809221dd45f0da11319e30"},
+        {"path": "processor_config.json", "size": 1187, "git_blob_sha1": "4a1748576c0244f653a3ca291a5f387b19f66460"},
+        {"path": "special_tokens_map.json", "size": 4086, "git_blob_sha1": "33344ee8224d3570e8cb99f7325e278a89139929"},
+        {"path": "tokenizer.json", "size": 1816684, "git_blob_sha1": "16371a71ddd4380f565fff11ee3faed9a746fc43"},
+        {"path": "tokenizer_config.json", "size": 4238, "git_blob_sha1": "fe9d73ee297dc8a7f1e8eb8b41d5c123ddfcc838"}
+      ]
+    },
+    {
+      "id": "cohere-transcribe-2-0-nano",
+      "backend_ids": ["cohere_transcribe_nano"],
+      "backend_version": "2.0-nano",
+      "distribution": "huggingface",
+      "repository": "CohereLabs/cohere-transcribe-2.0-nano",
+      "revision": "d99838e261282b5198596c33d7a106ca66230ff0",
+      "required_patterns": ["alignment_tokenizer/tokenizer.json", "alignment_tokenizer/tokenizer_config.json", "chat_template.jinja", "config.json", "generation_config.json", "model.safetensors", "processor_config.json", "special_tokens_map.json", "tokenizer.json", "tokenizer_config.json"],
+      "source_url": "https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano",
+      "license": {"spdx": "Apache-2.0", "status": "declared", "url": "https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano/blob/d99838e261282b5198596c33d7a106ca66230ff0/README.md"},
+      "files": [
+        {"path": "alignment_tokenizer/tokenizer.json", "size": 1639617, "git_blob_sha1": "6945f556ff731cf5188098aaefa083aac70f6ad3"},
+        {"path": "alignment_tokenizer/tokenizer_config.json", "size": 269, "git_blob_sha1": "01ee1ee7e4ef6e812a7b5cc8e14b72a440db3a8e"},
+        {"path": "chat_template.jinja", "size": 1921, "git_blob_sha1": "b0fb6e41154d035db76b0950b88a1be13495c64a"},
+        {"path": "config.json", "size": 1936, "git_blob_sha1": "ed1cfecb6d0c82285e3c34eff01438c7fd34f3f2"},
+        {"path": "generation_config.json", "size": 250, "git_blob_sha1": "42c2b9b1b90418714b53765425d19b6ebef69ede"},
+        {"path": "model.safetensors", "size": 912147414, "sha256": "4b59b6cec716eb988ac7e2e519293d42c5ddd6c615f58914849508f6d2bedc14"},
+        {"path": "processor_config.json", "size": 1187, "git_blob_sha1": "4a1748576c0244f653a3ca291a5f387b19f66460"},
+        {"path": "special_tokens_map.json", "size": 4086, "git_blob_sha1": "33344ee8224d3570e8cb99f7325e278a89139929"},
+        {"path": "tokenizer.json", "size": 1816684, "git_blob_sha1": "16371a71ddd4380f565fff11ee3faed9a746fc43"},
+        {"path": "tokenizer_config.json", "size": 4238, "git_blob_sha1": "fe9d73ee297dc8a7f1e8eb8b41d5c123ddfcc838"}
       ]
     },
     {

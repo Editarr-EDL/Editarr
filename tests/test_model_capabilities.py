@@ -19,6 +19,7 @@ _PACKAGES = {
     "onnxruntime",
     "numpy",
     "torch",
+    "torchaudio",
     "transformers",
     "huggingface_hub",
     "PIL",
@@ -72,6 +73,7 @@ def test_target_matrix_declares_only_supported_backends(system, machine, target)
     detectors = [declared[backend] for backend in _PORTABLE_DETECTORS]
     assert all(detector.availability == "available" for detector in detectors)
     assert declared["whisper"].availability == "available"
+    assert declared["whisper_turbo"].availability == "available"
     assert all(
         declared[backend].availability == "available"
         for backend in capabilities.SUPPORTED_AUDIO_FILTERS
@@ -84,6 +86,7 @@ def test_target_matrix_declares_only_supported_backends(system, machine, target)
     assert declared["qwen"].stage == "audio"
     if target == "macos-arm64":
         assert declared["mlx_whisper"].availability == "available"
+        assert declared["mlx_whisper_turbo"].device == "mlx"
         assert declared["qwen3_vl"].availability == "available"
         assert declared["qwen3_vl"].device == "mlx"
         assert declared["qwen3_vl"].enrichment_behavior == "qwen_summary"
@@ -93,6 +96,7 @@ def test_target_matrix_declares_only_supported_backends(system, machine, target)
     else:
         assert declared["mlx_whisper"].availability == "unavailable"
         assert declared["mlx_whisper"].reason == "unsupported_platform"
+        assert declared["mlx_whisper_turbo"].reason == "unsupported_platform"
         for backend in _MAC_ONLY_DETECTORS:
             assert declared[backend].availability == "unavailable"
             assert declared[backend].reason == "unsupported_platform"
@@ -516,6 +520,34 @@ def test_d1_requires_a_transformers_release_that_runs_its_remote_code(installed,
         assert capabilities.default_video_model(environment) == (
             "qwen3-vl-8b" if system == "Darwin" else "nudenet"
         )
+
+
+@pytest.mark.parametrize(
+    ("installed", "missing", "reason"),
+    [
+        ("5.27.0", None, None),
+        ("5.26.9", None, "unsupported_dependency_version"),
+        ("5.27.1", "torchaudio", "missing_package"),
+    ],
+)
+def test_cohere_transcribe_requires_torchaudio_and_native_transformers_support(
+    installed, missing, reason
+):
+    from dataclasses import replace
+
+    for system, machine, device in (
+        ("Darwin", "arm64", "metal"), ("Windows", "AMD64", "cpu"), ("Linux", "x86_64", "cpu"),
+    ):
+        environment = replace(
+            _environment(system, machine, packages=_PACKAGES - {missing},
+                         torch_devices=frozenset({"mps"})),
+            package_version=lambda _name: installed,
+        )
+        for backend in capabilities.COHERE_TRANSCRIBE_MODELS:
+            declared = capabilities.capability_for(backend, environment=environment)
+            assert declared.stage == "audio"
+            assert declared.reason == reason
+            assert declared.device == ("none" if reason else device)
 
 
 def test_scan_validation_refuses_d1_with_an_old_transformers(monkeypatch):

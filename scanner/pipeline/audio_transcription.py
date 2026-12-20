@@ -12,7 +12,7 @@ from typing import Any
 from scanner.pipeline.cache import atomic_write_json
 from scanner.settings.capabilities import APPLE_SPEECH_MODEL
 
-from . import apple_speech
+from . import apple_speech, cohere_transcribe
 
 Transcriber = Callable[[str], list[dict[str, Any]]]
 
@@ -64,8 +64,16 @@ def _serialize_transcript(segments: Any) -> list[dict[str, Any]]:
     return serialized
 
 
-def _transcribe_with_mlx_whisper(audio_path: str) -> list[dict[str, Any]]:
-    """Transcribe audio with the pinned MLX checkpoint and normalize its segments."""
+_MLX_WHISPER_ARTIFACTS = {
+    "mlx_whisper": "mlx-whisper-base",
+    "mlx_whisper_turbo": "mlx-whisper-large-v3-turbo",
+}
+
+
+def _transcribe_with_mlx_whisper(
+    audio_path: str, backend_id: str = "mlx_whisper"
+) -> list[dict[str, Any]]:
+    """Transcribe audio with a pinned MLX checkpoint (base or turbo) and normalize it."""
     from scanner.pipeline import audio as root
 
     try:
@@ -79,12 +87,11 @@ def _transcribe_with_mlx_whisper(audio_path: str) -> list[dict[str, Any]]:
     if not callable(transcribe):
         raise RuntimeError("mlx-whisper does not expose a callable transcribe() API")
 
-    model_variant = root.resolve_whisper_model_name()
-    if model_variant != "base":
+    if backend_id == "mlx_whisper" and root.resolve_whisper_model_name() != "base":
         raise ValueError(
             "Only the pinned base MLX Whisper checkpoint is supported by this release."
         )
-    model_path = root.acquire_backend("mlx_whisper")["mlx-whisper-base"]
+    model_path = root.acquire_backend(backend_id)[_MLX_WHISPER_ARTIFACTS[backend_id]]
     kwargs: dict[str, Any] = {}
     try:
         params = signature(transcribe).parameters
@@ -166,9 +173,13 @@ def _transcribe_serialized(
                 should_cancel=should_cancel,
             )
         )
-    if selected_model == "mlx_whisper":
-        return root._transcribe_with_mlx_whisper(audio_path)
-    model = root._get_whisper_model(model_name)
+    if selected_model in _MLX_WHISPER_ARTIFACTS:
+        return root._transcribe_with_mlx_whisper(audio_path, selected_model)
+    if selected_model in cohere_transcribe.BACKEND_ARTIFACTS:
+        return root._serialize_transcript(cohere_transcribe.transcribe(audio_path, selected_model))
+    model = root._get_whisper_model(
+        selected_model if selected_model == "whisper_turbo" else model_name
+    )
     segments, _info = model.transcribe(audio_path, word_timestamps=True)
     return root._serialize_transcript(segments)
 
