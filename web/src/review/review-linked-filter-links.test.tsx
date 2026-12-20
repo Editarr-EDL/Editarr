@@ -114,3 +114,32 @@ it("keeps unlinked overlapping filters synchronized across their category rows",
   fireEvent.click(rows()[0]);
   rows().forEach((checkbox) => expect(checkbox).not.toBeChecked());
 });
+
+it("times each category row of a retimed linked clip from its own filters", async () => {
+  registryWith([{ token: "gore", label: "Gore" }, { token: "choking", label: "Choking" }]);
+  const withEnd = (filter: Filter, end: number): Filter => ({ ...filter, end_seconds: end });
+  render(<SelectableOverview initial={[
+    withEnd(visual("gore", "gore", "high", "Bloody struggle", 12, "clip-1"), 15),
+    withEnd(visual("choking", "choking", "medium", "Hands at throat", 10, "clip-1"), 25),
+  ]} />);
+  const section = screen.getByRole("region", { name: "Video review filters" });
+  await expandAll(section);
+  const gore = within(section).getByRole("checkbox", { name: "Include Bloody struggle at 0:12" }).closest("tr")!;
+  const choking = within(section).getByRole("checkbox", { name: "Include Hands at throat at 0:10" }).closest("tr")!;
+  expect(within(gore).getByText("0:12–0:15")).toBeVisible();
+  expect(within(choking).getByText("0:10–0:25")).toBeVisible();
+  expect(within(gore).getByRole("button", { name: "Go to linked filter Choking, Medium severity, at 0:10" })).toBeVisible();
+});
+
+it("shows unlinked overlapping filters with their merged range in each category row", async () => {
+  registryWith([{ token: "gore", label: "Gore" }, { token: "choking", label: "Choking" }]);
+  render(<SelectableOverview initial={[
+    { ...visual("gore", "gore", "high", "Bloody struggle", 12, null), end_seconds: 15 },
+    { ...visual("choking", "choking", "medium", "Hands at throat", 10, null), end_seconds: 25 },
+  ]} />);
+  const section = screen.getByRole("region", { name: "Video review filters" });
+  await expandAll(section);
+  const rows = within(section).getAllByRole("checkbox", { name: "Include Hands at throat; Bloody struggle at 0:10" });
+  expect(rows).toHaveLength(2);
+  rows.forEach((checkbox) => expect(within(checkbox.closest("tr")!).getByText("0:10–0:25")).toBeVisible());
+});
