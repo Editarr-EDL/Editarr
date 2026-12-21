@@ -109,7 +109,7 @@ def test_real_embedded_ass_preserves_style(tmp_path, monkeypatch):
     redaction = redact_subtitles(document, (SubtitleMute(1.1, 1.3, "damn"),))
     output = document.render(redaction.replacements)
     assert b"Style: KeepMe,Arial" in output
-    assert b"{\\an8}close the gate." in output
+    assert b"{\\an8}***, close the gate." in output
 
 
 def test_transcript_offsets_word_and_cue_times(monkeypatch, tmp_path):
@@ -141,7 +141,7 @@ def test_transcript_offsets_word_and_cue_times(monkeypatch, tmp_path):
     document = transcript_document(tmp_path / "film.mkv", audio, segments)
     redaction = redact_subtitles(document, (SubtitleMute(5, 5.5, "hell"),))
     assert document.cues[0].start == 3
-    assert redaction.preview()[0]["filtered"] == "Hell, no."
+    assert redaction.preview()[0]["filtered"] == "Hell, *** no."
 
 
 def test_cached_transcript_rebinds_only_verified_generation_and_track(monkeypatch, tmp_path):
