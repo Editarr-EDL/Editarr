@@ -1,5 +1,5 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
 
 import { fetchDraftFilterPreview } from "../api/api-reviews";
 import { previewScanReuse } from "../api/api-stable-media";
@@ -14,6 +14,8 @@ vi.mock("./use-audio-tracks", () => ({
 vi.mock("./use-verification-transcript", () => ({
   useVerificationTranscript: () => ({ status: "ready", markMissing: vi.fn() }),
 }));
+
+afterEach(cleanup);
 
 it("requires playback of the video for a cue that affects audio and video", async () => {
   vi.mocked(previewScanReuse).mockResolvedValue({
@@ -47,4 +49,34 @@ it("requires playback of the video for a cue that affects audio and video", asyn
   } finally {
     objectURL.mockRestore();
   }
+});
+
+it("compares the original dialogue with this version's transcript for each cue", async () => {
+  vi.mocked(previewScanReuse).mockResolvedValue({
+    version_id: "target-version", source_scan_id: "audio", token: "token", exact: false,
+    verified_channels: ["audio"], anchors: [], issues: [],
+    cues: [
+      { source_finding_id: 1, channel: "audio", source_start: 10, source_end: 11, target_start: 12, target_end: 13,
+        category: "language", subcategory: "swearing", label: "fuck", original_text: "Fuck you, fuck this table.",
+        target_dialogue: { before: "Okay.", matched: "Fuck you,", after: "fuck this table." } },
+      { source_finding_id: 2, channel: "audio", source_start: 40, source_end: 41, target_start: null, target_end: null,
+        category: "language", subcategory: "swearing", label: "shit", original_text: "Oh, shit!" },
+    ],
+  });
+  render(<ScanVerificationDialog
+    scan={completeScan({ id: "audio", scan_audio: true })}
+    originalName="Earlier version" itemName="Movie" targetName="Current version"
+    target={{ source: "jellyfin", item_id: "item", media_source_id: "source-1" }}
+    currentScans={[]} submittedAudioScan={null} mayStartAudioScan={false}
+    onStartAudioScan={vi.fn()} onClose={vi.fn()} onApproved={vi.fn()} onApprovalError={vi.fn()}
+  />);
+  fireEvent.click(screen.getByRole("button", { name: "Preview alignment" }));
+  const table = await screen.findByRole("region", { name: "Proposed cue times" });
+  expect(within(table).getByRole("columnheader", { name: "Dialogue" })).toBeInTheDocument();
+  const [, aligned, pending] = within(table).getAllByRole("row");
+  expect(within(aligned).getByText("Audio · Language · Swearing")).toBeInTheDocument();
+  expect(aligned.querySelectorAll("mark")[0]).toHaveTextContent(/^Fuck$/);
+  expect(aligned.querySelectorAll("mark")[1]).toHaveTextContent(/^Fuck you,$/);
+  expect(aligned).toHaveTextContent("This versionOkay. Fuck you, fuck this table.");
+  expect(pending).toHaveTextContent("This versionNot aligned");
 });

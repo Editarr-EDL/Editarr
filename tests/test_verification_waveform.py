@@ -50,6 +50,10 @@ def test_cached_audio_recovers_missing_mute_but_leaves_unmatched_cues_pending(
             mcf_channel=channel,
             start_seconds=cue.start,
             end_seconds=cue.end,
+            category=None,
+            subcategory=None,
+            label=None,
+            details=None,
         )
         for index, (channel, cue) in enumerate(
             [("audio", cues[0]), ("audio", cues[1]), ("video", cues[0])]

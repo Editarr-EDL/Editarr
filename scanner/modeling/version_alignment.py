@@ -20,6 +20,8 @@ _MAX_DIALOGUE_GAP = 75.0
 class Alignment:
     segments: tuple[tuple[ReuseAnchor, ...], ...]
     audio_matches: dict[tuple[float, float], tuple[float, float]] = field(default_factory=dict)
+    # Target transcript words, kept only to show reviewers the dialogue at each cue.
+    target_words: tuple["TimedWord", ...] = field(default=(), compare=False)
 
     @property
     def anchors(self) -> list[ReuseAnchor]:
@@ -71,6 +73,7 @@ class TimedWord:
     text: str
     start: float
     end: float
+    display: str = field(default="", compare=False)
 
 
 def transcript_words(segments: Iterable[dict], offset: float) -> list[TimedWord]:
@@ -90,7 +93,7 @@ def transcript_words(segments: Iterable[dict], offset: float) -> list[TimedWord]
             normalized = unicodedata.normalize("NFKC", word["word"]).casefold()
             key = "".join(_WORD.findall(normalized))
             if key:
-                result.append(TimedWord(key, start, end))
+                result.append(TimedWord(key, start, end, word["word"].strip()))
             if len(result) >= _MAX_WORDS:
                 raise ValueError("The selected transcript exceeds the supported length")
     return result

@@ -9,6 +9,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import object_session
 
 from scanner.db import ScanFindingRow, ScanRow
+from scanner.modeling.cue_dialogue import DialogueIndex
 from scanner.modeling.model_audio_tracks import AudioSelection
 from scanner.modeling.model_version_reuse import Channel, VersionReuseCue, VersionReuseRequest
 from scanner.modeling.version_alignment import Alignment
@@ -31,6 +32,13 @@ _COPIED_FIELDS = (
     "manually_edited",
 )
 _MAX_CUES = 10_000
+_MAX_LABEL = 200
+_MAX_TEXT = 500
+
+
+def _excerpt(value: str | None, limit: int) -> str | None:
+    text = " ".join((value or "").split())
+    return text[:limit] or None
 
 
 def _canonical(value) -> str:
@@ -114,6 +122,7 @@ def project_cues(
 ) -> list[VersionReuseCue]:
     """Keep unmappable cues visible in preview without making them attachable."""
     using = set(channels)
+    dialogue = DialogueIndex(alignment.target_words) if alignment.target_words else None
     cues = []
     for item in findings:
         pending = [
@@ -142,6 +151,13 @@ def project_cues(
                 source_end=item.end_seconds,
                 target_start=start,
                 target_end=end,
+                category=item.category,
+                subcategory=item.subcategory,
+                label=_excerpt(item.label, _MAX_LABEL),
+                original_text=_excerpt(item.details, _MAX_TEXT),
+                target_dialogue=(
+                    dialogue.around(start, end) if dialogue and start is not None else None
+                ),
             )
         )
     return cues
@@ -200,7 +216,7 @@ def approval_token(
                 "target": target_stamp,
                 "duration": duration,
                 "anchors": [anchor.model_dump() for anchor in anchors],
-                "cues": [cue.model_dump() for cue in cues],
+                "cues": [cue.timing() for cue in cues],
                 "alignment_audio_scan_id": alignment_audio_scan_id,
             }
         ).encode()
@@ -242,7 +258,7 @@ def stage_verified_reuse(
                 "channels": preview.verified_channels,
                 "alignment_audio_scan_id": preview.alignment_audio_scan_id,
                 "anchors": [anchor.model_dump() for anchor in preview.anchors],
-                "cues": [cue.model_dump() for cue in mapped],
+                "cues": [cue.timing() for cue in mapped],
             },
             **({"videoskip_source": source_metadata} if source_metadata is not None else {}),
         }

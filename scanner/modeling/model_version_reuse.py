@@ -49,6 +49,19 @@ class VersionReuseTranscriptStatus(BaseModel):
     verify_existing: bool = False
 
 
+class VersionReuseDialogue(BaseModel):
+    """Target transcript words around a proposed cue, split at the cue boundaries."""
+
+    before: str
+    matched: str
+    after: str
+
+
+_CUE_TIMING_FIELDS = frozenset(
+    {"source_finding_id", "channel", "source_start", "source_end", "target_start", "target_end"}
+)
+
+
 class VersionReuseCue(BaseModel):
     source_finding_id: int
     channel: Literal["audio", "video", "both"]
@@ -56,6 +69,15 @@ class VersionReuseCue(BaseModel):
     source_end: float | None
     target_start: float | None
     target_end: float | None
+    category: str | None = None
+    subcategory: str | None = None
+    label: str | None = None
+    original_text: str | None = None
+    target_dialogue: VersionReuseDialogue | None = None
+
+    def timing(self) -> dict:
+        """Return the approved mapping without display-only evidence."""
+        return self.model_dump(include=_CUE_TIMING_FIELDS)
 
 
 class VersionReusePreview(BaseModel):

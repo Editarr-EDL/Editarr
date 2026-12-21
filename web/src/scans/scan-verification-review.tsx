@@ -1,5 +1,6 @@
 import type { VerificationCue, VerificationPreview, VerificationRequest } from "../api/api-stable-media";
 import type { FilterClip } from "./use-filter-clip";
+import { cueFilterName, cuesHaveDialogue, VerificationCueDialogue } from "./verification-cue-dialogue";
 
 function timestamp(seconds: number | null) {
   if (seconds === null) return "Pending";
@@ -28,6 +29,8 @@ export function VerificationCueReview({ preview, method, busy, mapped, videoToCh
   const audioFailed = method === "transcript" && mapped === 0;
   const missingTranscript = audioFailed && preview.issues.some((issue) => issue.includes("needs a cached transcript"));
   const pending = preview.cues.length - mapped;
+  const dialogue = cuesHaveDialogue(preview.cues);
+  const targetDialogue = preview.cues.some((cue) => cue.target_dialogue);
   const timing = preview.exact ? "Exact file match" : method === "transcript" ? "Aligned using audio"
     : method === "manual" ? "From manual anchors" : "Original timestamps";
 
@@ -47,10 +50,13 @@ export function VerificationCueReview({ preview, method, busy, mapped, videoToCh
         {preview.issues.map((issue) => <li key={issue}>{issue}</li>)}
       </ul>}
       {preview.cues.length > 0 && <div className="scan-verification-cues" tabIndex={0} role="region" aria-label="Proposed cue times">
-        <table className="library-table"><thead><tr><th scope="col">Filter</th><th scope="col">Original</th>
+        <table className="library-table"><thead><tr><th scope="col">Filter</th>
+          {dialogue && <th scope="col">Dialogue</th>}<th scope="col">Original</th>
           <th scope="col">Proposed</th><th scope="col">Clip</th></tr></thead>
           <tbody>{preview.cues.map((cue) => <tr key={cue.source_finding_id}>
-            <td>{cue.channel === "audio" ? "Audio" : cue.channel === "video" ? "Video" : "Both"}</td>
+            <td className={dialogue ? "verification-filter-cell" : undefined}>{cueFilterName(cue)}</td>
+            {dialogue && <td className="verification-dialogue-cell">
+              <VerificationCueDialogue cue={cue} showTarget={targetDialogue} /></td>}
             <td>{timestamp(cue.source_start)}</td><td>{timestamp(cue.target_start)}</td>
             <td>{cue.target_start !== null && <button type="button" className="btn-secondary compact-button"
               disabled={busy} onClick={() => onPlay(cue)} aria-label={`Preview at ${timestamp(cue.target_start)}`}>
