@@ -14,6 +14,7 @@ _MARKUP = re.compile(r"\{[^{}]*}|<[^<>]*>|&(?:#[xX]?[0-9a-fA-F]+|[a-zA-Z][a-zA-Z
 _WORD = re.compile(r"[^\W_]+(?:['’][^\W_]+)*")
 _PUNCTUATION_ONLY = " \t\r\n.,!?;:'\"…—-"
 _PREVIEW_LIMIT = 12
+_SPEAKER_BREAK = re.compile(r"\n\s*[-‐‑–—]")
 
 
 @dataclass(frozen=True)
@@ -57,7 +58,12 @@ def _tokens(text: str) -> tuple[str, ...]:
 
 
 def _normalize(token: str) -> str:
-    return unicodedata.normalize("NFKC", token).replace("’", "'").casefold()
+    return unicodedata.normalize("NFKC", token).replace("’", "").replace("'", "").casefold()
+
+
+def _phrase(text: str) -> str:
+    """Return a mute expression's letters, ignoring spacing, case and punctuation."""
+    return "".join(_tokens(text))
 
 
 @dataclass(frozen=True)
@@ -81,17 +87,26 @@ class _CueWords:
         )
         return cls(visible, offsets, matches, tokens, timings)
 
-    def matching_positions(self, phrase: tuple[str, ...], mute: SubtitleMute):
-        for index in range(len(self.tokens) - len(phrase) + 1):
-            if self.tokens[index : index + len(phrase)] != phrase:
-                continue
-            last = index + len(phrase) - 1
-            if any(
-                self.visible[
-                    self.matches[previous].end() : self.matches[previous + 1].start()
-                ].strip()
-                for previous in range(index, last)
+    def _phrase_end(self, index: int, phrase: str) -> int | None:
+        """Find the last word whose letters, joined from index, spell the phrase."""
+        joined = ""
+        for last in range(index, len(self.tokens)):
+            if last > index and _SPEAKER_BREAK.search(
+                self.visible[self.matches[last - 1].end() : self.matches[last].start()]
             ):
+                return None
+            joined += self.tokens[last]
+            if not phrase.startswith(joined):
+                return None
+            if joined == phrase:
+                return last
+        return None
+
+    def matching_positions(self, phrase: str, mute: SubtitleMute):
+        """Yield visible spans spelling the phrase, ignoring punctuation between words."""
+        for index in range(len(self.tokens)):
+            last = self._phrase_end(index, phrase)
+            if last is None:
                 continue
             if self.timings and (
                 self.timings[index][0] >= mute.end or self.timings[last][1] <= mute.start
@@ -150,7 +165,7 @@ class SubtitleRedaction:
 def redact_subtitles(
     document: SubtitleDocument, mutes: tuple[SubtitleMute, ...]
 ) -> SubtitleRedaction:
-    """Remove only unique literal word sequences among cues overlapping each mute."""
+    """Remove only unique word sequences, ignoring punctuation, among cues overlapping each mute."""
     timeline = sorted(enumerate(document.cues), key=lambda row: row[1].start)
     starts = [cue.start for _, cue in timeline]
     latest_ends = []
@@ -164,7 +179,7 @@ def redact_subtitles(
     removed = defaultdict(set)
     overlapping = set()
     for mute in mutes:
-        phrase = _tokens(mute.expression)
+        phrase = _phrase(mute.expression)
         candidates = []
         first = bisect_right(latest_ends, mute.start)
         last = bisect_left(starts, mute.end)
