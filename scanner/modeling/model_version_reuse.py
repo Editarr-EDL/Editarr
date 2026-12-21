@@ -91,6 +91,8 @@ class VersionReusePreview(BaseModel):
     cues: list[VersionReuseCue]
     anchors: list[ReuseAnchor]
     alignment_audio_scan_id: str | None = None
+    # True when target dialogue was read, even if no cue has words nearby.
+    target_dialogue_available: bool = False
 
 
 class VersionReuseResult(BaseModel):

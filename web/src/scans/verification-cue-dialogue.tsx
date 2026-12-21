@@ -11,10 +11,19 @@ export function cueFilterName(cue: VerificationCue) {
   return cue.category ? `${channel} · ${filterName({ category: cue.category, subcategory: cue.subcategory })}` : channel;
 }
 
+/** Find the label as a whole word or phrase, so `hell` never highlights part of `Hello`. */
+export function findLabel(text: string, label: string | null | undefined) {
+  const words = label?.match(/[\p{L}\p{N}]+/gu);
+  if (!words) return null;
+  const phrase = words.join("[^\\p{L}\\p{N}]+");
+  const match = new RegExp(`(?<![\\p{L}\\p{N}])${phrase}(?![\\p{L}\\p{N}])`, "iu").exec(text);
+  return match ? { start: match.index, end: match.index + match[0].length } : null;
+}
+
 function OriginalText({ text, label }: { text: string; label: string | null | undefined }) {
-  const at = label ? text.toLocaleLowerCase().indexOf(label.toLocaleLowerCase()) : -1;
-  if (!label || at < 0) return <>{text}</>;
-  return <>{text.slice(0, at)}<mark>{text.slice(at, at + label.length)}</mark>{text.slice(at + label.length)}</>;
+  const found = findLabel(text, label);
+  if (!found) return <>{text}</>;
+  return <>{text.slice(0, found.start)}<mark>{text.slice(found.start, found.end)}</mark>{text.slice(found.end)}</>;
 }
 
 /** Compare what the original scan heard with this version's transcript at the proposed time. */

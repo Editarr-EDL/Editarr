@@ -80,3 +80,22 @@ it("compares the original dialogue with this version's transcript for each cue",
   expect(aligned).toHaveTextContent("This versionOkay. Fuck you, fuck this table.");
   expect(pending).toHaveTextContent("This versionNot aligned");
 });
+
+it("keeps the target comparison when no cue has dialogue nearby", async () => {
+  vi.mocked(previewScanReuse).mockResolvedValue({
+    version_id: "target-version", source_scan_id: "audio", token: "token", exact: false,
+    verified_channels: ["audio"], anchors: [], issues: [], target_dialogue_available: true,
+    cues: [{ source_finding_id: 1, channel: "audio", source_start: 10, source_end: 12, target_start: 11, target_end: 13 }],
+  });
+  render(<ScanVerificationDialog
+    scan={completeScan({ id: "audio", scan_audio: true })}
+    originalName="Earlier version" itemName="Movie" targetName="Current version"
+    target={{ source: "jellyfin", item_id: "item", media_source_id: "source-1" }}
+    currentScans={[]} submittedAudioScan={null} mayStartAudioScan={false}
+    onStartAudioScan={vi.fn()} onClose={vi.fn()} onApproved={vi.fn()} onApprovalError={vi.fn()}
+  />);
+  fireEvent.click(screen.getByRole("button", { name: "Preview alignment" }));
+  const table = await screen.findByRole("region", { name: "Proposed cue times" });
+  const [, row] = within(table).getAllByRole("row");
+  expect(row).toHaveTextContent("This versionNo dialogue near this time");
+});

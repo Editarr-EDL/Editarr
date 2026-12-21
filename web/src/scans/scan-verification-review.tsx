@@ -29,8 +29,9 @@ export function VerificationCueReview({ preview, method, busy, mapped, videoToCh
   const audioFailed = method === "transcript" && mapped === 0;
   const missingTranscript = audioFailed && preview.issues.some((issue) => issue.includes("needs a cached transcript"));
   const pending = preview.cues.length - mapped;
-  const dialogue = cuesHaveDialogue(preview.cues);
-  const targetDialogue = preview.cues.some((cue) => cue.target_dialogue);
+  const targetDialogue = Boolean(preview.target_dialogue_available)
+    || preview.cues.some((cue) => cue.target_dialogue);
+  const dialogue = targetDialogue || cuesHaveDialogue(preview.cues);
   const timing = preview.exact ? "Exact file match" : method === "transcript" ? "Aligned using audio"
     : method === "manual" ? "From manual anchors" : "Original timestamps";
 

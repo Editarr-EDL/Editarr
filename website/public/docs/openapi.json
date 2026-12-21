@@ -28637,6 +28637,11 @@
               }
             ],
             "title": "Alignment Audio Scan Id"
+          },
+          "target_dialogue_available": {
+            "type": "boolean",
+            "title": "Target Dialogue Available",
+            "default": false
           }
         },
         "type": "object",

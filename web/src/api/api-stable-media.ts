@@ -74,6 +74,7 @@ export interface VerificationPreview {
   issues: string[];
   cues: VerificationCue[];
   anchors: AlignmentAnchor[];
+  target_dialogue_available?: boolean;
 }
 
 function stableItemPath(titleId: string) {
