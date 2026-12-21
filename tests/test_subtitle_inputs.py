@@ -19,7 +19,7 @@ from scanner.pipeline.audio_tracks import (
     StaleAudioSelectionError,
 )
 from scanner.pipeline.subtitle_tracks import embedded_subtitle_streams
-from scanner.runtime import subtitle_transcript
+from scanner.runtime import subtitle_inputs, subtitle_transcript
 from scanner.runtime.scan_version import file_generation
 from scanner.runtime.subtitle_inputs import read_subtitle
 from scanner.runtime.subtitle_transcript import ReviewedAudio, transcript_document
@@ -202,3 +202,27 @@ def test_dot_delimited_overlapping_stems_refuse_shared_attach(tmp_path, monkeypa
     require_unique_video_match(short, short_destination, [], short_siblings)
     with pytest.raises(SubtitleNameError, match="more than one video"):
         require_unique_video_match(edition, long_destination, [], long_siblings)
+
+
+def test_empty_track_preview_explains_there_is_nothing_to_filter(tmp_path, monkeypatch):
+    from scanner.persistence.repository import review_subtitles
+
+    media = tmp_path / "episode.mkv"
+    media.write_bytes(b"media")
+    track = JellyfinSubtitle(
+        SubtitleSource(
+            id="forced", label="English Forced", language="en", format="srt", kind="embedded"
+        ),
+        stream_index=2,
+        container="srt",
+        encoder="copy",
+    )
+    monkeypatch.setattr(subtitle_inputs.subprocess, "run", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(subtitle_inputs, "resolve_ffmpeg", lambda: "ffmpeg")
+    catalog = SimpleNamespace(evidence=SimpleNamespace(media=media), tracks=(track,))
+    with pytest.raises(review_subtitles.SubtitleError) as error:
+        review_subtitles.render_subtitle("review", None, catalog, "forced", frozenset)
+    assert error.value.code == "subtitle_source_empty"
+    assert str(error.value) == (
+        "This subtitle track has no subtitles to filter. Choose another track."
+    )
