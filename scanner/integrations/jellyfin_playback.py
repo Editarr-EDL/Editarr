@@ -30,6 +30,8 @@ from .jellyfin_server_url import normalize_server_url
 logger = logging.getLogger(__name__)
 
 TICKS_PER_SECOND = 10_000_000
+# Jellyfin's stream index meaning "no subtitle track".
+NO_SUBTITLES = -1
 CLIENT_NAME = "Editarr"
 DEVICE_NAME = "Editarr Interactive Review"
 # Maximum bitrate for each offered height; None keeps the source resolution.
@@ -200,7 +202,9 @@ class JellyfinPlayback:
 
         Jellyfin requires a user for playback and applies that user's library access.
         Without `audio_stream_index`, Jellyfin picks the audio by the user's language
-        preference and the default track.
+        preference and the default track. Subtitles are always off: Jellyfin would
+        otherwise pick a default or forced track and burn it into the video, which can
+        stall or fail the transcode, especially for 4K sources.
         """
         bitrate = QUALITY_BITRATES.get(max_height, QUALITY_BITRATES[None])
         body = {
@@ -214,8 +218,9 @@ class JellyfinPlayback:
             "AllowVideoStreamCopy": True,
             "AllowAudioStreamCopy": True,
             "AutoOpenLiveStream": True,
+            "SubtitleStreamIndex": NO_SUBTITLES,
         }
-        params = {"userId": user_id}
+        params = {"userId": user_id, "subtitleStreamIndex": str(NO_SUBTITLES)}
         if media_source_id:
             body["MediaSourceId"] = media_source_id
         if audio_stream_index is not None:
