@@ -75,7 +75,8 @@ it("compares the original dialogue with this version's transcript for each cue",
   expect(within(table).getByRole("columnheader", { name: "Dialogue" })).toBeInTheDocument();
   const [, aligned, pending] = within(table).getAllByRole("row");
   expect(within(aligned).getByText("Audio · Language · Swearing")).toBeInTheDocument();
-  expect(aligned.querySelectorAll("mark")[0]).toHaveTextContent(/^Fuck$/);
+  // "fuck" appears twice in the saved line, so it is flagged separately rather than guessed.
+  expect(aligned).toHaveTextContent("OriginalFuck you, fuck this table. Flagged: fuck");
   expect(aligned.querySelectorAll("mark")[1]).toHaveTextContent(/^Fuck you,$/);
   expect(aligned).toHaveTextContent("This versionOkay. Fuck you, fuck this table.");
   expect(pending).toHaveTextContent("This versionNot aligned");

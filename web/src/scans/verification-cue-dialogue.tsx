@@ -11,18 +11,24 @@ export function cueFilterName(cue: VerificationCue) {
   return cue.category ? `${channel} · ${filterName({ category: cue.category, subcategory: cue.subcategory })}` : channel;
 }
 
-/** Find the label as a whole word or phrase, so `hell` never highlights part of `Hello`. */
+/**
+ * Find the label as a whole word or phrase, so `hell` never highlights part of `Hello`.
+ * Repeated matches return null: separate findings can share one saved line, so the
+ * first occurrence may not be this cue's.
+ */
 export function findLabel(text: string, label: string | null | undefined) {
   const words = label?.match(/[\p{L}\p{N}]+/gu);
   if (!words) return null;
   const phrase = words.join("[^\\p{L}\\p{N}]+");
-  const match = new RegExp(`(?<![\\p{L}\\p{N}])${phrase}(?![\\p{L}\\p{N}])`, "iu").exec(text);
-  return match ? { start: match.index, end: match.index + match[0].length } : null;
+  const matches = [...text.matchAll(new RegExp(`(?<![\\p{L}\\p{N}])${phrase}(?![\\p{L}\\p{N}])`, "giu"))];
+  if (matches.length !== 1) return null;
+  const [match] = matches;
+  return { start: match.index, end: match.index + match[0].length };
 }
 
 function OriginalText({ text, label }: { text: string; label: string | null | undefined }) {
   const found = findLabel(text, label);
-  if (!found) return <>{text}</>;
+  if (!found) return <>{text}{label && <span className="verification-flagged"> Flagged: <mark>{label}</mark></span>}</>;
   return <>{text.slice(0, found.start)}<mark>{text.slice(found.start, found.end)}</mark>{text.slice(found.end)}</>;
 }
 

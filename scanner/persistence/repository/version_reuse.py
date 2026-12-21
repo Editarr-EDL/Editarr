@@ -9,7 +9,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import object_session
 
 from scanner.db import ScanFindingRow, ScanRow
-from scanner.modeling.cue_dialogue import DialogueIndex
+from scanner.modeling.cue_dialogue import DialogueIndex, original_excerpt
 from scanner.modeling.model_audio_tracks import AudioSelection
 from scanner.modeling.model_version_reuse import Channel, VersionReuseCue, VersionReuseRequest
 from scanner.modeling.version_alignment import Alignment
@@ -154,7 +154,7 @@ def project_cues(
                 category=item.category,
                 subcategory=item.subcategory,
                 label=_excerpt(item.label, _MAX_LABEL),
-                original_text=_excerpt(item.details, _MAX_TEXT),
+                original_text=original_excerpt(item.details, item.label, _MAX_TEXT),
                 target_dialogue=(
                     dialogue.around(start, end) if dialogue and start is not None else None
                 ),

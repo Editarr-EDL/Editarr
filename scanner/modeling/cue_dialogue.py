@@ -1,5 +1,6 @@
 """Show reviewers the target dialogue heard around each proposed cue time."""
 
+import re
 from bisect import bisect_left, bisect_right
 from collections.abc import Sequence
 
@@ -9,6 +10,33 @@ from .version_alignment import TimedWord
 _CONTEXT_SECONDS = 2.0
 _CONTEXT_WORDS = 12
 _MATCHED_WORDS = 30
+_WORD = re.compile(r"[^\W_]+")
+
+
+def original_excerpt(text: str | None, label: str | None, limit: int) -> str | None:
+    """Shorten saved dialogue to `limit` characters, keeping the flagged phrase in view."""
+    text = " ".join((text or "").split())
+    if len(text) <= limit:
+        return text or None
+    words = _WORD.findall(label or "")
+    found = (
+        re.search(
+            r"(?<![^\W_])" + r"[\W_]+".join(map(re.escape, words)) + r"(?![^\W_])",
+            text,
+            re.IGNORECASE,
+        )
+        if words
+        else None
+    )
+    start = 0
+    if found and found.end() > limit - 1:
+        centered = found.start() - (limit - 2 - len(found[0])) // 2
+        start = max(0, min(centered, len(text) - (limit - 1)))
+    size = limit - (1 if start else 0)
+    if start + size < len(text):
+        size -= 1
+    end = start + size
+    return f"{'…' if start else ''}{text[start:end]}{'…' if end < len(text) else ''}"
 
 
 def _join(words: Sequence[TimedWord]) -> str:

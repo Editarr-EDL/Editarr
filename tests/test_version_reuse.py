@@ -11,6 +11,7 @@ from fastapi import HTTPException
 from scanner import api as root
 from scanner.db import MediaItemRow, ScanFindingRow, ScanRow
 from scanner.http import identity_verification_api as api
+from scanner.modeling.cue_dialogue import original_excerpt
 from scanner.modeling.media_identity import normalize_jellyfin
 from scanner.modeling.model_audio_tracks import AudioSelection
 from scanner.modeling.model_version_reuse import (
@@ -136,6 +137,16 @@ def test_preview_cues_show_original_and_target_dialogue_outside_approval_state()
         "target_start",
         "target_end",
     }
+
+
+def test_long_original_dialogue_is_excerpted_around_the_flagged_phrase():
+    text = "word " * 200 + "the bloody hell you say " + "more " * 50
+    excerpt = original_excerpt(text, "bloody-hell", 100)
+    assert len(excerpt) == 100
+    assert excerpt.startswith("…") and excerpt.endswith("…")
+    assert "the bloody hell you say" in excerpt
+    assert original_excerpt("x" * 60 + " damn", "damn", 50).endswith("x damn")
+    assert original_excerpt("a " * 100, "missing", 50) == "a " * 24 + "a…"
 
 
 def test_pending_import_remains_visible_but_ineligible_for_membership():
