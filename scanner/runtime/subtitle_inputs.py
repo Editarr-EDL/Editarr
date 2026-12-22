@@ -12,6 +12,10 @@ from .runtime_support import resolve_ffmpeg
 from .subtitle_sidecars import file_fingerprint, read_local_bytes
 
 
+class EmptySubtitleSource(ValueError):
+    """The source was read but contains no timed text, such as an unused forced track."""
+
+
 def read_subtitle(media: Path, track: JellyfinSubtitle):
     """Obtain timed cues from the admitted source without recoding styled text."""
     if track.path is not None:
@@ -53,5 +57,5 @@ def read_subtitle(media: Path, track: JellyfinSubtitle):
             content = output.read(MAX_SUBTITLE_BYTES)
     document = parse_subtitles(content, track.source.format)
     if not document.cues:
-        raise ValueError("This subtitle source does not include any timed text")
+        raise EmptySubtitleSource("This subtitle source does not include any timed text")
     return document

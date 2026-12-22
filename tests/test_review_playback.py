@@ -178,6 +178,9 @@ def test_owner_streams_transcode_without_api_key(app, jellyfin):
     ]
     assert f'Token="{SECRET}"' in info.headers["authorization"]
     assert info.url.params["userId"] == "a" * 32
+    # A default or forced track would otherwise be burned in and can stall the transcode.
+    assert profile["SubtitleStreamIndex"] == -1
+    assert info.url.params["subtitleStreamIndex"] == "-1"
 
     headers = app.accounts.cookie(USER)
     master = app.send("GET", f"/api/{payload['stream_path']}", headers)

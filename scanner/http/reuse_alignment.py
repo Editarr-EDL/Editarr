@@ -165,27 +165,47 @@ def alignment_transcript_status(
     return False, False
 
 
+def _target_transcript_cache(caller, source, target, audio, version_id):
+    """Find the visible target scans and the cached transcript selection to read."""
+    target_scans = list(_target_audio_scans(caller, target, audio, version_id))
+    recorded = scan_transcript_candidates_by_id(caller.db, target_scans)
+    if version_id is None:
+        return target_scans, audio, _target_transcript_candidates(source, target_scans, recorded)
+    cache_audio, candidates, _ = _transcript_cache_by_generation(
+        source, audio, target_scans, version_id, recorded
+    )
+    return target_scans, cache_audio, candidates
+
+
+def _read_target_words(path, audio, cache_audio, candidates):
+    if cache_audio == audio:
+        return target_transcript_words(path, audio, candidates)
+    return target_transcript_words(path, audio, candidates, cache_audio)
+
+
+def _reference_words(caller, source, target, path, audio, version_id):
+    """Read cached target dialogue for display without making it alignment evidence."""
+    if audio is None:
+        return ()
+    try:
+        _, cache_audio, candidates = _target_transcript_cache(
+            caller, source, target, audio, version_id
+        )
+        return tuple(_read_target_words(path, audio, cache_audio, candidates))
+    except (TranscriptAlignmentUnavailable, ValueError):
+        return ()
+
+
 def align_from_transcript(
     caller, source, source_version, target, path, audio, duration, version_id=None
 ):
     """Line up the cut and refine individual mutes with direct dialogue or audio evidence."""
     reference = _audio_reference(caller, source, source_version, audio)
-    target_scans = list(_target_audio_scans(caller, target, audio, version_id))
-    recorded = scan_transcript_candidates_by_id(caller.db, target_scans)
-    if version_id is None:
-        cache_audio, candidates = audio, _target_transcript_candidates(
-            source, target_scans, recorded
-        )
-    else:
-        cache_audio, candidates, _ = _transcript_cache_by_generation(
-            source, audio, target_scans, version_id, recorded
-        )
+    target_scans, cache_audio, candidates = _target_transcript_cache(
+        caller, source, target, audio, version_id
+    )
     try:
-        target_words = (
-            target_transcript_words(path, audio, candidates)
-            if cache_audio == audio
-            else target_transcript_words(path, audio, candidates, cache_audio)
-        )
+        target_words = _read_target_words(path, audio, cache_audio, candidates)
     except TranscriptAlignmentUnavailable as error:
         return (
             Alignment.from_anchors([]),
@@ -250,7 +270,7 @@ def align_from_transcript(
             ]
             evidence_id = target_scan.id
 
-    alignment = Alignment.from_anchors(anchors)
+    alignment = replace(Alignment.from_anchors(anchors), target_words=tuple(target_words))
     if not source.scan_audio:
         return alignment, issues, evidence_id
     matches = match_unmapped_dialogue(recorded, target_words, alignment)
@@ -309,7 +329,10 @@ def align_reuse(
         end = document.material_end_seconds if document else source.duration_seconds
         limit = min(duration, end) if end is not None else duration
         return (
-            Alignment.from_anchors(_identity_anchors(start, limit)),
+            replace(
+                Alignment.from_anchors(_identity_anchors(start, limit)),
+                target_words=_reference_words(caller, source, target, path, audio, version_id),
+            ),
             False,
             [
                 "Check cue times on the target before approving the original timestamps",
@@ -328,4 +351,12 @@ def align_reuse(
     if source.origin == "generated" and source.duration_seconds is not None:
         if any(anchor.source_seconds > source.duration_seconds for anchor in request.anchors):
             raise ValueError("Original timing points must be within the original playback duration")
-    return Alignment.from_anchors(request.anchors), False, [], None
+    return (
+        replace(
+            Alignment.from_anchors(request.anchors),
+            target_words=_reference_words(caller, source, target, path, audio, version_id),
+        ),
+        False,
+        [],
+        None,
+    )

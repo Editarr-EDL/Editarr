@@ -24,7 +24,7 @@ from scanner.modeling.model_subtitles import (
     SubtitleSourcesRequest,
 )
 from scanner.models import McfCategoryFamily, McfChannel
-from scanner.runtime.subtitle_inputs import read_subtitle
+from scanner.runtime.subtitle_inputs import EmptySubtitleSource, read_subtitle
 from scanner.runtime.subtitle_publication_names import (
     NamedSubtitlePublication,
     SubtitleNameError,
@@ -313,6 +313,11 @@ def render_subtitle(
         content = document.render(redaction.replacements)
     except SubtitleError:
         raise
+    except EmptySubtitleSource as exc:
+        raise SubtitleError(
+            "subtitle_source_empty",
+            "This subtitle track has no subtitles to filter. Choose another track.",
+        ) from exc
     except (ValueError, OSError, subprocess.SubprocessError) as exc:
         raise SubtitleError(
             "subtitle_source_unavailable", "The subtitle source could not be read safely"

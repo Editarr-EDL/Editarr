@@ -28468,6 +28468,60 @@
               }
             ],
             "title": "Target End"
+          },
+          "category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
+          "subcategory": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subcategory"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "original_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Original Text"
+          },
+          "target_dialogue": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VersionReuseDialogue"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -28480,6 +28534,30 @@
           "target_end"
         ],
         "title": "VersionReuseCue"
+      },
+      "VersionReuseDialogue": {
+        "properties": {
+          "before": {
+            "type": "string",
+            "title": "Before"
+          },
+          "matched": {
+            "type": "string",
+            "title": "Matched"
+          },
+          "after": {
+            "type": "string",
+            "title": "After"
+          }
+        },
+        "type": "object",
+        "required": [
+          "before",
+          "matched",
+          "after"
+        ],
+        "title": "VersionReuseDialogue",
+        "description": "Target transcript words around a proposed cue, split at the cue boundaries."
       },
       "VersionReusePreview": {
         "properties": {
@@ -28559,6 +28637,11 @@
               }
             ],
             "title": "Alignment Audio Scan Id"
+          },
+          "target_dialogue_available": {
+            "type": "boolean",
+            "title": "Target Dialogue Available",
+            "default": false
           }
         },
         "type": "object",

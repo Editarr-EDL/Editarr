@@ -1,5 +1,6 @@
 """Version-bound cue projection, transcript gaps, and verified target writes."""
 
+from dataclasses import replace
 from hashlib import md5, sha256
 from pathlib import Path
 from types import SimpleNamespace
@@ -10,6 +11,7 @@ from fastapi import HTTPException
 from scanner import api as root
 from scanner.db import MediaItemRow, ScanFindingRow, ScanRow
 from scanner.http import identity_verification_api as api
+from scanner.modeling.cue_dialogue import original_excerpt
 from scanner.modeling.media_identity import normalize_jellyfin
 from scanner.modeling.model_audio_tracks import AudioSelection
 from scanner.modeling.model_version_reuse import (
@@ -25,7 +27,11 @@ from scanner.persistence.repository.repository_audio_tracks import (
     recorded_playback_offset,
 )
 from scanner.persistence.repository.repository_review_core import _scan_is_available
-from scanner.persistence.repository.version_reuse import approved_reuse, bound_scan_file_matches
+from scanner.persistence.repository.version_reuse import (
+    approved_reuse,
+    bound_scan_file_matches,
+    project_cues,
+)
 from scanner.persistence.rows.db_media_identity import MediaVersionLocatorRow, MediaVersionRow
 from scanner.runtime import version_reuse_audio
 from scanner.runtime.media_fingerprints import (
@@ -89,6 +95,58 @@ def test_transcript_alignment_leaves_an_inserted_scene_unmapped():
     assert alignment.project(2.5, 3) == (4.5, 5)
     assert alignment.project(11, 12) is None
     assert alignment.project(20.6, 21) == (35.6, 36)
+
+
+def test_preview_cues_show_original_and_target_dialogue_outside_approval_state():
+    words = [
+        TimedWord(text.casefold().strip(",."), start, start + 0.3, text)
+        for text, start in [("Well,", 9), ("fuck", 10.1), ("you,", 10.4), ("mate.", 12.5)]
+    ]
+    alignment = replace(
+        Alignment.from_anchors(
+            [
+                ReuseAnchor(source_seconds=0, target_seconds=2),
+                ReuseAnchor(source_seconds=50, target_seconds=52),
+            ]
+        ),
+        target_words=tuple(words),
+    )
+    finding = SimpleNamespace(
+        id=7,
+        source="audio",
+        mcf_channel="audio",
+        start_seconds=8,
+        end_seconds=8.7,
+        category="language",
+        subcategory="swearing",
+        label="fuck",
+        details="Well,  fuck you,\nmate.",
+    )
+    [cue] = project_cues([finding], ["audio"], alignment, 100)
+    assert (cue.label, cue.original_text) == ("fuck", "Well, fuck you, mate.")
+    assert cue.target_dialogue.model_dump() == {
+        "before": "Well,",
+        "matched": "fuck you,",
+        "after": "mate.",
+    }
+    assert set(cue.timing()) == {
+        "source_finding_id",
+        "channel",
+        "source_start",
+        "source_end",
+        "target_start",
+        "target_end",
+    }
+
+
+def test_long_original_dialogue_is_excerpted_around_the_flagged_phrase():
+    text = "word " * 200 + "the bloody hell you say " + "more " * 50
+    excerpt = original_excerpt(text, "bloody-hell", 100)
+    assert len(excerpt) == 100
+    assert excerpt.startswith("…") and excerpt.endswith("…")
+    assert "the bloody hell you say" in excerpt
+    assert original_excerpt("x" * 60 + " damn", "damn", 50).endswith("x damn")
+    assert original_excerpt("a " * 100, "missing", 50) == "a " * 24 + "a…"
 
 
 def test_pending_import_remains_visible_but_ineligible_for_membership():

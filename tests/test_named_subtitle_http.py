@@ -27,7 +27,7 @@ from tests.subtitle_review_http_support import (
     subtitle_publishing_dependencies as subtitle_publishing_dependencies,
 )
 
-_FILTERED = SUBTITLE_TEXT.replace(b"Damn, ", b"")
+_FILTERED = SUBTITLE_TEXT.replace(b"Damn, ", b"***, ")
 
 
 @pytest.fixture(autouse=True)
@@ -127,7 +127,7 @@ def test_preview_remains_available_without_an_exact_writable_name(app, case):
     assert preview.status_code == 200, preview.text
     result = preview.json()
     assert result["changed_cues"] == 1
-    assert result["cues"][0]["filtered"] == "close the gate."
+    assert result["cues"][0]["filtered"] == "***, close the gate."
     assert result["publication_block_reason"]
     assert result["preview_token"] is result["filename"] is None
     denied = subtitle_request(app, review, "publish", selected | {"preview_token": "a" * 64})
@@ -155,7 +155,7 @@ def test_publication_uses_language_aliases_from_jellyfin_cultures(app, language,
     assert result["source"]["language"] == language
     assert result["source"]["forced"] and result["source"]["sdh"]
     assert result["changed_cues"] == 1
-    assert result["cues"][0]["filtered"] == "close the gate."
+    assert result["cues"][0]["filtered"] == "***, close the gate."
     if expected_suffix is None:
         assert result["preview_token"] is result["filename"] is None
         files_before = set(source.parent.iterdir())
@@ -216,7 +216,7 @@ def test_named_sidecar_is_only_for_its_selected_video(app, sibling, blocked):
     assert preview.status_code == 200, preview.text
     result = preview.json()
     assert result["changed_cues"] == 1
-    assert result["cues"][0]["filtered"] == "close the gate."
+    assert result["cues"][0]["filtered"] == "***, close the gate."
     if blocked:
         assert result["preview_token"] is result["filename"] is None
         assert "more than one video" in result["publication_block_reason"]
@@ -246,7 +246,7 @@ def test_catalog_sibling_blocks_preview_before_local_file_appears(app):
     preview = subtitle_request(app, review, "preview", selected)
     assert preview.status_code == 200, preview.text
     assert "more than one video" in preview.json()["publication_block_reason"]
-    assert preview.json()["cues"][0]["filtered"] == "close the gate."
+    assert preview.json()["cues"][0]["filtered"] == "***, close the gate."
 
 
 def test_publish_rechecks_sibling_after_preparing_to_write(app, monkeypatch):
@@ -297,7 +297,7 @@ def test_review_rename_preview_blocks_when_previous_sidecar_was_modified(app, pe
     assert preview.status_code == 200, preview.text
     result = preview.json()
     assert result["track_title"] == "Sam - Revised subtitle review"
-    assert result["cues"][0]["filtered"] == "close the gate."
+    assert result["cues"][0]["filtered"] == "***, close the gate."
     assert result["preview_token"] is result["filename"] is None
     reason = result["publication_block_reason"]
     if pending_retirement:

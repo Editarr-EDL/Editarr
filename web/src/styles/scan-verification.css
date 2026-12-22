@@ -94,7 +94,17 @@
 .scan-verification-cues { max-height: 16rem; overflow: auto; border: 1px solid var(--verification-divider); border-radius: 7px; }
 .scan-verification-cues .library-table { min-width: 0; font-size: 13px; font-variant-numeric: tabular-nums; }
 .scan-verification-cues :is(th, td) { padding: 6px 8px; font-size: inherit; white-space: nowrap; }
-.scan-verification-cues th { position: sticky; top: 0; background: #202734; }
+.scan-verification-cues th { position: sticky; top: 0; z-index: 1; background: #202734; }
+.scan-verification-cues:has(.verification-dialogue) { max-height: 24rem; }
+.scan-verification-cues td { vertical-align: top; }
+.scan-verification-cues td:is(.verification-dialogue-cell, .verification-filter-cell) { white-space: normal; }
+.scan-verification-cues td.verification-filter-cell { min-width: 7rem; }
+.scan-verification-cues td.verification-dialogue-cell { width: 100%; min-width: 14rem; }
+.verification-dialogue { display: grid; gap: 5px; margin: 0; line-height: 1.35; }
+.verification-dialogue dt { color: #a9b4c8; font-size: 11px; }
+.verification-dialogue dd { margin: 0; overflow-wrap: anywhere; }
+.verification-flagged { color: #a9b4c8; white-space: nowrap; }
+.verification-dialogue mark { padding: 0 2px; border-radius: 3px; background: #6b5a1f; color: #fff4cf; }
 .verification-review :is(audio, video) { max-width: 100%; max-height: 16rem; }
 .verification-queue {
   position: absolute;
@@ -130,6 +140,7 @@
   .scan-verification-cues .library-table { font-size: 12px; }
   .scan-verification-cues button { padding-inline: 5px; }
   .scan-verification-cues button span { display: none; }
+  .scan-verification-cues td.verification-dialogue-cell { min-width: 11rem; }
 }
 
 @media (pointer: coarse) {

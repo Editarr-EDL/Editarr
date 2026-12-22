@@ -116,7 +116,7 @@ def test_exact_version_forced_preview_and_safe_repeat_publication(app, monkeypat
     selected = {"source_id": sources[0]["id"]}
     preview = subtitle_request(app, review, "preview", selected).json()
     assert preview["changed_cues"] == 1
-    assert preview["cues"][0]["filtered"] == "close the gate."
+    assert preview["cues"][0]["filtered"] == "***, close the gate."
     payload = selected | {"preview_token": preview["preview_token"]}
 
     source.write_bytes(SUBTITLE_TEXT + b"\n")
@@ -129,7 +129,7 @@ def test_exact_version_forced_preview_and_safe_repeat_publication(app, monkeypat
     published = source.parent / first.json()["filename"]
     assert published.name.endswith(".en.forced.srt")
     assert not first.json()["replaced"]
-    assert published.read_bytes() == SUBTITLE_TEXT.replace(b"Damn, ", b"")
+    assert published.read_bytes() == SUBTITLE_TEXT.replace(b"Damn, ", b"***, ")
     assert source.read_bytes() == SUBTITLE_TEXT
     repeated = subtitle_request(app, review, "publish", payload)
     assert repeated.status_code == 200, repeated.text
@@ -173,7 +173,7 @@ def test_download_only_review_export_access_can_publish_shared_subtitles(app, mo
     )
     assert published.status_code == 200, published.text
     assert (source.parent / published.json()["filename"]).read_bytes() == SUBTITLE_TEXT.replace(
-        b"Damn, ", b""
+        b"Damn, ", b"***, "
     )
 
 

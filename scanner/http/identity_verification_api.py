@@ -263,6 +263,7 @@ def _capture(caller, version_id, request, *, verify_existing=False) -> CapturedR
             cues=cues,
             anchors=anchors,
             alignment_audio_scan_id=alignment_scan,
+            target_dialogue_available=bool(alignment.target_words),
         ),
     )
 

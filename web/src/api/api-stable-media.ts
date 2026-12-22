@@ -44,6 +44,12 @@ export interface VerificationRequest {
   method: "original" | "manual" | "transcript";
 }
 
+export interface VerificationDialogue {
+  before: string;
+  matched: string;
+  after: string;
+}
+
 export interface VerificationCue {
   source_finding_id: number;
   channel: Channel | "both";
@@ -51,6 +57,11 @@ export interface VerificationCue {
   source_end: number | null;
   target_start: number | null;
   target_end: number | null;
+  category?: string | null;
+  subcategory?: string | null;
+  label?: string | null;
+  original_text?: string | null;
+  target_dialogue?: VerificationDialogue | null;
 }
 
 export interface VerificationPreview {
@@ -63,6 +74,7 @@ export interface VerificationPreview {
   issues: string[];
   cues: VerificationCue[];
   anchors: AlignmentAnchor[];
+  target_dialogue_available?: boolean;
 }
 
 function stableItemPath(titleId: string) {
